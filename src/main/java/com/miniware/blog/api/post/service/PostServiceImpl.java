@@ -34,10 +34,12 @@ public class PostServiceImpl implements PostService{
     @Override
     @Transactional(readOnly = true)
     public Page<PostResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        return Optional.of(postRepository.getList(boardId, searchDto, pageable)
+        return postRepository.getList(boardId, searchDto, pageable).map(PostResponse::new);
+
+        /*return Optional.of(postRepository.getList(boardId, searchDto, pageable)
                         .map(PostResponse::new))
                 .filter(p -> !p.getContent().isEmpty())
-                .orElseThrow(PostException::notFound);
+                .orElseThrow(PostException::notFound);*/
     }
 
     @Override
