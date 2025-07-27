@@ -1,5 +1,6 @@
 package com.miniware.blog.api.auth.jwt;
 
+import com.miniware.blog.api.auth.constants.AuthConstants;
 import com.miniware.blog.api.auth.exception.AuthException;
 import com.miniware.blog.api.auth.service.CustomUserDetailsService;
 import jakarta.servlet.FilterChain;
@@ -28,11 +29,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        String authorization = request.getHeader("Authorization");
+        String authorization = request.getHeader(AuthConstants.AUTHORIZATION_HEADER);
         String jwtToken = null;
         String username = null;
 
-        if(authorization != null && authorization.startsWith("Bearer ")) {
+        if(authorization != null && authorization.startsWith(AuthConstants.BEARER_PREFIX)) {
             jwtToken = authorization.substring(7);
             try{
                 username = jwtUtil.extractUsername(jwtToken);

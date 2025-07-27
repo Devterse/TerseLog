@@ -1,5 +1,6 @@
 package com.miniware.blog.api.auth.jwt;
 
+import com.miniware.blog.api.auth.constants.AuthConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.server.ServerHttpRequest;
@@ -24,16 +25,16 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
             HttpServletRequest httpRequest = servletRequest.getServletRequest();
 
             // 1. Authorization 헤더 (모바일 앱용)
-            String token = httpRequest.getHeader("Authorization");
+            String token = httpRequest.getHeader(AuthConstants.AUTHORIZATION_HEADER);
 
             // 2. 쿼리 파라미터 (웹 브라우저용)
             if (token == null || token.isBlank()) {
-                token = httpRequest.getParameter("token");
+                token = httpRequest.getParameter(AuthConstants.TOKEN);
             }
 
-            if (token != null && token.startsWith("Bearer ")) {
+            if (token != null && token.startsWith(AuthConstants.BEARER_PREFIX)) {
                 String username = jwtUtil.extractUsername(token.substring(7));
-                attributes.put("username", username);
+                attributes.put(AuthConstants.USERNAME, username);
             }
         }
 
