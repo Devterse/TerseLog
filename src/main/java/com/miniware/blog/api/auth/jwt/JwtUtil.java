@@ -1,5 +1,6 @@
 package com.miniware.blog.api.auth.jwt;
 
+import com.miniware.blog.api.auth.constants.AuthConstants;
 import com.miniware.blog.api.user.constants.Role;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -16,8 +17,8 @@ public class JwtUtil {
 
     private final JwtConfig jwtConfig;
 
-    public String createAccessToken(Long userId, String username, Set<Role> roles) {
-        return createToken(userId, username, roles, getAccessExpiredMs());
+    public String createAccessToken(Long userId, String username, Set<String> roles) {
+        return createToken(userId, username, roles);
     }
     public String createRefreshToken() {
         return UUID.randomUUID().toString(); // UUID로 생성
@@ -58,19 +59,20 @@ public class JwtUtil {
     }
 
     //JWT 토큰 생성 메서드
-    public String createToken(Long userId, String username, Set<Role> roles, Long expiredMs) {
+    public String createToken(Long userId, String username, Set<String> roles) {
 
         Map<String, Object> claims = new HashMap<>();
-        claims.put("roles", roles.stream().map(Role::name).collect(Collectors.toSet()));
-        claims.put("userId", userId);
+        claims.put(AuthConstants.ROLES, roles);
+        claims.put(AuthConstants.USER_ID, userId);
 
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(username)
                 .claims(claims)
                 .issuedAt(Date.from(now)) //발급 시간 설정
-                .expiration(Date.from(now.plusMillis(expiredMs)))  //만료 시간 설정
-                .signWith(jwtConfig.getSecretKey()).compact();
+                .expiration(Date.from(now.plusMillis(getAccessExpiredMs())))  //만료 시간 설정
+                .signWith(jwtConfig.getSecretKey())
+                .compact();
     }
 
     private Claims extractAllClaims(String token) {
