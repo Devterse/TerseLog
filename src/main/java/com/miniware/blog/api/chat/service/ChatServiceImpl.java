@@ -4,9 +4,12 @@ import com.miniware.blog.api.auth.model.CustomUserDetails;
 import com.miniware.blog.api.auth.security.SecurityUtil;
 import com.miniware.blog.api.chat.dto.request.ChatMessageRequest;
 import com.miniware.blog.api.chat.dto.response.ChatMessageResponse;
+import com.miniware.blog.api.chat.dto.response.ChatRoomResponse;
+import com.miniware.blog.api.chat.entity.ChatMember;
 import com.miniware.blog.api.chat.entity.ChatMessage;
 import com.miniware.blog.api.chat.entity.ChatRoom;
 import com.miniware.blog.api.chat.redis.ChatRedisPublisher;
+import com.miniware.blog.api.chat.repository.ChatMemberRepository;
 import com.miniware.blog.api.chat.repository.ChatMessageRepository;
 import com.miniware.blog.api.chat.repository.ChatRoomRepository;
 import com.miniware.blog.api.common.generator.IdGenerator;
@@ -16,8 +19,10 @@ import com.miniware.blog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.Principal;
+import java.util.List;
 
 import static com.miniware.blog.api.chat.constants.MessageType.TALK;
 
@@ -27,6 +32,7 @@ public class ChatServiceImpl implements ChatService {
 
     private final ChatMessageRepository chatMessageRepository;
     private final ChatRoomRepository chatRoomRepository;
+    private final ChatMemberRepository chatMemberRepository;
     private final UserRepository userRepository;
     private final ChatRedisPublisher chatRedisPublisher;
     private final IdGenerator idGenerator;
@@ -37,6 +43,14 @@ public class ChatServiceImpl implements ChatService {
                 .name(name)
                 .build();
         return chatRoomRepository.save(chatRoom).getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ChatRoomResponse> getChatRooms(Long userId) {
+        List<ChatMember> chatMembers = chatMemberRepository.findActiveChatRoomsByUserId(userId);
+
+        return List.of();
     }
 
     @Override

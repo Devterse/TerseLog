@@ -16,25 +16,25 @@ import org.springframework.stereotype.Component;
 public class ChatRedisSubscriber implements MessageListener {
 
     private final SimpMessagingTemplate messagingTemplate;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     @Override
     public void onMessage(Message message, byte[] pattern) {
         try {
 
-        //채널
-        String channel = new String(message.getChannel());
-        //채널방 id 추출
-        Long roomId = ChatChannelType.ROOM.extractRoomId(channel);
+            //채널
+            String channel = new String(message.getChannel());
+            //채널방 id 추출
+            Long roomId = ChatChannelType.ROOM.extractRoomId(channel);
 
-        //WebSocket 경로 생성
-        String webSocketPath = ChatChannelType.ROOM.getWebSocketPath(roomId);
+            //WebSocket 경로 생성
+            String webSocketPath = ChatChannelType.ROOM.getWebSocketPath(roomId);
 
-        String msgBody = new String(message.getBody());
+            String msgBody = new String(message.getBody());
 
-        ChatMessageResponse dto = objectMapper.readValue(msgBody, ChatMessageResponse.class);
+            ChatMessageResponse dto = objectMapper.readValue(msgBody, ChatMessageResponse.class);
 
-        messagingTemplate.convertAndSend(webSocketPath, dto);
+            messagingTemplate.convertAndSend(webSocketPath, dto);
         } catch (Exception e) {
             log.error(e.getMessage(), e);
         }

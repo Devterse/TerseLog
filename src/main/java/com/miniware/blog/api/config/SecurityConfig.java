@@ -81,8 +81,11 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         
-        // 모든 도메인 허용
-        config.setAllowedOriginPatterns(List.of("*"));
+        // 모든 localhost 포트 허용 (Flutter 앱과의 통신을 위해)
+        config.setAllowedOriginPatterns(Arrays.asList(
+            "http://localhost:*",
+            "http://127.0.0.1:*"
+        ));
         
         // 모든 메서드 허용
         config.setAllowedMethods(List.of("*"));
