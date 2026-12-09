@@ -1,0 +1,115 @@
+# CLAUDE.md
+
+블로그 백엔드 REST API(+ 실시간 채팅). Flutter 클라이언트에서 사용하는 것으로 추정된다(기본 프로필 CORS가 `localhost:*`).
+모든 답변과 보고는 **한국어**로 한다.
+
+## 기술 스택
+- Spring Boot 3.2.1, Java 17(Gradle toolchain 고정. 기본 JDK가 23이어도 17로 빌드·테스트), Gradle 8.10 wrapper
+- Spring Security 6 + JWT(jjwt 0.12.6), STATELESS
+- Spring Data JPA(Hibernate 6) + QueryDSL 5.0.0(jakarta), MariaDB, p6spy
+- Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token 저장, 채팅 Pub/Sub
+- WebSocket(STOMP + SockJS)
+
+## 명령어
+```bash
+./gradlew compileJava      # 컴파일 + QueryDSL Q클래스 생성(build/generated/querydsl)
+./gradlew test             # 테스트 (contextLoads, *DbTest, *RedisTest는 로컬 MariaDB·Redis 필요)
+./gradlew test --tests "com.devterse.terselog.api.post.*"   # 일부만 실행
+./gradlew bootRun          # 실행 (MariaDB localhost:3306/test, Redis localhost:6379 필요)
+./gradlew clean            # Q클래스 포함 정리
+```
+
+## 패키지 구조
+```
+com.devterse.terselog
+├── api/
+│   ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
+│   ├── user/     회원 CRUD, 비밀번호 변경
+│   ├── board/    게시판 (등록/수정/삭제는 ADMIN)
+│   ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
+│   ├── comment/  댓글·대댓글(parent/replies 자기참조)
+│   ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
+│   ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
+│   └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing
+└── payment/      전략 패턴 학습 예제 (블로그 기능과 무관, 수정 대상 아님)
+```
+도메인 패키지 내부:
+`controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constant(s) / exception`
+
+## 코드 규칙
+
+### 응답
+- 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data)` 또는 `ResponseDto.of(XxxCode.YYY)`를 쓴다.
+- 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`).
+
+### 예외
+- 비즈니스 오류는 `CustomException`을 상속한 `XxxException`의 정적 팩토리로 던진다(`PostException.notFound()`, `AuthException.accessDenied()`).
+- 도메인 예외가 없으면 `CustomException.of(ResponseCode.NOT_FOUND)`를 쓴다. 인자 없는 `orElseThrow()`는 쓰지 않는다.
+- `GlobalExceptionHandler` 처리 방식:
+  - `CustomException`은 warn 로그를 남기고 `CodeData`의 상태 코드로 응답한다.
+  - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
+  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
+  - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
+  - 그 외 예외는 500으로 응답한다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
+- 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
+
+### 엔티티 / JPA
+- `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
+- `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `incrementViewCount()`). setter는 쓰지 않는다.
+- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments)는 두지 않는다. 하위 데이터가 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`, `USER_HAS_ACTIVITY`). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
+- 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
+- 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
+- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
+- 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
+- 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
+- `spring.jpa.hibernate.ddl-auto=update`: NOT NULL 컬럼을 추가하면 기존 데이터 때문에 실패할 수 있다.
+
+### 인증 / 권한
+- Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
+- 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
+- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}"`으로 저장하고, 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 비밀번호 변경·회원 삭제 시 `deleteAllByUserId`로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게).
+- 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
+- 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
+- 수정·삭제 권한은 `SecurityUtil.isOwnerOrAdmin(ownerId)`로 확인한다(예: `post.getUser().getId()`). 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`를 쓴다.
+- 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
+- 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
+- 상수는 `AuthConstants`에 둔다.
+
+### 채팅
+- 흐름: `/ws-chat`(SockJS) 연결 → `JwtHandshakeInterceptor` → STOMP CONNECT 시 `WebSocketAuthInterceptor` → `/pub/chat/message` → `ChatServiceImpl`(멤버 확인 → 저장 → 이벤트) → 커밋 후 `ChatRedisPublisher`(`@TransactionalEventListener(AFTER_COMMIT)`) → Redis `chat:room:{id}` → `ChatRedisSubscriber` → `/sub/chat/room/{id}`
+- 채널과 경로 규칙(`/pub`, `/sub` prefix 포함)은 `ChatChannelType` enum에서만 관리한다.
+- `JwtHandshakeInterceptor`는 세션 속성에 `USER_ID`와 `tokenVersion`을 저장한다. `WebSocketAuthInterceptor`는 CONNECT·SUBSCRIBE·SEND마다 회원을 다시 읽어 `tokenVersion`을 비교하고 다르면 거부한다(한계: 이미 구독 중인 방의 수신은 서버가 세션을 끊지 않아 계속된다).
+- `WebSocketAuthInterceptor`: 클라이언트 명령은 화이트리스트(CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT, ACK, NACK)만 허용하고, MESSAGE 타입은 `/pub/` 목적지만, SUBSCRIBE는 활성 멤버의 `/sub/chat/room/{id}`와 인증 사용자의 `/user/queue/errors`만 허용한다. 브로커(`/sub`)로 직접 보내는 경로를 열지 않는다.
+- 메시지 처리 오류는 `ChatController`의 `@MessageExceptionHandler` + `@SendToUser("/queue/errors", broadcast = false)`로 보낸 사람에게만 `ResponseDto`로 전달한다(클라이언트는 `/user/queue/errors`를 구독). 검증 실패 1001, DB 충돌 1003.
+- 방을 만든 사람은 멤버로 등록된다. 채팅 REST API는 `ResponseDto` + `ChatCode`(`ch` 접두사)를 쓴다.
+- Redis 값 직렬화는 Boot `ObjectMapper`를 쓴다(`RedisConfig`). `new GenericJackson2JsonRedisSerializer()`처럼 자체 ObjectMapper를 쓰면 `LocalDateTime` 직렬화가 실패한다.
+- 미완성: 채팅방 목록 조회(`getChatRooms`), 개톡/단톡 생성, 나가기, 메시지 목록 조회, 커밋 후 Redis 발행 실패 시 보낸 사람 통지.
+
+### 기타
+- 로그는 `@Slf4j`로 남긴다(`System.out` 금지). 매직 넘버 대신 상수나 설정값을 쓴다.
+- 요청 범위 밖의 코드는 수정하지 않는다. 발견한 문제는 보고만 한다.
+- 비밀값(DB 비밀번호, JWT secret, Redis 비밀번호)은 git에 올라가지 않는 `src/main/resources/local-secrets.properties`에 있다. 기본 프로필(`!prod`)에서만 `spring.config.import`로 로드되고, bootJar/jar에서는 제외된다(예시는 `.example`). 파일 이름을 `application-{profile}.properties` 형식으로 바꾸지 않는다(프로필 자동 로드로 prod 조건을 우회함). 이 파일을 출력하지 말고, `application.properties`에 비밀값을 다시 넣지 않는다. 과거 커밋에는 옛 DB 비밀번호와 JWT secret이 남아 있다(로컬 JWT secret은 교체함, DB 비밀번호는 미교체). 이 파일이 없으면 기동 시 `JwtConfig`에서 `Decode argument cannot be null`로 실패한다(`.example`을 복사해 값을 채운다).
+- 프로필: 기본 = 로컬 개발(ddl-auto=update, p6spy). `prod` = ddl-auto=validate, p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다.
+- CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 `*` 패턴은 쓰지 않는다(prod 기동 시 거부). 스키마 변경은 `docs/db-migration-*.sql`을 단계별로 수동 실행한다.
+- `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
+- DB 제약 위반(`DataIntegrityViolationException`)은 409(`1003`)로 응답한다. 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다.
+
+## 테스트
+- JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`)를 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
+- 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
+- 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다.
+- `SecurityUtil`은 static이므로 테스트에서 `SecurityContextHolder`에 `CustomUserDetails` 인증을 세팅하고 `@AfterEach`에서 정리한다.
+
+## 에이전트 팀 (`.claude/agents/`)
+| 에이전트 | 역할 | 코드 수정 |
+|---|---|---|
+| `analyst` | 요구사항·버그 원인 분석, 작업 계획 작성 | X |
+| `developer` | 구현·버그 수정·리팩터링 | O (main 코드) |
+| `tester` | 테스트 작성·실행 (sonnet) | O (test 코드) |
+| `reviewer` | 변경 리뷰(정확성·보안·성능·규칙), 승인 판정 | X |
+
+- 흐름: `analyst → developer → (tester ∥ reviewer 병렬) → 수정 필요 시 developer로 돌아감(최대 2회)`
+- `/team-flow <요청>`으로 전체 흐름을 한 번에 실행한다(`.claude/skills/team-flow/SKILL.md`).
+- 서브에이전트는 이전 대화를 보지 못하므로, 메인 세션이 요구사항·계획·변경 파일 목록을 프롬프트에 명시해 넘긴다.
+- 작업 트리에 미커밋 변경이 많으므로, reviewer와 tester의 범위는 `git diff` 전체가 아니라 **developer가 보고한 변경 파일**로 한다.
+- 간단한 수정(한두 파일, 원인이 명확한 경우)은 analyst 단계를 생략한다.
