@@ -1,0 +1,142 @@
+package com.devterse.terselog.api.config;
+
+import com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter;
+import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
+import com.devterse.terselog.api.auth.security.CustomAccessDeniedHandler;
+import com.devterse.terselog.api.auth.security.CustomAuthenticationEntryPoint;
+import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
+import com.devterse.terselog.api.user.constants.Role;
+import com.devterse.terselog.api.user.entity.User;
+import jakarta.servlet.DispatcherType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+@Configuration
+@EnableWebSecurity
+@RequiredArgsConstructor
+public class SecurityConfig {
+
+    // 허용 Origin 패턴 설정 키. HTTP CORS, WebSocket(WebSocketConfig), prod 검사(ProdEnvironmentValidator)가 함께 쓴다
+    public static final String CORS_ALLOWED_ORIGIN_PATTERNS_KEY = "app.cors.allowed-origin-patterns";
+
+    private final CustomUserDetailsService customUserDetailsService;
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
+    private final CustomAccessDeniedHandler customAccessDeniedHandler;
+
+    /**
+     * spring-security-crypto 6.2.1의 BCrypt는 72바이트를 넘는 입력을 조용히 잘라 비교한다.
+     * 초과 입력은 encode에서 거부하고 matches에서 불일치로 처리한다(이후 버전 BCrypt와 같은 의미).
+     * 로그인에서 예외 대신 false를 반환하므로 401(LOGIN_FAILURE)로 응답된다.
+     */
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        PasswordEncoder bcrypt = new BCryptPasswordEncoder();
+        return new PasswordEncoder() {
+            @Override
+            public String encode(CharSequence rawPassword) {
+                if (exceedsBcryptLimit(rawPassword)) {
+                    throw new IllegalArgumentException("비밀번호가 " + User.PASSWORD_MAX_BYTES + "바이트를 초과합니다.");
+                }
+                return bcrypt.encode(rawPassword);
+            }
+
+            @Override
+            public boolean matches(CharSequence rawPassword, String encodedPassword) {
+                return !exceedsBcryptLimit(rawPassword) && bcrypt.matches(rawPassword, encodedPassword);
+            }
+
+            @Override
+            public boolean upgradeEncoding(String encodedPassword) {
+                return bcrypt.upgradeEncoding(encodedPassword);
+            }
+        };
+    }
+
+    private static boolean exceedsBcryptLimit(CharSequence rawPassword) {
+        return rawPassword != null && rawPassword.toString().getBytes(StandardCharsets.UTF_8).length > User.PASSWORD_MAX_BYTES;
+    }
+
+    @Bean
+    public AuthenticationProvider authenticationProvider() {
+        return new CustomAuthenticationProvider(customUserDetailsService, passwordEncoder());
+    }
+
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
+        return authenticationConfiguration.getAuthenticationManager();
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+            .cors(Customizer.withDefaults()) // corsConfigurationSource 빈을 사용한다
+            .csrf(AbstractHttpConfigurer::disable)
+            .formLogin(AbstractHttpConfigurer::disable)
+            .httpBasic(AbstractHttpConfigurer::disable)
+            .anonymous(AbstractHttpConfigurer::disable)
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() // 필터에서 전파된 예외의 /error 디스패치가 401로 바뀌지 않게 한다
+                .requestMatchers("/api/v1/auth/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입
+                .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록
+                .requestMatchers(HttpMethod.GET, "/api/v1/boards/**", "/api/v1/posts/**").permitAll() // 게시판/게시글/댓글 조회
+                .requestMatchers("/api/v1/boards/**").hasRole(Role.ADMIN.name())             // 게시판 등록/수정/삭제
+                .requestMatchers("/ws-chat/**").permitAll()                                  // 인증은 JwtHandshakeInterceptor에서 처리
+                .anyRequest().authenticated()
+            )
+            .exceptionHandling(exceptions -> exceptions
+                .authenticationEntryPoint(customAuthenticationEntryPoint)
+                .accessDeniedHandler(customAccessDeniedHandler)
+            )
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+
+    // 허용 Origin은 프로필별 설정값(app.cors.allowed-origin-patterns)으로 받는다. 비어 있으면 교차 Origin 요청을 허용하지 않는다
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(
+            @Value("${" + CORS_ALLOWED_ORIGIN_PATTERNS_KEY + ":}") String[] allowedOriginPatterns) {
+        CorsConfiguration config = new CorsConfiguration();
+
+        config.setAllowedOriginPatterns(List.of(allowedOriginPatterns));
+
+        // 모든 메서드 허용
+        config.setAllowedMethods(List.of("*"));
+
+        // 모든 헤더 허용
+        config.setAllowedHeaders(List.of("*"));
+        
+        // credentials 허용
+        config.setAllowCredentials(true);
+        
+        // CORS 설정 캐시 시간
+        config.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+}

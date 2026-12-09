@@ -1,0 +1,92 @@
+package com.devterse.terselog.api.config;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.mock.env.MockEnvironment;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ProdEnvironmentValidatorTest {
+
+    private static final String SECRET_VALUE = "super-secret-value-123";
+
+    private MockEnvironment fullEnv() {
+        return new MockEnvironment()
+                .withProperty("spring.datasource.url", "jdbc:mariadb://db:3306/x")
+                .withProperty("spring.datasource.username", "user")
+                .withProperty("spring.datasource.password", SECRET_VALUE)
+                .withProperty("spring.data.redis.host", "redis")
+                .withProperty("jwt.secret", SECRET_VALUE);
+    }
+
+    private void validate(MockEnvironment env) {
+        ProdEnvironmentValidator validator = new ProdEnvironmentValidator();
+        validator.setEnvironment(env);
+        validator.postProcessBeanFactory(new DefaultListableBeanFactory());
+    }
+
+    @Test
+    @DisplayName("필수 값이 모두 있으면 예외가 없다")
+    void allSet() {
+        assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("값이 없으면 해당 환경변수 이름만 담아 IllegalStateException이 발생한다")
+    void missing() {
+        MockEnvironment partial = new MockEnvironment()
+                .withProperty("spring.datasource.password", SECRET_VALUE)
+                .withProperty("spring.datasource.username", "user");
+
+        assertThatThrownBy(() -> validate(partial)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SPRING_DATASOURCE_URL")
+                .hasMessageContaining("SPRING_DATA_REDIS_HOST")
+                .hasMessageContaining("JWT_SECRET")
+                .hasMessageNotContaining("SPRING_DATASOURCE_USERNAME")
+                .hasMessageNotContaining("SPRING_DATASOURCE_PASSWORD")
+                .hasMessageNotContaining(SECRET_VALUE);
+    }
+
+    @Test
+    @DisplayName("빈 문자열이거나 해석되지 않은 ${X}가 남아 있으면 실패하고 값은 메시지에 없다")
+    void blankOrUnresolved() {
+        MockEnvironment env = fullEnv()
+                .withProperty("spring.datasource.password", "${SPRING_DATASOURCE_PASSWORD_RAW}")
+                .withProperty("jwt.secret", "   ");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SPRING_DATASOURCE_PASSWORD")
+                .hasMessageContaining("JWT_SECRET")
+                .hasMessageNotContaining("SPRING_DATASOURCE_PASSWORD_RAW")
+                .hasMessageNotContaining("jdbc:mariadb");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"*", "https://a.com,*", " * ", "https://a.com, * "})
+    @DisplayName("CORS 패턴에 '*' 단독 패턴이 있으면 실패한다")
+    void corsWildcard_fails(String patterns) {
+        MockEnvironment env = fullEnv().withProperty(SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY, patterns);
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_CORS_ALLOWED_ORIGIN_PATTERNS");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://*.a.com", "https://a.com,https://*.b.com", ""})
+    @DisplayName("CORS 패턴이 서브도메인 와일드카드이거나 비어 있으면 통과한다")
+    void corsAllowed_passes(String patterns) {
+        MockEnvironment env = fullEnv().withProperty(SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY, patterns);
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("CORS 키가 없으면 통과한다")
+    void corsKeyMissing_passes() {
+        assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
+    }
+}

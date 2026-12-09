@@ -1,0 +1,75 @@
+package com.devterse.terselog.api.board.service;
+
+import com.devterse.terselog.api.board.constant.BoardCode;
+import com.devterse.terselog.api.board.entity.Board;
+import com.devterse.terselog.api.board.exception.BoardException;
+import com.devterse.terselog.api.board.repository.BoardRepository;
+import com.devterse.terselog.api.post.repository.PostRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
+class BoardServiceImplTest {
+
+    @Mock BoardRepository boardRepository;
+    @Mock PostRepository postRepository;
+    @InjectMocks BoardServiceImpl boardService;
+
+    Board board;
+
+    @BeforeEach
+    void setUp() {
+        board = Board.builder().name("공지").description("d").build();
+        ReflectionTestUtils.setField(board, "id", 10L);
+    }
+
+    @Test
+    @DisplayName("게시글이 있으면 BOARD_HAS_POSTS이고 delete는 호출되지 않는다")
+    void delete_hasPosts() {
+        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
+        given(postRepository.existsByBoardId(10L)).willReturn(true);
+
+        assertThatThrownBy(() -> boardService.delete(10L))
+                .isInstanceOfSatisfying(BoardException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_HAS_POSTS));
+        verify(boardRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("게시글이 없으면 게시판을 삭제한다")
+    void delete_success() {
+        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
+        given(postRepository.existsByBoardId(10L)).willReturn(false);
+
+        boardService.delete(10L);
+
+        verify(boardRepository).delete(board);
+    }
+
+    @Test
+    @DisplayName("없는 게시판이면 BOARD_NOT_FOUND이고 existsByBoardId는 호출되지 않는다")
+    void delete_notFound() {
+        given(boardRepository.findById(10L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> boardService.delete(10L))
+                .isInstanceOfSatisfying(BoardException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_NOT_FOUND));
+        verify(postRepository, never()).existsByBoardId(any());
+        verify(boardRepository, never()).delete(any());
+    }
+}

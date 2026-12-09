@@ -1,0 +1,75 @@
+package com.devterse.terselog.api.post.repository;
+
+import com.devterse.terselog.api.post.constant.PostSearchType;
+import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.entity.Post;
+import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.jpa.impl.JPAQuery;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.support.PageableExecutionUtils;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import static com.devterse.terselog.api.board.entity.QBoard.board;
+import static com.devterse.terselog.api.post.entity.QPost.post;
+import static com.devterse.terselog.api.user.entity.QUser.user;
+
+@RequiredArgsConstructor
+public class PostRepositoryImpl implements PostRepositoryCustom {
+
+    private final JPAQueryFactory jpaQueryFactory;
+
+    @Override
+    public Optional<Post> findPostById(Long id) {
+        Post result = jpaQueryFactory.selectFrom(post)
+                .join(post.board, board).fetchJoin()
+                .join(post.user, user).fetchJoin()
+                .where(post.id.eq(id))
+                .fetchOne();
+
+        return Optional.ofNullable(result);
+    }
+
+    @Override
+    public Page<Post> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
+        List<Post> content = jpaQueryFactory
+            .selectFrom(post)
+            .join(post.board, board).fetchJoin()
+            .join(post.user, user).fetchJoin()
+            .where(post.board.id.eq(boardId), searchCondition(searchDto))
+            .orderBy(searchDto.getSortType().toOrder(), post.id.desc())
+            .offset(pageable.getOffset())
+            .limit(pageable.getPageSize())
+            .fetch();
+
+        JPAQuery<Long> countQuery = jpaQueryFactory
+                .select(post.count())
+                .from(post)
+                .where(post.board.id.eq(boardId), searchCondition(searchDto));
+
+        return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
+    }
+
+    // 검색어가 없으면 null(조건 무시), 검색 타입이 없으면 모든 타입을 OR로 검색
+    private BooleanExpression searchCondition(PostSearch postSearch) {
+        String keyword = postSearch.getKeyValue();
+        if (keyword == null || keyword.isEmpty()) {
+            return null;
+        }
+
+        PostSearchType searchType = postSearch.getSearchType();
+        if (searchType != null) {
+            return searchType.contains(keyword);
+        }
+
+        return Arrays.stream(PostSearchType.values())
+                .map(type -> type.contains(keyword))
+                .reduce(BooleanExpression::or)
+                .orElse(null);
+    }
+}

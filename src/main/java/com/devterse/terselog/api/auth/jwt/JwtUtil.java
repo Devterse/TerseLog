@@ -1,0 +1,77 @@
+package com.devterse.terselog.api.auth.jwt;
+
+import com.devterse.terselog.api.auth.constants.AuthConstants;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
+import java.util.Set;
+import java.util.UUID;
+
+@Component
+@RequiredArgsConstructor
+public class JwtUtil {
+
+    private final JwtConfig jwtConfig;
+
+    /** Access Token에서 인증에 쓰는 클레임 */
+    public record AccessTokenClaims(Long userId, int tokenVersion) {
+    }
+
+    public String createAccessToken(Long userId, String username, Set<String> roles, int tokenVersion) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .subject(username)
+                .claim(AuthConstants.USER_ID, userId)
+                .claim(AuthConstants.ROLES, roles)
+                .claim(AuthConstants.TOKEN_VERSION, tokenVersion)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusMillis(jwtConfig.getAccessExpiredMs())))
+                .signWith(jwtConfig.getSecretKey())
+                .compact();
+    }
+
+    public String createRefreshToken() {
+        return UUID.randomUUID().toString();
+    }
+
+    public Duration getRefreshTtl() {
+        return Duration.ofMillis(jwtConfig.getRefreshExpiredMs());
+    }
+
+    /**
+     * 토큰을 검증하고 userId·tokenVersion 클레임을 반환한다. username은 변경될 수 있으므로 인증 식별자로 쓰지 않는다.
+     * 서명 불일치, 만료, 형식 오류, userId·tokenVersion 클레임 누락 시 JwtException 발생
+     */
+    public AccessTokenClaims parseAccessToken(String token) throws JwtException {
+        Claims claims = Jwts.parser()
+                .verifyWith(jwtConfig.getSecretKey())
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+        Long userId = claims.get(AuthConstants.USER_ID, Long.class);
+        Integer tokenVersion = claims.get(AuthConstants.TOKEN_VERSION, Integer.class);
+        if (userId == null || tokenVersion == null) {
+            throw new MalformedJwtException("userId 또는 tokenVersion 클레임이 없습니다.");
+        }
+        return new AccessTokenClaims(userId, tokenVersion);
+    }
+
+    /**
+     * "Bearer xxx" 형식의 값에서 토큰만 추출한다. 형식이 맞지 않거나 토큰이 비어 있으면 null
+     * (빈 토큰은 파서가 JwtException이 아닌 IllegalArgumentException을 던지므로 여기서 걸러낸다)
+     */
+    public static String resolveBearer(String value) {
+        if (value == null || !value.startsWith(AuthConstants.BEARER_PREFIX)) {
+            return null;
+        }
+        String token = value.substring(AuthConstants.BEARER_PREFIX.length());
+        return token.isBlank() ? null : token;
+    }
+}

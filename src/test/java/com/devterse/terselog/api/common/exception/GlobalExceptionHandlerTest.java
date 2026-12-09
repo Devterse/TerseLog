@@ -1,0 +1,184 @@
+package com.devterse.terselog.api.common.exception;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.orm.jpa.JpaSystemException;
+import java.sql.SQLException;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class GlobalExceptionHandlerTest {
+
+    static class Body {
+        @NotBlank(message = "이름은 필수입니다")
+        public String name;
+    }
+
+    public static class Query {
+        private int page;
+        public int getPage() { return page; }
+        public void setPage(int page) { this.page = page; }
+    }
+
+    @RestController
+    static class DummyController {
+        @org.springframework.web.bind.annotation.GetMapping("/query")
+        public void query(@Valid Query query) {
+        }
+
+        @PostMapping("/conflict")
+        public void conflict() {
+            throw new DataIntegrityViolationException("could not execute statement",
+                    new RuntimeException("Duplicate entry 'x' for key 'UK_secret_constraint' SQL [insert into tb_user]"));
+        }
+
+        @PostMapping("/optimistic")
+        public void optimistic() {
+            throw new ObjectOptimisticLockingFailureException("com.devterse.terselog.api.user.entity.User", 1L);
+        }
+
+        @PostMapping("/jpa-1020")
+        public void jpa1020() {
+            throw new JpaSystemException(new RuntimeException("jpa", new SQLException("Record has changed since last read", "HY000", 1020)));
+        }
+
+        @PostMapping("/jpa-other")
+        public void jpaOther() {
+            throw new JpaSystemException(new RuntimeException("jpa", new SQLException("other", "HY000", 1213)));
+        }
+
+        @PostMapping("/valid")
+        public void valid(@Valid @RequestBody Body body) {
+        }
+    }
+
+    MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.afterPropertiesSet();
+        mockMvc = MockMvcBuilders.standaloneSetup(new DummyController())
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setValidator(validator)
+                .build();
+    }
+
+    @Test
+    @DisplayName("DataIntegrityViolationException이면 409, 코드 1003이고 DB 상세는 노출하지 않는다")
+    void dataIntegrityViolation_409() throws Exception {
+        mockMvc.perform(post("/conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("1003"))
+                .andExpect(content().string(not(containsString("UK_secret_constraint"))))
+                .andExpect(content().string(not(containsString("Duplicate"))))
+                .andExpect(content().string(not(containsString("insert into"))));
+    }
+
+    @Test
+    @DisplayName("@Valid 검증 실패면 400, 코드 1001이고 ValidationError 목록을 반환한다")
+    void validationFailure_400() throws Exception {
+        mockMvc.perform(post("/valid").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"))
+                .andExpect(jsonPath("$.data[0].field").value("name"))
+                .andExpect(jsonPath("$.data[0].message").value("이름은 필수입니다"));
+    }
+
+    @Test
+    @DisplayName("낙관적 락 실패면 409, 코드 1003이다")
+    void optimisticLock_409() throws Exception {
+        mockMvc.perform(post("/optimistic"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("1003"));
+    }
+
+    @Test
+    @DisplayName("원인이 MariaDB 1020인 JpaSystemException이면 409, 코드 1003이다")
+    void jpaSystem_1020_409() throws Exception {
+        mockMvc.perform(post("/jpa-1020"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("1003"));
+    }
+
+    @Test
+    @DisplayName("그 밖의 JpaSystemException이면 500이다")
+    void jpaSystem_other_500() throws Exception {
+        mockMvc.perform(post("/jpa-other"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("2000"));
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 HTTP 메서드면 405, 본문 code 1004, status 405이다")
+    void methodNotAllowed_405() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/valid"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Allow", org.hamcrest.Matchers.containsString("POST")))
+                .andExpect(jsonPath("$.code").value("1004"))
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 Content-Type이면 415, 본문 code 1005, status 415이다")
+    void unsupportedMediaType_415() throws Exception {
+        mockMvc.perform(post("/valid").contentType(MediaType.TEXT_PLAIN).content("x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("1005"))
+                .andExpect(jsonPath("$.status").value(415));
+    }
+
+    @Test
+    @DisplayName("404 계열 ErrorResponse는 1002/404, 대응 코드가 없는 4xx는 1000/400으로 본문 status가 HTTP 상태와 일치한다")
+    void errorResponse_mapping() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+
+        var notFound = handler.handleException(new org.springframework.web.servlet.resource.NoResourceFoundException(
+                org.springframework.http.HttpMethod.GET, "/nope"));
+        org.assertj.core.api.Assertions.assertThat(notFound.getStatusCode().value()).isEqualTo(404);
+        org.assertj.core.api.Assertions.assertThat(notFound.getBody().getCode()).isEqualTo("1002");
+        org.assertj.core.api.Assertions.assertThat(notFound.getBody().getStatus()).isEqualTo(404);
+
+        var other = handler.handleException(new org.springframework.web.ErrorResponseException(
+                org.springframework.http.HttpStatus.NOT_ACCEPTABLE));
+        org.assertj.core.api.Assertions.assertThat(other.getStatusCode().value()).isEqualTo(400);
+        org.assertj.core.api.Assertions.assertThat(other.getBody().getCode()).isEqualTo("1000");
+        org.assertj.core.api.Assertions.assertThat(other.getBody().getStatus()).isEqualTo(400);
+
+        var server = handler.handleException(new org.springframework.web.ErrorResponseException(
+                org.springframework.http.HttpStatus.BAD_GATEWAY));
+        org.assertj.core.api.Assertions.assertThat(server.getStatusCode().value()).isEqualTo(500);
+        org.assertj.core.api.Assertions.assertThat(server.getBody().getCode()).isEqualTo("2000");
+    }
+
+    @Test
+    @DisplayName("쿼리 파라미터 타입 변환 실패(?page=abc)면 400, 고정 메시지만 노출하고 클래스명은 없다")
+    void bindingFailure_fixedMessage() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/query").param("page", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.data[0].field").value("page"))
+                .andExpect(jsonPath("$.data[0].message").value(com.devterse.terselog.api.common.dto.ValidationError.BINDING_FAILURE_MESSAGE))
+                .andExpect(content().string(not(containsString("java.lang"))))
+                .andExpect(content().string(not(containsString("NumberFormatException"))));
+    }
+}

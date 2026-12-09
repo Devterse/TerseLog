@@ -1,0 +1,28 @@
+package com.devterse.terselog.api.user.exception;
+
+import com.devterse.terselog.api.common.constant.CodeData;
+import com.devterse.terselog.api.common.exception.CustomException;
+
+import static com.devterse.terselog.api.user.constants.UserCode.*;
+
+public class UserException extends CustomException {
+    public UserException(CodeData codeData) {
+        super(codeData);
+    }
+
+    public static UserException notFound() {
+        return new UserException(USER_NOT_FOUND);
+    }
+
+    public static UserException duplicate() {
+        return new UserException(USER_NAME_DUPLICATE);
+    }
+    public static UserException passwordIncorrect() {
+        return new UserException(USER_PW_INCORRECT);
+    }
+
+    public static UserException hasActivity() {
+        return new UserException(USER_HAS_ACTIVITY);
+    }
+
+}
