@@ -62,8 +62,10 @@ public class CommentServiceImpl implements CommentService {
     @Transactional
     public CommentResponse addComment(Long postId, CommentCreate request) {
         Long userId = SecurityUtil.getLoginUserId();
+        // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
+        // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다
+        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         User user = userRepository.findById(userId).orElseThrow(UserException::notFound);
-        Post post = postRepository.findById(postId).orElseThrow(PostException::notFound);
 
         Comment parent = null;
         if (request.getParentId() != null) { //대댓글
@@ -102,6 +104,8 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional
     public CommentResponse delete(Long postId, Long commentId) {
+        // 등록과 같은 순서(게시글 행 -> 댓글 행)로 락을 잡아, 대댓글 등록과 부모 댓글 삭제가 엇갈려도 데드락이 나지 않게 한다
+        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {

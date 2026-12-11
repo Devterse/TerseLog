@@ -93,7 +93,8 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public void delete(Long postId) {
-        Post post = findPost(postId);
+        // 댓글 등록·좋아요와 같은 순서로 게시글 행 락을 먼저 잡는다(댓글 벌크 삭제와 댓글 등록이 엇갈려 데드락이 나지 않게)
+        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         if (!SecurityUtil.isOwnerOrAdmin(post.getUser().getId())) {
             throw PostException.deleteForbidden();
         }

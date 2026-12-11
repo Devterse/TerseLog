@@ -39,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -62,6 +64,8 @@ class CommentServiceImplTest {
         ReflectionTestUtils.setField(post, "id", 100L);
         comment = newComment(null, 1000L, author);
         ReflectionTestUtils.setField(comment, "id", 1000L);
+        // 등록·삭제는 게시글 행 락을 먼저 잡는다. 수정·조회 테스트에서는 쓰지 않으므로 lenient
+        lenient().when(postRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(post));
     }
 
     @AfterEach
@@ -82,7 +86,7 @@ class CommentServiceImplTest {
     private void stubAdd() {
         User u = comment.getUser();
         given(userRepository.findById(1L)).willReturn(Optional.of(u));
-        given(postRepository.findById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(commentRepository.save(any(Comment.class))).willAnswer(i -> i.getArgument(0));
         TestAuth.login(1L, Role.USER);
     }
@@ -137,7 +141,7 @@ class CommentServiceImplTest {
     void addComment_parentNotFound() {
         User u = comment.getUser();
         given(userRepository.findById(1L)).willReturn(Optional.of(u));
-        given(postRepository.findById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(commentRepository.findCommentById(7777L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
@@ -147,6 +151,53 @@ class CommentServiceImplTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
         verify(commentRepository, never()).save(any());
         verify(postRepository, never()).incrementCommentCount(any());
+    }
+
+    @Test
+    @DisplayName("댓글 등록은 게시글 행 락을 먼저 잡은 뒤 저장하고 댓글 수를 올린다(데드락 방지 락 순서)")
+    void addComment_locksPostFirst() {
+        // given
+        stubAdd();
+
+        // when
+        commentService.addComment(100L, CommentCreate.builder().content("내용입니다 열글자 이상").build());
+
+        // then
+        org.mockito.InOrder order = inOrder(postRepository, commentRepository);
+        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(commentRepository).save(any(Comment.class));
+        order.verify(postRepository).incrementCommentCount(100L);
+    }
+
+    @Test
+    @DisplayName("없는 게시글에 댓글을 달면 POST_NOT_FOUND이고 저장되지 않는다")
+    void addComment_postNotFound() {
+        // given
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
+        TestAuth.login(1L, Role.USER);
+
+        // when, then
+        assertThatThrownBy(() -> commentService.addComment(100L, CommentCreate.builder().content("내용입니다 열글자 이상").build()))
+                .isInstanceOfSatisfying(com.devterse.terselog.api.post.exception.PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.post.constants.PostCode.POST_NOT_FOUND));
+        verify(commentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("댓글 삭제는 게시글 행 락을 먼저 잡은 뒤 댓글을 조회한다(데드락 방지 락 순서)")
+    void delete_locksPostFirst() {
+        // given
+        stubFind();
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        commentService.delete(100L, 1000L);
+
+        // then
+        org.mockito.InOrder order = inOrder(postRepository, commentRepository);
+        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(commentRepository).findCommentById(1000L);
+        order.verify(postRepository).decrementCommentCount(100L, 1);
     }
 
     @Test

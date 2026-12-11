@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-블로그 백엔드 REST API(+ 실시간 채팅). Flutter 클라이언트에서 사용하는 것으로 추정된다(기본 프로필 CORS가 `localhost:*`).
+블로그 백엔드 REST API(+ 실시간 채팅). 프론트엔드는 Vue(브라우저 SPA)로 만든다.
+- 배포 계획: Vue는 Cloudflare Pages, 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인 아래 `blog.`/`api.`로 분리한다(아직 미구축).
+- 브라우저 클라이언트이므로 CORS(`app.cors.allowed-origin-patterns`), Refresh Token 쿠키(`SameSite=Strict`·`Secure`: 프론트와 API가 같은 사이트여야 전달됨), WebSocket 토큰(`?token=` 쿼리)을 이 전제로 다룬다.
 모든 답변과 보고는 **한국어**로 한다.
 
 ## 기술 스택
@@ -63,7 +65,8 @@ com.devterse.terselog
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글은 부모 목록에서 빼 orphanRemoval로 지우고, 삭제 표시된 부모의 마지막 대댓글이면 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다.
-- 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 둘 다 먼저 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다(안 잡으면 좋아요 INSERT의 FK 공유 락과 likeCnt UPDATE가 동시 요청끼리 데드락을 낸다). 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
+- **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)은 트랜잭션 처음에 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
+- 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
