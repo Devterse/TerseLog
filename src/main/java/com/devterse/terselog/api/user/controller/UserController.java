@@ -1,9 +1,5 @@
 package com.devterse.terselog.api.user.controller;
 
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import io.swagger.v3.oas.annotations.security.SecurityRequirements;
-import org.springdoc.core.annotations.ParameterObject;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.service.CommentService;
@@ -16,8 +12,12 @@ import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
 import com.devterse.terselog.api.user.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
