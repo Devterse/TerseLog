@@ -25,6 +25,8 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     private static final String UNRESOLVED_PLACEHOLDER_PREFIX = "${";
     // credentials 허용 CORS에서 모든 Origin을 허용하게 되는 패턴
     private static final String WILDCARD_ORIGIN_PATTERN = "*";
+    // .env.example에 공개된 로컬 개발용 JWT secret. 운영에서 쓰면 누구나 토큰을 위조할 수 있다
+    static final String LOCAL_EXAMPLE_JWT_SECRET = "dGVyc2Vsb2ctbG9jYWwtZGV2LW9ubHktand0LXNlY3JldC1kby1ub3QtdXNlLWluLXByb2Q=";
 
     // 설정 키 → 주입할 환경변수 이름
     private static final List<Map.Entry<String, String>> REQUIRED_PROPERTIES = List.of(
@@ -53,7 +55,15 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         if (!missing.isEmpty()) {
             throw new IllegalStateException("prod 필수 환경변수 누락: " + String.join(", ", missing));
         }
+        validateJwtSecret(binder);
         validateCorsOriginPatterns(binder);
+    }
+
+    private static void validateJwtSecret(Binder binder) {
+        String secret = binder.bind("jwt.secret", String.class).orElse("");
+        if (LOCAL_EXAMPLE_JWT_SECRET.equals(secret.trim())) {
+            throw new IllegalStateException("JWT_SECRET에 .env.example의 로컬 예시값은 사용할 수 없습니다");
+        }
     }
 
     private static void validateCorsOriginPatterns(Binder binder) {

@@ -1,0 +1,44 @@
+# 로컬 개발용 MariaDB·Redis. 스프링 앱은 IntelliJ나 ./gradlew bootRun으로 실행한다.
+# 값은 같은 폴더의 .env에서 읽는다(cp .env.example .env). 포트는 이 PC(127.0.0.1)에서만 접속할 수 있다.
+name: terselog
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE:?.env를 만들어야 합니다(cp .env.example .env)}
+      MARIADB_USER: ${MARIADB_USER:?.env를 만들어야 합니다(cp .env.example .env)}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?.env를 만들어야 합니다(cp .env.example .env)}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?.env를 만들어야 합니다(cp .env.example .env)}
+      TZ: Asia/Seoul
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7
+    environment:
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mariadb-data:
+  redis-data:

@@ -15,11 +15,15 @@
 
 ## 명령어
 ```bash
+cp .env.example .env       # 처음 한 번: 로컬 설정 파일 생성(git 제외)
+docker compose up -d       # MariaDB(localhost:3306/terselog)·Redis(localhost:6379) 컨테이너 실행
+docker compose ps          # 두 서비스가 healthy인지 확인
 ./gradlew compileJava      # 컴파일 + QueryDSL Q클래스 생성(build/generated/querydsl)
-./gradlew test             # 테스트 (contextLoads, *DbTest, *RedisTest는 로컬 MariaDB·Redis 필요)
+./gradlew test             # 테스트 (contextLoads, *DbTest, *RedisTest는 컨테이너 실행 필요)
 ./gradlew test --tests "com.devterse.terselog.api.post.*"   # 일부만 실행
-./gradlew bootRun          # 실행 (MariaDB localhost:3306/test, Redis localhost:6379 필요)
+./gradlew bootRun          # 실행 (프로젝트 루트에서 실행해야 .env를 읽는다)
 ./gradlew clean            # Q클래스 포함 정리
+docker compose down        # 컨테이너 중지(데이터 유지). down -v는 DB·Redis 데이터까지 삭제
 ```
 
 ## 패키지 구조
@@ -109,7 +113,7 @@ com.devterse.terselog
 ### 기타
 - 로그는 `@Slf4j`로 남긴다(`System.out` 금지). 매직 넘버 대신 상수나 설정값을 쓴다.
 - 요청 범위 밖의 코드는 수정하지 않는다. 발견한 문제는 보고만 한다.
-- 비밀값(DB 비밀번호, JWT secret, Redis 비밀번호)은 git에 올라가지 않는 `src/main/resources/local-secrets.properties`에 있다. 기본 프로필(`!prod`)에서만 `spring.config.import`로 로드되고, bootJar/jar에서는 제외된다(예시는 `.example`). 파일 이름을 `application-{profile}.properties` 형식으로 바꾸지 않는다(프로필 자동 로드로 prod 조건을 우회함). 이 파일을 출력하지 말고, `application.properties`에 비밀값을 다시 넣지 않는다. 과거 커밋에는 옛 DB 비밀번호와 JWT secret이 남아 있다(로컬 JWT secret은 교체함, DB 비밀번호는 미교체). 이 파일이 없으면 기동 시 `JwtConfig`에서 `Decode argument cannot be null`로 실패한다(`.example`을 복사해 값을 채운다).
+- 로컬 설정(DB 이름·계정·비밀번호, JWT secret)은 프로젝트 루트의 `.env`(git 제외, `.env.example`을 복사)에 둔다. `docker compose`(`docker-compose.yml`, MariaDB 11.4·Redis 7, `127.0.0.1`에만 바인딩)와 앱이 같은 파일을 읽는다. 앱은 `application.properties`의 `!prod` 문서에서만 `spring.config.import=optional:file:.env[.properties]`로 읽고(실행 위치 기준), `MARIADB_DATABASE/USER/PASSWORD`, `JWT_SECRET`을 참조한다. `.env` 대신 같은 이름의 환경변수를 줘도 된다(CI). `JWT_SECRET`이 없으면 기동 시 `Could not resolve placeholder 'JWT_SECRET'`으로 실패한다. `.env.example`의 JWT secret은 공개된 로컬 전용 값이라 prod에서 쓰면 `ProdEnvironmentValidator`가 기동을 막는다. `application.properties`에 비밀값을 넣지 않는다. 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다(남아 있어도 열거나 출력하지 않는다). 과거 커밋에는 옛 DB 비밀번호와 JWT secret이 남아 있다.
 - 프로필: 기본 = 로컬 개발(ddl-auto=update, p6spy). `prod` = ddl-auto=validate, p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다.
 - CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 `*` 패턴은 쓰지 않는다(prod 기동 시 거부). 스키마 변경은 `docs/db-migration-*.sql`을 단계별로 수동 실행한다.
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
@@ -117,6 +121,8 @@ com.devterse.terselog
 
 ## 테스트
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`)를 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
+- `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
+- CI 서비스 컨테이너는 command를 못 바꿔 collation이 이미지 기본값이다(로컬 compose는 `utf8mb4_unicode_ci`). 현재 코드는 collation·DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
 - 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다.
 - `SecurityUtil`은 static이므로 테스트에서 `SecurityContextHolder`에 `CustomUserDetails` 인증을 세팅하고 `@AfterEach`에서 정리한다.

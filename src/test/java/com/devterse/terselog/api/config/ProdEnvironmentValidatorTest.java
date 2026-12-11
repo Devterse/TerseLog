@@ -89,4 +89,25 @@ class ProdEnvironmentValidatorTest {
     void corsKeyMissing_passes() {
         assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\t"})
+    @DisplayName(".env.example의 JWT 예시값은 앞뒤 공백이 있어도 prod에서 실패하고 값은 메시지에 없다")
+    void exampleJwtSecret_fails(String padding) {
+        String example = ProdEnvironmentValidator.LOCAL_EXAMPLE_JWT_SECRET;
+        MockEnvironment env = fullEnv().withProperty("jwt.secret", padding + example + padding);
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(".env.example")
+                .hasMessageNotContaining(example);
+    }
+
+    @Test
+    @DisplayName("JWT 예시값과 다른 값이면 통과한다")
+    void otherJwtSecret_passes() {
+        MockEnvironment env = fullEnv().withProperty("jwt.secret",
+                ProdEnvironmentValidator.LOCAL_EXAMPLE_JWT_SECRET + "x");
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
 }
