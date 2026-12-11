@@ -123,7 +123,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("작성자는 게시글을 삭제할 수 있다")
     void delete_author() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         TestAuth.login(1L, Role.USER);
 
         postService.delete(100L);
@@ -138,7 +138,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("ADMIN은 타인의 게시글도 삭제할 수 있다")
     void delete_admin() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         TestAuth.login(99L, Role.ADMIN);
 
         postService.delete(100L);
@@ -153,7 +153,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("타인이 삭제하면 POST_DELETE_FORBIDDEN이고 삭제되지 않는다")
     void delete_forbidden() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         TestAuth.login(2L, Role.USER);
 
         assertThatThrownBy(() -> postService.delete(100L))
@@ -168,7 +168,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("없는 글을 삭제하면 POST_NOT_FOUND")
     void delete_notFound() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.empty());
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> postService.delete(100L))
