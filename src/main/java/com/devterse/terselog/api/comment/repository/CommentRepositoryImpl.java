@@ -45,7 +45,7 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
                 .selectFrom(comment)
                 .join(comment.user, user).fetchJoin()
                 .where(comment.parent.id.eq(parentId))
-                .orderBy(comment.createAt.desc())
+                .orderBy(comment.createAt.asc(), comment.id.asc())   //대댓글은 대화 흐름대로 오래된 순
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();

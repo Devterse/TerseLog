@@ -33,7 +33,7 @@ public class ChatMessageResponse {
                 .chatRoomId(message.getChatRoom().getId())
                 .content(message.getContent())
                 .senderId(message.getSender().getId())
-                .senderName(message.getSender().getUsername())
+                .senderName(message.getSender().getDisplayName())
                 .type(message.getType())
                 .status(message.getId()!= null ? DELIVERED : SENDING)
                 .createdAt(message.getCreateAt())

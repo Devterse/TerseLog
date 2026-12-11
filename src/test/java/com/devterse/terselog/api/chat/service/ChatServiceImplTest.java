@@ -44,7 +44,7 @@ class ChatServiceImplTest {
     @InjectMocks ChatServiceImpl service;
 
     private User user(Long id) {
-        User u = User.builder().username("user" + id).email("u@t.com").password("pw").build();
+        User u = User.builder().username("user" + id).email("u@t.com").nickname("닉네임" + id).password("pw").build();
         ReflectionTestUtils.setField(u, "id", id);
         return u;
     }
@@ -140,7 +140,7 @@ class ChatServiceImplTest {
         ChatMessageResponse event = captor.getValue();
         assertThat(event.getChatRoomId()).isEqualTo(5L);
         assertThat(event.getSenderId()).isEqualTo(1L);
-        assertThat(event.getSenderName()).isEqualTo("user1");
+        assertThat(event.getSenderName()).isEqualTo("닉네임1");   // 로그인 아이디 대신 닉네임을 보낸다
         assertThat(event.getContent()).isEqualTo("안녕");
         assertThat(event.getMessageUuid()).isEqualTo("uuid");
     }

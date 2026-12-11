@@ -38,7 +38,7 @@ class CommentCountQueryDbTest {
     @BeforeEach
     void setUp() {
         String u = UUID.randomUUID().toString().substring(0, 8);
-        user = em.merge(User.builder().username("t" + u).email(u + "@t.com").password("pw").roles(Set.of(Role.USER)).build());
+        user = em.merge(User.builder().username("t" + u).email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
         Board board = Board.builder().name("b").description("d").build();
         em.persist(board);
         post = Post.builder().title("t").content("c").board(board).user(user).build();

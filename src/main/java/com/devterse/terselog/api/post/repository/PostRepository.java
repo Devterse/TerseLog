@@ -10,7 +10,6 @@ public interface PostRepository extends JpaRepository<Post, Long>, PostRepositor
 
     boolean existsByBoardId(Long boardId);
 
-    boolean existsByUserId(Long userId);
 
     // DB에서 원자적으로 증가시켜 동시 조회 시 조회수 누락을 막는다. 반환값은 갱신된 행 수(없는 글이면 0)
     @Modifying(flushAutomatically = true, clearAutomatically = true)

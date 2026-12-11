@@ -8,7 +8,6 @@ import org.springframework.data.repository.query.Param;
 
 public interface CommentRepository extends JpaRepository<Comment, Long>, CommentRepositoryCustom {
 
-    boolean existsByUserId(Long userId);
 
     boolean existsByIdAndPostId(Long id, Long postId);
 

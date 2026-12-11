@@ -6,6 +6,7 @@ import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.common.util.CookieUtil;
@@ -15,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -31,6 +33,7 @@ public class AuthService {
     private final CustomUserDetailsService customUserDetailsService;
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final LoginAttemptRepository loginAttemptRepository;
 
     /**
      * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급.
@@ -38,8 +41,22 @@ public class AuthService {
      * 다시 조회하면 비교 도중 비밀번호가 바뀐 경우 옛 비밀번호로 새 버전의 토큰을 받을 수 있다.
      */
     public AuthResponse login(AuthRequest request, HttpServletResponse response) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+        String username = request.getUsername();
+        // 연속 실패로 잠긴 username은 비밀번호를 비교하지 않고 거부한다(무작위 대입 방지)
+        if (loginAttemptRepository.isLocked(username)) {
+            throw AuthException.loginLocked();
+        }
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(username, request.getPassword()));
+        } catch (BadCredentialsException e) {
+            loginAttemptRepository.recordFailure(username);
+            throw e;
+        }
+
+        loginAttemptRepository.reset(username);
         return issueTokens((CustomUserDetails) authentication.getPrincipal(), response);
     }
 

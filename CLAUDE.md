@@ -9,6 +9,7 @@
 - Spring Data JPA(Hibernate 6) + QueryDSL 5.0.0(jakarta), MariaDB, p6spy
 - Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token 저장, 채팅 Pub/Sub
 - WebSocket(STOMP + SockJS)
+- springdoc-openapi 2.3.0(Swagger UI `/swagger-ui.html`, `/v3/api-docs`)
 
 ## 명령어
 ```bash
@@ -56,8 +57,10 @@ com.devterse.terselog
 ### 엔티티 / JPA
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `incrementViewCount()`). setter는 쓰지 않는다.
-- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments)는 두지 않는다. 하위 데이터가 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`, `USER_HAS_ACTIVITY`). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
+- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
 - 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
+- 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
+- 댓글 삭제: 대댓글이 있는 부모는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글은 부모 목록에서 빼 orphanRemoval로 지우고, 삭제 표시된 부모의 마지막 대댓글이면 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다.
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
@@ -69,10 +72,15 @@ com.devterse.terselog
 - 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
 - Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}"`으로 저장하고, 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 비밀번호 변경·회원 삭제 시 `deleteAllByUserId`로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
+- 로그인 잠금: 실패 시 Redis `login:fail:{소문자 username}`을 INCR하고 TTL(`app.login.lock-duration`)을 다시 건다. `app.login.max-failures` 이상이면 비밀번호 비교 없이 429(`LOGIN_LOCKED`). 성공 시 초기화한다(`LoginAttemptRepository`).
+- 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
+- 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
+- 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 수정·삭제 권한은 `SecurityUtil.isOwnerOrAdmin(ownerId)`로 확인한다(예: `post.getUser().getId()`). 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`를 쓴다.
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
+- API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다. `payment`는 `springdoc.packages-to-scan`으로 제외한다.
 - 상수는 `AuthConstants`에 둔다.
 
 ### 채팅

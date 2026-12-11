@@ -16,7 +16,8 @@ public enum AuthCode implements CodeData {
     ACCESS_TOKEN_SUCCESS("a008", HttpStatus.OK, "Access Token 갱신 완료되었습니다."),
     TOKEN_INVALID("a009", HttpStatus.UNAUTHORIZED, "유효하지 않은 인증 정보입니다. 다시 로그인하세요."),
     UNAUTHORIZED_ACCESS("a012", HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
-    ACCESS_DENIED("a013", HttpStatus.FORBIDDEN, "권한이 없습니다.");
+    ACCESS_DENIED("a013", HttpStatus.FORBIDDEN, "권한이 없습니다."),
+    LOGIN_LOCKED("a014", HttpStatus.TOO_MANY_REQUESTS, "로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요.");
 
     private final String code;
     private final HttpStatus httpStatus;

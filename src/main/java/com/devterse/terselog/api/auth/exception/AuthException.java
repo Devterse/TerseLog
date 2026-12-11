@@ -24,4 +24,8 @@ public class AuthException extends CustomException {
     public static AuthException accessDenied() {
         return new AuthException(ACCESS_DENIED);
     }
+
+    public static AuthException loginLocked() {
+        return new AuthException(LOGIN_LOCKED);
+    }
 }

@@ -6,6 +6,7 @@ import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
+import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -19,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AuthorExposureTest {
 
-    ObjectMapper om = new ObjectMapper();
+    // Spring Boot 기본 설정과 같게 LocalDateTime을 ISO 문자열로 직렬화한다
+    ObjectMapper om = new ObjectMapper().findAndRegisterModules()
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     private Post newPost(User user) {
         Board board = Board.builder().name("b").description("d").build();
@@ -30,14 +33,15 @@ class AuthorExposureTest {
     }
 
     private User newUser() {
-        User u = User.builder().username("writer").email("secret@a.com").password("pw").roles(Set.of(Role.ADMIN)).build();
+        User u = User.builder().username("writer").email("secret@a.com").nickname("작가").password("pw").roles(Set.of(Role.ADMIN)).build();
         ReflectionTestUtils.setField(u, "id", 7L);
         return u;
     }
 
-    private void assertOnlyIdAndUsername(JsonNode user) {
+    private void assertOnlyIdAndNickname(JsonNode user) {
         assertThat(user.get("id").asLong()).isEqualTo(7L);
-        assertThat(user.get("username").asText()).isEqualTo("writer");
+        assertThat(user.get("nickname").asText()).isEqualTo("작가");
+        assertThat(user.has("username")).isFalse();   // 로그인 아이디는 공개하지 않는다
         assertThat(user.has("email")).isFalse();
         assertThat(user.has("roles")).isFalse();
         assertThat(user.has("password")).isFalse();
@@ -45,7 +49,7 @@ class AuthorExposureTest {
     }
 
     @Test
-    @DisplayName("PostResponse JSON의 user에는 id와 username만 있다")
+    @DisplayName("PostResponse JSON의 user에는 id와 닉네임만 있고 로그인 아이디·이메일은 없다")
     void postResponse_user() throws Exception {
         // given
         PostResponse response = PostResponse.of(newPost(newUser()));
@@ -54,12 +58,12 @@ class AuthorExposureTest {
         String json = om.writeValueAsString(response);
 
         // then
-        assertOnlyIdAndUsername(om.readTree(json).get("user"));
-        assertThat(json).doesNotContain("secret@a.com");
+        assertOnlyIdAndNickname(om.readTree(json).get("user"));
+        assertThat(json).doesNotContain("secret@a.com").doesNotContain("writer");
     }
 
     @Test
-    @DisplayName("CommentResponse JSON의 user에는 id와 username만 있다")
+    @DisplayName("CommentResponse JSON의 user에는 id와 닉네임만 있고 로그인 아이디·이메일은 없다")
     void commentResponse_user() throws Exception {
         // given
         User user = newUser();
@@ -70,7 +74,38 @@ class AuthorExposureTest {
         String json = om.writeValueAsString(CommentResponse.of(comment));
 
         // then
-        assertOnlyIdAndUsername(om.readTree(json).get("user"));
-        assertThat(json).doesNotContain("secret@a.com");
+        assertOnlyIdAndNickname(om.readTree(json).get("user"));
+        assertThat(json).doesNotContain("secret@a.com").doesNotContain("writer");
+    }
+
+    @Test
+    @DisplayName("PostSummaryResponse JSON에는 본문이 없고 미리보기·작성일과 닉네임만 있다")
+    void postSummaryResponse() throws Exception {
+        // given
+        Post post = newPost(newUser());
+        ReflectionTestUtils.setField(post, "createAt", java.time.LocalDateTime.of(2026, 12, 11, 10, 0));
+
+        // when
+        JsonNode node = om.readTree(om.writeValueAsString(PostSummaryResponse.of(post)));
+
+        // then
+        assertThat(node.has("content")).isFalse();
+        assertThat(node.get("preview").asText()).isEqualTo("c");
+        assertThat(node.get("createAt").asText()).isEqualTo("2026-12-11T10:00:00");
+        assertOnlyIdAndNickname(node.get("user"));
+    }
+
+    @Test
+    @DisplayName("탈퇴한 작성자는 익명화된 값 대신 \"탈퇴한 회원\"으로 보인다")
+    void withdrawnAuthor() throws Exception {
+        // given
+        User user = newUser();
+        user.withdraw();
+
+        // when
+        JsonNode author = om.readTree(om.writeValueAsString(PostResponse.of(newPost(user)))).get("user");
+
+        // then
+        assertThat(author.get("nickname").asText()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
     }
 }

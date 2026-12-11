@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.chat.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
@@ -38,6 +40,7 @@ import static com.devterse.terselog.api.chat.constants.ChatCode.*;
 import static com.devterse.terselog.api.common.constant.ResponseCode.*;
 
 @Slf4j
+@Tag(name = "채팅", description = "채팅방 (개발 중). 메시지 송수신은 STOMP라 이 문서에 없다")
 @Controller
 @RequiredArgsConstructor
 public class ChatController {
@@ -47,6 +50,7 @@ public class ChatController {
     //TODO 개톡방 생성 / 단톡방 생성 / 채팅방 상세 조회 / 메세지 목록 조회 / 채팅방 나가기
 
     @PostMapping("/api/v1/rooms")
+    @Operation(summary = "채팅방 생성", description = "만든 사람은 멤버로 등록된다.")
     public ResponseEntity<ResponseDto<Long>> createRoom(@Valid @RequestBody ChatRoomCreate request) {
         Long roomId = chatService.createRoom(request, SecurityUtil.getLoginUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(CHAT_ROOM_CREATED, roomId));
@@ -56,6 +60,7 @@ public class ChatController {
      * 현재 사용자의 채팅방 목록을 조회합니다.
      */
     @GetMapping("/api/v1/rooms")
+    @Operation(summary = "내 채팅방 목록", description = "아직 구현되지 않았다.")
     public ResponseEntity<ResponseDto<List<ChatRoomResponse>>> getChatRooms() {
         List<ChatRoomResponse> list = chatService.getChatRooms(SecurityUtil.getLoginUserId());
         return ResponseEntity.ok(ResponseDto.of(CHAT_ROOMS_RETRIEVED, list));

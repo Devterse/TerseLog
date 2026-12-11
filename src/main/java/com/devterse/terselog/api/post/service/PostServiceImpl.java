@@ -9,9 +9,11 @@ import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
+import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.repository.PostRepository;
+import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -25,24 +27,38 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class PostServiceImpl implements PostService {
 
+    private static final String VIEWER_USER_PREFIX = "user:";
+    private static final String VIEWER_IP_PREFIX = "ip:";
+
     private final PostRepository postRepository;
     private final BoardRepository boardRepository;
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
+    private final PostViewRepository postViewRepository;
 
     @Override
     @Transactional(readOnly = true)
-    public Page<PostResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        return postRepository.getList(boardId, searchDto, pageable).map(PostResponse::new);
+    public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
+        return postRepository.getList(boardId, searchDto, pageable).map(PostSummaryResponse::of);
     }
 
+    /**
+     * 게시글 조회. 같은 조회자(로그인 사용자는 회원 ID, 비로그인은 IP)의 첫 조회일 때만 조회수를 올린다.
+     */
     @Override
     @Transactional  // 조회수 벌크 UPDATE(쓰기 쿼리)를 실행하므로 readOnly 사용 불가
-    public PostResponse get(Long postId) {
-        if (postRepository.incrementViewCount(postId) == 0) {
+    public PostResponse get(Long postId, String clientIp) {
+        if (postViewRepository.markViewed(postId, viewerKey(clientIp))
+                && postRepository.incrementViewCount(postId) == 0) {
             throw PostException.notFound();
         }
         return PostResponse.of(findPost(postId));   // 증가된 조회수를 포함해 다시 조회
+    }
+
+    private String viewerKey(String clientIp) {
+        return SecurityUtil.findLoginUserId()
+                .map(userId -> VIEWER_USER_PREFIX + userId)
+                .orElse(VIEWER_IP_PREFIX + clientIp);
     }
 
     @Override

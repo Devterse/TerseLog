@@ -1,5 +1,9 @@
 package com.devterse.terselog.api.auth.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.Parameter;
 import com.devterse.terselog.api.auth.dto.request.AuthRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.service.AuthService;
@@ -13,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.auth.constants.AuthCode.*;
 
+@Tag(name = "인증", description = "로그인, 토큰 갱신, 로그아웃")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/auth")
@@ -22,6 +27,8 @@ public class AuthController {
 
     //로그인
     @PostMapping("/login")
+    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 아이디로 연속 5번 실패하면 15분 동안 429(a014)로 거부한다.")
+    @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody AuthRequest request, HttpServletResponse response) {
         AuthResponse authResponse = authService.login(request, response);
         return ResponseEntity.ok(ResponseDto.of(LOGIN_SUCCESS, authResponse));
@@ -29,8 +36,10 @@ public class AuthController {
 
     //Refresh Token을 사용해 Access Token 갱신
     @PostMapping("/refresh")
+    @Operation(summary = "Access Token 갱신", description = "Refresh Token 쿠키로 새 토큰을 발급하고 기존 Refresh Token은 폐기한다(로테이션). 비밀번호가 바뀌었으면 401.")
+    @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> refreshToken(
-            @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
+            @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
             HttpServletResponse response) {
         AuthResponse authResponse = authService.refreshAccessToken(refreshToken, response);
         return ResponseEntity.ok(ResponseDto.of(ACCESS_TOKEN_SUCCESS, authResponse));
@@ -38,8 +47,10 @@ public class AuthController {
 
     //로그아웃
     @PostMapping("/logout")
+    @Operation(summary = "로그아웃", description = "Refresh Token을 폐기하고 쿠키를 지운다.")
+    @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> logout(
-            @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
+            @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
             HttpServletResponse response) {
         authService.logout(refreshToken, response);
         return ResponseEntity.ok(ResponseDto.of(LOGOUT_SUCCESS));

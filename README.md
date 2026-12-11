@@ -12,25 +12,30 @@
 | DB / ORM | MariaDB, Spring Data JPA (Hibernate 6), QueryDSL 5.0.0 (jakarta), p6spy |
 | Cache / Messaging | Redis (Jedis) — Refresh Token 저장, 채팅 Pub/Sub |
 | 실시간 | WebSocket (STOMP + SockJS) |
+| API 문서 | springdoc-openapi 2.3 (Swagger UI) |
 | Test | JUnit 5, AssertJ, Mockito |
 
 ## 주요 기능
 
-- **인증**: 로그인, 토큰 갱신(Refresh Token 로테이션), 로그아웃. 비밀번호를 바꾸면 `tokenVersion`이 올라가 기존 Access/Refresh Token이 모두 무효화됩니다.
-- **회원**: 가입, 조회, 수정, 삭제, 비밀번호 변경. 작성한 글·댓글이 있으면 삭제를 막습니다(409).
+- **인증**: 로그인, 토큰 갱신(Refresh Token 로테이션), 로그아웃. 비밀번호를 바꾸면 `tokenVersion`이 올라가 기존 Access/Refresh Token이 모두 무효화됩니다. 같은 아이디로 5번 연속 실패하면 15분 동안 로그인을 막습니다(429).
+- **회원**: 가입, 조회, 수정, 탈퇴, 비밀번호 변경. 아이디는 영문 소문자·숫자·밑줄 4~20자, 닉네임은 한글·영문·숫자 2~20자입니다. 글·댓글 작성자로는 로그인 아이디 대신 닉네임이 보입니다. 탈퇴하면 글·댓글은 남고 작성자는 "탈퇴한 회원"으로 보이며, 같은 아이디·이메일·닉네임으로 다시 가입할 수 있습니다.
 - **게시판**: 조회는 공개, 등록·수정·삭제는 ADMIN만 가능합니다.
-- **게시글**: CRUD, 제목/내용 검색, 정렬(최신·좋아요·댓글·조회순), 페이징.
-- **댓글**: 댓글과 대댓글.
+- **게시글**: CRUD, 제목/내용 검색, 정렬(최신·좋아요·댓글·조회순), 페이징. 같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않습니다.
+- **댓글**: 댓글과 대댓글. 대댓글이 달린 댓글을 지우면 "삭제된 댓글입니다."로 표시하고 대댓글은 남깁니다. 대댓글은 오래된 순으로 보여 줍니다.
 - **채팅**: 채팅방 생성, STOMP 메시지 송수신, Redis Pub/Sub으로 인스턴스 간 전파. *(개발 중)*
 
 ## API
+
+서버를 띄운 뒤 **Swagger UI**(`http://localhost:8080/swagger-ui.html`)에서 API를 바로 호출해 볼 수 있습니다. 로그인 응답의 `accessToken`을 오른쪽 위 **Authorize**에 넣으면 인증이 필요한 API도 실행됩니다. OpenAPI JSON은 `/v3/api-docs`입니다.
+
+게시글·댓글 응답에는 작성일(`createAt`)과 수정일(`updateAt`)이 ISO 형식으로 들어 있습니다.
 
 모든 응답은 `ResponseDto` 형식(`success`, `status`, `code`, `message`, `data`)으로 감싸서 반환합니다. 인증이 필요한 요청은 `Authorization: Bearer {accessToken}` 헤더를 보냅니다.
 
 ### 인증 `/api/v1/auth`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급) | 공개 |
+| POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
 
@@ -40,10 +45,10 @@
 | POST | `/` | 회원가입 | 공개 |
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
-| GET | `/{id}` | 회원 조회 | 로그인 |
+| GET | `/{id}` | 회원 조회 | 본인·ADMIN |
 | PUT | `/{id}` | 회원 수정 | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
-| DELETE | `/{id}` | 회원 삭제 | 본인·ADMIN |
+| DELETE | `/{id}` | 회원 탈퇴 (익명화, 글·댓글 유지) | 본인·ADMIN |
 
 ### 게시판 `/api/v1/boards`
 | Method | Path | 설명 | 권한 |
@@ -57,7 +62,7 @@
 ### 게시글 `/api/v1/posts`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/board/{boardId}` | 게시글 목록 (검색·정렬·페이징) | 공개 |
+| GET | `/board/{boardId}` | 게시글 목록 (검색·정렬·페이징, 본문 대신 앞 100자 미리보기) | 공개 |
 | GET | `/{postId}` | 게시글 조회 | 공개 |
 | POST | `/board/{boardId}` | 게시글 등록 | 로그인 |
 | PUT | `/{postId}` | 게시글 수정 | 작성자·ADMIN |
@@ -77,10 +82,10 @@
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
 | GET | `/` | 댓글 목록 | 공개 |
-| GET | `/{commentId}/replies` | 대댓글 목록 | 공개 |
+| GET | `/{commentId}/replies` | 대댓글 목록(오래된 순) | 공개 |
 | POST | `/` | 댓글·대댓글 등록 | 로그인 |
 | PUT | `/{commentId}` | 댓글 수정 | 작성자·ADMIN |
-| DELETE | `/{commentId}` | 댓글 삭제 | 작성자·ADMIN |
+| DELETE | `/{commentId}` | 댓글 삭제 (대댓글이 있으면 삭제 표시만) | 작성자·ADMIN |
 
 ### 채팅
 | 종류 | 경로 | 설명 |
@@ -138,6 +143,7 @@ cp src/main/resources/local-secrets.properties.example src/main/resources/local-
 | `SPRING_DATA_REDIS_PORT` | X (기본 6379) |
 | `SPRING_DATA_REDIS_PASSWORD` | X |
 | `APP_CORS_ALLOWED_ORIGIN_PATTERNS` | X (쉼표 구분. 비우면 교차 출처 요청 불허, `*` 패턴은 거부) |
+| `SPRINGDOC_ENABLED` | X (기본 `false`. `true`면 운영에서도 Swagger UI와 API 문서를 연다) |
 
 ```bash
 java -jar build/libs/*.jar --spring.profiles.active=prod

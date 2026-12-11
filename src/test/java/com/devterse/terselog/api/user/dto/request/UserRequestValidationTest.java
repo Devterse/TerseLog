@@ -21,7 +21,7 @@ class UserRequestValidationTest {
     }
 
     private UserJoin join(String username, String email, String password) {
-        return UserJoin.builder().username(username).email(email).password(password).build();
+        return UserJoin.builder().username(username).email(email).nickname("닉네임").password(password).build();
     }
 
     private <T> Set<String> fields(T target) {
@@ -56,11 +56,39 @@ class UserRequestValidationTest {
         assertThat(fields(join("user", longEmail, of(8)))).contains("email");
     }
 
-    @Test
-    @DisplayName("UserJoin username 255자는 통과, 256자는 위반")
-    void join_usernameBoundary() {
-        assertThat(fields(join(of(255), "a@t.com", of(8)))).isEmpty();
-        assertThat(fields(join(of(256), "a@t.com", of(8)))).containsExactly("username");
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"user", "user_01", "abcdefghij0123456789"})
+    @DisplayName("UserJoin 아이디는 영문 소문자·숫자·밑줄 4~20자면 통과한다")
+    void join_usernameValid(String username) {
+        // when, then
+        assertThat(fields(join(username, "a@t.com", of(8)))).isEmpty();
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"abc", "abcdefghij01234567890", "User", "us er", "user-1", "유저이름", "deleted-1"})
+    @DisplayName("UserJoin 아이디가 3자·21자이거나 대문자·공백·하이픈·한글이 있으면 위반이다")
+    void join_usernameInvalid(String username) {
+        // when, then
+        assertThat(fields(join(username, "a@t.com", of(8)))).containsExactly("username");
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"홍길동", "ab", "Nick01", "가나다라마바사아자차카타파하가나다라마바"})
+    @DisplayName("닉네임은 한글·영문·숫자 2~20자면 통과한다")
+    void nicknameValid(String nickname) {
+        // when, then
+        assertThat(fields(UserJoin.builder().username("user").email("a@t.com").nickname(nickname).password(of(8)).build())).isEmpty();
+    }
+
+    @ParameterizedTest(name = "\"{0}\"")
+    @ValueSource(strings = {"a", "가나다라마바사아자차카타파하가나다라마바사", "닉 네임", "nick!", "ㄱㄴ", "deleted-1"})
+    @DisplayName("닉네임이 1자·21자이거나 공백·특수문자·자모만 있으면 위반이다")
+    void nicknameInvalid(String nickname) {
+        // when, then
+        assertThat(fields(UserJoin.builder().username("user").email("a@t.com").nickname(nickname).password(of(8)).build()))
+                .containsExactly("nickname");
+        assertThat(fields(UserEdit.builder().username("user").email("a@t.com").nickname(nickname).build()))
+                .containsExactly("nickname");
     }
 
     @Test
@@ -68,15 +96,16 @@ class UserRequestValidationTest {
     void join_blank() {
         assertThat(fields(join("", "", ""))).contains("username", "email", "password");
         assertThat(fields(join(null, null, null))).contains("username", "email", "password");
+        assertThat(fields(UserJoin.builder().username("user").email("a@t.com").password(of(8)).build())).containsExactly("nickname");
     }
 
     @Test
-    @DisplayName("UserEdit: 이메일 형식 오류와 username 256자는 위반, 정상은 통과")
+    @DisplayName("UserEdit: 이메일 형식 오류와 아이디 규칙 위반은 위반, 정상은 통과")
     void edit() {
-        assertThat(fields(UserEdit.builder().username("u").email("a@t.com").build())).isEmpty();
-        assertThat(fields(UserEdit.builder().username("u").email("bad").build())).containsExactly("email");
-        assertThat(fields(UserEdit.builder().username(of(256)).email("a@t.com").build())).containsExactly("username");
-        assertThat(fields(UserEdit.builder().username(of(255)).email("a@t.com").build())).isEmpty();
+        assertThat(fields(UserEdit.builder().username("user").email("a@t.com").nickname("닉네임").build())).isEmpty();
+        assertThat(fields(UserEdit.builder().username("user").email("bad").nickname("닉네임").build())).containsExactly("email");
+        assertThat(fields(UserEdit.builder().username("u").email("a@t.com").nickname("닉네임").build())).containsExactly("username");
+        assertThat(fields(UserEdit.builder().username("User01").email("a@t.com").nickname("닉네임").build())).containsExactly("username");
     }
 
     @ParameterizedTest(name = "{0}자")

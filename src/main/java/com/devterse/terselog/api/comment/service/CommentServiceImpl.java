@@ -102,18 +102,30 @@ public class CommentServiceImpl implements CommentService {
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
             throw CommentException.deleteForbidden();
         }
-        CommentResponse response = CommentResponse.of(comment);
-        int deletedCount = 1 + comment.getReplies().size();   //대댓글도 cascade로 함께 삭제됨
+        Comment parent = comment.getParent();
+        if (parent != null) {
+            // 대댓글: 부모의 대댓글 목록에서 빼면 orphanRemoval로 삭제된다.
+            // 부모가 이미 소프트 삭제됐고 마지막 대댓글이었다면 부모도 지운다
+            parent.getReplies().remove(comment);
+            if (parent.isDeleted() && parent.getReplies().isEmpty()) {
+                commentRepository.delete(parent);
+            }
+        } else if (comment.getReplies().isEmpty()) {
+            commentRepository.delete(comment);
+        } else {
+            comment.softDelete();   //다른 사람의 대댓글이 함께 지워지지 않도록 삭제 표시만 한다
+        }
 
-        commentRepository.delete(comment);
-        postRepository.decrementCommentCount(postId, deletedCount);   //삭제를 flush한 뒤 원자적으로 감소
+        CommentResponse response = CommentResponse.of(comment);
+        postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
         return response;
     }
 
-    //해당 게시글에 속한 댓글인지까지 확인
+    //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다
     private Comment findComment(Long postId, Long commentId) {
         return commentRepository.findCommentById(commentId)
                 .filter(c -> c.getPost().getId().equals(postId))
+                .filter(c -> !c.isDeleted())
                 .orElseThrow(CommentException::notFound);
     }
 }

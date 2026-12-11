@@ -9,6 +9,7 @@ import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.repository.PostRepository;
+import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -42,6 +43,7 @@ class PostServiceImplTest {
     @Mock BoardRepository boardRepository;
     @Mock UserRepository userRepository;
     @Mock CommentRepository commentRepository;
+    @Mock PostViewRepository postViewRepository;
     @InjectMocks PostServiceImpl postService;
 
     Post post;
@@ -168,12 +170,13 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("게시글 조회 시 조회수를 먼저 증가시킨 뒤 게시글을 조회해 반환한다")
-    void get_incrementsViewCountThenFetches() {
+    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고 조회수를 먼저 증가시킨 뒤 게시글을 조회해 반환한다")
+    void get_firstView_incrementsViewCountThenFetches() {
+        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
 
-        var response = postService.get(100L);
+        var response = postService.get(100L, "1.2.3.4");
 
         assertThat(response.getTitle()).isEqualTo("t");
         InOrder order = inOrder(postRepository);
@@ -182,13 +185,51 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("없는 게시글 조회 시 POST_NOT_FOUND이고 게시글 조회는 호출되지 않는다")
+    @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
+    void get_loginUser_usesUserId() {
+        given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
+        given(postRepository.incrementViewCount(100L)).willReturn(1);
+        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        TestAuth.login(7L, Role.USER);
+
+        postService.get(100L, "1.2.3.4");
+
+        verify(postViewRepository).markViewed(100L, "user:7");
+        verify(postRepository).incrementViewCount(100L);
+    }
+
+    @Test
+    @DisplayName("같은 조회자의 재조회는 조회수를 올리지 않고 게시글만 반환한다")
+    void get_repeatView_doesNotIncrement() {
+        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
+        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+
+        var response = postService.get(100L, "1.2.3.4");
+
+        assertThat(response.getTitle()).isEqualTo("t");
+        verify(postRepository, never()).incrementViewCount(any());
+    }
+
+    @Test
+    @DisplayName("없는 게시글 첫 조회 시 POST_NOT_FOUND이고 게시글 조회는 호출되지 않는다")
     void get_notFound() {
+        given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(999L)).willReturn(0);
 
-        assertThatThrownBy(() -> postService.get(999L))
+        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
         verify(postRepository, never()).findPostById(any());
+    }
+
+    @Test
+    @DisplayName("없는 게시글 재조회도 POST_NOT_FOUND다")
+    void get_notFound_repeatView() {
+        given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(false);
+        given(postRepository.findPostById(999L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
     }
 }

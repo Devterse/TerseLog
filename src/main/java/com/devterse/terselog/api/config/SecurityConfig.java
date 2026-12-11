@@ -105,6 +105,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/boards/**", "/api/v1/posts/**").permitAll() // 게시판/게시글/댓글 조회
                 .requestMatchers("/api/v1/boards/**").hasRole(Role.ADMIN.name())             // 게시판 등록/수정/삭제
                 .requestMatchers("/ws-chat/**").permitAll()                                  // 인증은 JwtHandshakeInterceptor에서 처리
+                .requestMatchers(HttpMethod.GET, OpenApiConfig.DOC_PATHS).permitAll()        // API 문서(Swagger UI). prod는 기본으로 꺼져 404
                 .anyRequest().authenticated()
             )
             .exceptionHandling(exceptions -> exceptions

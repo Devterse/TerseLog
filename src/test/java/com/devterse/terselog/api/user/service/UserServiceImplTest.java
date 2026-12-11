@@ -5,9 +5,6 @@ import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.security.TestAuth;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
-import com.devterse.terselog.api.chat.repository.ChatMessageRepository;
-import com.devterse.terselog.api.comment.repository.CommentRepository;
-import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.constants.UserCode;
 import com.devterse.terselog.api.user.exception.UserException;
@@ -37,8 +34,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
@@ -47,10 +44,7 @@ import static org.mockito.Mockito.verify;
 class UserServiceImplTest {
 
     @Mock UserRepository userRepository;
-    @Mock PostRepository postRepository;
-    @Mock CommentRepository commentRepository;
     @Mock ChatMemberRepository chatMemberRepository;
-    @Mock ChatMessageRepository chatMessageRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock RefreshTokenRepository refreshTokenRepository;
     @InjectMocks UserServiceImpl userService;
@@ -59,7 +53,7 @@ class UserServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        user = User.builder().username("a").email("a@a.com").password("enc").roles(Set.of(Role.USER)).build();
+        user = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
     }
@@ -80,7 +74,7 @@ class UserServiceImplTest {
     }
 
     private UserEdit edit() {
-        return UserEdit.builder().username("new").email("new@a.com").build();
+        return UserEdit.builder().username("new").email("new@a.com").nickname("newnick").build();
     }
 
     private void assertDenied(Runnable r) {
@@ -89,14 +83,25 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("본인은 회원을 삭제할 수 있다")
+    @DisplayName("본인이 탈퇴하면 행은 남기고 익명화하며 채팅방에서 나가고, 커밋 후 Refresh Token을 모두 삭제한다")
     void deleteUser_self() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
+        // when
         userService.deleteUser(1L);
 
-        verify(userRepository).delete(user);
+        // then
+        assertThat(user.isDeleted()).isTrue();
+        assertThat(user.getUsername()).isEqualTo("deleted-1");
+        assertThat(user.getEmail()).isEqualTo("deleted-1@deleted.invalid");
+        assertThat(user.getNickname()).isEqualTo("deleted-1");
+        assertThat(user.getPassword()).isEmpty();
+        assertThat(user.getTokenVersion()).isEqualTo(1);
+        assertThat(user.getDisplayName()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
+        verify(chatMemberRepository).deactivateAllByUserId(eq(1L), any());
+        verify(userRepository, never()).delete(any());
         verifyNoInteractions(refreshTokenRepository); // 커밋 전에는 삭제하지 않는다
         commit();
         verify(refreshTokenRepository).deleteAllByUserId(1L);
@@ -105,7 +110,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("커밋 후 Refresh Token 일괄 삭제가 실패해도 afterCommit은 예외를 전파하지 않는다")
     void deleteUser_afterCommitFailure_notPropagated() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         org.mockito.BDDMockito.willThrow(new RuntimeException("redis down"))
                 .given(refreshTokenRepository).deleteAllByUserId(1L);
         TestAuth.login(1L, Role.USER);
@@ -119,7 +124,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("회원 삭제 트랜잭션이 롤백되면 Refresh Token을 삭제하지 않는다")
     void deleteUser_rollback_noRevoke() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
         userService.deleteUser(1L);
@@ -131,7 +136,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("비밀번호 변경 트랜잭션이 롤백되면 Refresh Token을 삭제하지 않는다")
     void changePassword_rollback_noRevoke() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -146,7 +151,7 @@ class UserServiceImplTest {
     @ValueSource(strings = {"username", "email"})
     @DisplayName("다른 회원이 쓰는 username/email로 수정하면 duplicate이고 자기 id는 제외하고 검사한다")
     void editUser_duplicate(String field) {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         if (field.equals("username")) given(userRepository.existsByUsernameAndIdNot("new", 1L)).willReturn(true);
         else given(userRepository.existsByEmailAndIdNot("new@a.com", 1L)).willReturn(true);
         TestAuth.login(1L, Role.USER);
@@ -157,14 +162,18 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("ADMIN은 타인을 삭제할 수 있다")
+    @DisplayName("ADMIN은 타인을 탈퇴 처리할 수 있다")
     void deleteUser_admin() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(99L, Role.ADMIN);
 
+        // when
         userService.deleteUser(1L);
 
-        verify(userRepository).delete(user);
+        // then
+        assertThat(user.isDeleted()).isTrue();
+        verify(chatMemberRepository).deactivateAllByUserId(eq(1L), any());
     }
 
     @Test
@@ -181,7 +190,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("회원이 없으면 USER_NOT_FOUND")
     void deleteUser_notFound() {
-        given(userRepository.findById(1L)).willReturn(Optional.empty());
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> userService.deleteUser(1L))
@@ -191,59 +200,68 @@ class UserServiceImplTest {
         verify(userRepository, never()).delete(any());
     }
 
-    @ParameterizedTest(name = "활동 종류 {0}")
-    @ValueSource(ints = {0, 1, 2, 3})
-    @DisplayName("게시글·댓글·채팅멤버·채팅메시지 중 하나라도 있으면 USER_HAS_ACTIVITY")
-    void deleteUser_hasActivity(int kind) {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
-        // 하나만 true인 경우(단락 평가로 앞쪽이 true면 뒤는 호출되지 않을 수 있어 lenient)
-        lenient().when(postRepository.existsByUserId(1L)).thenReturn(kind == 0);
-        lenient().when(commentRepository.existsByUserId(1L)).thenReturn(kind == 1);
-        lenient().when(chatMemberRepository.existsByUserId(1L)).thenReturn(kind == 2);
-        lenient().when(chatMessageRepository.existsBySenderId(1L)).thenReturn(kind == 3);
-        TestAuth.login(1L, Role.USER);
-
-        assertThatThrownBy(() -> userService.deleteUser(1L))
-                .isInstanceOfSatisfying(UserException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_HAS_ACTIVITY));
-        verify(userRepository, never()).delete(any());
-    }
 
     @Test
-    @DisplayName("활동이 모두 없으면 4개 검사를 거쳐 삭제된다")
-    void deleteUser_noActivity() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+    @DisplayName("글·댓글이 있어도 탈퇴할 수 있다(작성자는 \"탈퇴한 회원\"으로 보인다)")
+    void deleteUser_withActivity() {
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
-        userService.deleteUser(1L);
-
-        verify(postRepository).existsByUserId(1L);
-        verify(commentRepository).existsByUserId(1L);
-        verify(chatMemberRepository).existsByUserId(1L);
-        verify(chatMessageRepository).existsBySenderId(1L);
-        verify(userRepository).delete(user);
+        // when, then
+        org.assertj.core.api.Assertions.assertThatCode(() -> userService.deleteUser(1L)).doesNotThrowAnyException();
+        assertThat(user.isDeleted()).isTrue();
     }
 
     private void verifyNoExistsChecks() {
-        verifyNoInteractions(postRepository, commentRepository, chatMemberRepository, chatMessageRepository);
+        verifyNoInteractions(chatMemberRepository);
+    }
+
+    @Test
+    @DisplayName("다른 회원이 쓰는 닉네임으로 수정하면 USER_NICKNAME_DUPLICATE이고 바뀌지 않는다")
+    void editUser_nicknameDuplicate() {
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(userRepository.existsByNicknameAndIdNot("newnick", 1L)).willReturn(true);
+        TestAuth.login(1L, Role.USER);
+
+        // when, then
+        assertThatThrownBy(() -> userService.editUser(1L, edit())).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NICKNAME_DUPLICATE));
+        assertThat(user.getNickname()).isEqualTo("nick");
+    }
+
+    @Test
+    @DisplayName("이미 쓰는 닉네임으로 가입하면 USER_NICKNAME_DUPLICATE이고 저장하지 않는다")
+    void join_nicknameDuplicate() {
+        // given
+        given(userRepository.existsByNickname("nick")).willReturn(true);
+        com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
+                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+
+        // when, then
+        assertThatThrownBy(() -> userService.join(join)).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NICKNAME_DUPLICATE));
+        verify(userRepository, never()).save(any());
     }
 
     @Test
     @DisplayName("본인은 회원 정보를 수정할 수 있다")
     void editUser_self() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
         userService.editUser(1L, edit());
 
         assertThat(user.getUsername()).isEqualTo("new");
         assertThat(user.getEmail()).isEqualTo("new@a.com");
+        assertThat(user.getNickname()).isEqualTo("newnick");
     }
 
     @Test
     @DisplayName("ADMIN은 타인 정보를 수정할 수 있다")
     void editUser_admin() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(99L, Role.ADMIN);
 
         userService.editUser(1L, edit());
@@ -273,7 +291,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("본인은 비밀번호를 변경할 수 있다")
     void changePassword_self() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("new")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -286,7 +304,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("비밀번호 변경 성공 시 해당 회원의 Refresh Token을 모두 삭제한다")
     void changePassword_revokesRefreshTokens() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -301,7 +319,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("비밀번호 변경 성공 시 tokenVersion이 1 증가한다")
     void changePassword_increasesTokenVersion() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -315,7 +333,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("현재 비밀번호가 틀리면 tokenVersion이 증가하지 않는다")
     void changePassword_wrongCurrent_noVersionIncrease() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
         TestAuth.login(1L, Role.USER);
         int before = user.getTokenVersion();
@@ -341,7 +359,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("현재 비밀번호가 틀리면 Refresh Token을 삭제하지 않는다")
     void changePassword_wrongCurrent_noRevoke() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
         TestAuth.login(1L, Role.USER);
 
@@ -373,23 +391,21 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("회원이 없거나 활동 기록이 있어 삭제가 실패하면 Refresh Token을 삭제하지 않는다")
+    @DisplayName("회원이 없거나 이미 탈퇴해 실패하면 Refresh Token을 삭제하지 않는다")
     void deleteUser_failure_noRevoke() {
-        given(userRepository.findById(1L)).willReturn(Optional.empty());
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
-        assertThatThrownBy(() -> userService.deleteUser(1L)).isInstanceOf(UserException.class);
 
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
-        given(postRepository.existsByUserId(1L)).willReturn(true);
+        // when, then
         assertThatThrownBy(() -> userService.deleteUser(1L)).isInstanceOf(UserException.class);
-
-        verifyNoInteractions(refreshTokenRepository);
+        verifyNoInteractions(refreshTokenRepository, chatMemberRepository);
     }
 
     @Test
     @DisplayName("본인은 회원 정보를 조회할 수 있다")
     void getUserById_self() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
         assertThat(userService.getUserById(1L).getEmail()).isEqualTo("a@a.com");
@@ -398,7 +414,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("ADMIN은 타인 정보를 조회할 수 있다")
     void getUserById_admin() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(user));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(99L, Role.ADMIN);
 
         assertThat(userService.getUserById(1L)).isNotNull();

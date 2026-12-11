@@ -31,7 +31,7 @@ class UserControllerTest {
     @Test
     @DisplayName("회원 등록 성공 시 HTTP 201과 u001 코드를 반환한다")
     void create_returns201() throws Exception {
-        mockMvc.perform(post("/api/v1/users").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"u\",\"email\":\"e@e.com\",\"password\":\"password1\"}"))
+        mockMvc.perform(post("/api/v1/users").contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"user1\",\"email\":\"e@e.com\",\"nickname\":\"닉네임\",\"password\":\"password1\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
                 .andExpect(jsonPath("$.code").value("u001"));
