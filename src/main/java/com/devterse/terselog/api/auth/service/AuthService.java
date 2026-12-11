@@ -10,13 +10,14 @@ import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.common.util.CookieUtil;
+import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
+import com.devterse.terselog.api.user.repository.UserRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenRepository refreshTokenRepository;
     private final LoginAttemptRepository loginAttemptRepository;
+    private final UserRepository userRepository;
 
     /**
      * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급.
@@ -42,21 +44,18 @@ public class AuthService {
      */
     public AuthResponse login(AuthRequest request, HttpServletResponse response) {
         String username = request.getUsername();
-        // 연속 실패로 잠긴 username은 비밀번호를 비교하지 않고 거부한다(무작위 대입 방지)
-        if (loginAttemptRepository.isLocked(username)) {
+        // 있는 회원은 id로 센다(아이디 변형으로 잠금 우회 방지). 비밀번호 비교 전에 먼저 세서 동시 요청도 한도를 넘지 못한다
+        Long userId = userRepository.findByUsername(username).map(User::getId).orElse(null);
+        String attemptKey = LoginAttemptRepository.key(userId, username);
+        if (!loginAttemptRepository.tryAttempt(attemptKey)) {
             throw AuthException.loginLocked();
         }
 
-        Authentication authentication;
-        try {
-            authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(username, request.getPassword()));
-        } catch (BadCredentialsException e) {
-            loginAttemptRepository.recordFailure(username);
-            throw e;
-        }
+        // 실패는 위에서 이미 셌으므로 따로 기록하지 않는다
+        Authentication authentication = authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(username, request.getPassword()));
 
-        loginAttemptRepository.reset(username);
+        loginAttemptRepository.reset(attemptKey);
         return issueTokens((CustomUserDetails) authentication.getPrincipal(), response);
     }
 

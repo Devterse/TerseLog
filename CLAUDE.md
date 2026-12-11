@@ -83,7 +83,8 @@ com.devterse.terselog
 - 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
 - Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}"`으로 저장하고, 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 비밀번호 변경·회원 삭제 시 `deleteAllByUserId`로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
-- 로그인 잠금: 실패 시 Redis `login:fail:{소문자 username}`을 INCR하고 TTL(`app.login.lock-duration`)을 다시 건다. `app.login.max-failures` 이상이면 비밀번호 비교 없이 429(`LOGIN_LOCKED`). 성공 시 초기화한다(`LoginAttemptRepository`).
+- 로그인 잠금(`LoginAttemptRepository`): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지). 키는 있는 회원이면 `login:fail:user:{userId}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원이면 `login:fail:name:{strip+소문자 입력}`. 횟수가 `app.login.max-failures`를 넘으면 비교 없이 429(`LOGIN_LOCKED`). TTL(`app.login.lock-duration`)은 허용된 시도마다 다시 걸고 잠긴 뒤 시도는 늘리지 않는다. 성공 시 초기화한다. 로그인 요청(`AuthRequest`)은 길이 상한만 검증한다.
+- 오류 로그에 요청 본문을 남기지 않는다(깨진 JSON은 고정 문구 + 원인 예외 클래스명만).
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
 - 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.

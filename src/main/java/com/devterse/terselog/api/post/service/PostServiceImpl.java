@@ -52,6 +52,10 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional  // 조회수 벌크 UPDATE(쓰기 쿼리)를 실행하므로 readOnly 사용 불가
     public PostResponse get(Long postId, String clientIp) {
+        // 없는 글이면 조회 기록 키(TTL)를 Redis에 남기지 않도록 존재부터 확인한다
+        if (!postRepository.existsById(postId)) {
+            throw PostException.notFound();
+        }
         if (postViewRepository.markViewed(postId, viewerKey(clientIp))
                 && postRepository.incrementViewCount(postId) == 0) {
             throw PostException.notFound();
@@ -81,7 +85,10 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public PostResponse edit(Long postId, PostEdit postEdit) {
-        Post post = findPost(postId);
+        // 다른 변경과 같은 순서로 게시글 행 락을 먼저 잡고 최신 값을 읽는다. 잠그지 않고 읽으면 dirty checking UPDATE가
+        // likeCnt·viewCnt·commentCnt까지 옛 값으로 덮어쓰거나 동시 카운터 갱신과 충돌(1020)한다.
+        // fetch join을 붙이면 board·user 행까지 잠그므로 붙이지 않는다(응답 변환 시 LAZY 로딩)
+        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         if (!SecurityUtil.isOwnerOrAdmin(post.getUser().getId())) {
             throw PostException.updateForbidden();
         }

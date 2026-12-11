@@ -72,6 +72,9 @@ public class CommentServiceImpl implements CommentService {
             parent = findComment(postId, request.getParentId());
             if (parent.getParent() != null) {   //대댓글의 대댓글은 최상위 댓글에 연결 (1단계 깊이 유지)
                 parent = parent.getParent();
+                if (parent.isDeleted()) {   //삭제 표시된 부모는 대댓글을 거쳐서도 답글 대상이 아니다
+                    throw CommentException.notFound();
+                }
             }
         }
 
@@ -90,6 +93,8 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional
     public CommentResponse edit(Long postId, Long commentId, CommentEdit commentEdit) {
+        // 삭제와 같은 순서(게시글 행 -> 댓글 행)로 락을 잡는다. 잡지 않으면 동시 소프트 삭제를 수정의 전체 컬럼 UPDATE가 되돌린다
+        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {

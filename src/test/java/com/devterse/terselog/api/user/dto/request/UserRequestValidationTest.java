@@ -167,10 +167,11 @@ class UserRequestValidationTest {
     }
 
     @Test
-    @DisplayName("AuthRequest는 73바이트 이상 비밀번호도 길이·바이트 위반이 없다")
+    @DisplayName("AuthRequest는 73바이트 이상이어도 64자 이하면 바이트 위반이 없다(길이 상한만 적용)")
     void authRequest_noByteLimit() {
         var req = com.devterse.terselog.api.auth.dto.request.AuthRequest.builder()
-                .username("user").password(KO23 + "abcd" + of(100)).build();
+                .username("user").password(KO23 + "abcd").build();
+        assertThat(req.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isGreaterThan(72);
         assertThat(validator.validate(req)).isEmpty();
     }
 
@@ -180,5 +181,12 @@ class UserRequestValidationTest {
         assertThat(fields(ChangePassword.builder().currentPassword("").newPassword(of(8)).build()))
                 .containsExactly("currentPassword");
         assertThat(fields(ChangePassword.builder().currentPassword("short").newPassword(of(8)).build())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("익명화 이메일(deleted-{id})은 UserJoin·UserEdit 이메일 검증을 통과하지 못한다")
+    void withdrawnEmail_failsEmailValidation() {
+        assertThat(fields(join("user", "deleted-1", of(8)))).contains("email");
+        assertThat(fields(UserEdit.builder().username("user").email("deleted-1").nickname("닉네임").build())).containsExactly("email");
     }
 }

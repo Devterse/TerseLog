@@ -53,10 +53,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(VALIDATION_ERROR.getHttpStatus()).body(ResponseDto.of(VALIDATION_ERROR, errors));
     }
 
-    //요청 값 형식 오류 (타입 불일치, JSON 파싱 실패)
-    @ExceptionHandler({MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class})
-    public ResponseEntity<ResponseDto<Void>> handleBadRequest(Exception ex) {
+    //요청 값 형식 오류 (타입 불일치)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ResponseDto<Void>> handleBadRequest(MethodArgumentTypeMismatchException ex) {
         log.warn(ex.getMessage());
+        return toResponse(BAD_REQUEST);
+    }
+
+    //JSON 파싱 실패. 예외 메시지에 요청 본문 일부(비밀번호 등)가 담길 수 있어 고정 문구와 원인 예외 클래스명만 남긴다
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ResponseDto<Void>> handleNotReadable(HttpMessageNotReadableException ex) {
+        Throwable cause = ex.getMostSpecificCause();
+        log.warn("[{}] 요청 본문을 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), cause.getClass().getSimpleName());
         return toResponse(BAD_REQUEST);
     }
 

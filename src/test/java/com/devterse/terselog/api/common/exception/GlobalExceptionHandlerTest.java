@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
 
     static class Body {
@@ -81,6 +82,10 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/jpa-other")
         public void jpaOther() {
             throw new JpaSystemException(new RuntimeException("jpa", new SQLException("other", "HY000", 1213)));
+        }
+
+        @PostMapping("/body")
+        public void body(@RequestBody Body body) {
         }
 
         @PostMapping("/valid")
@@ -144,6 +149,20 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/too-large"))
                 .andExpect(status().isPayloadTooLarge())
                 .andExpect(jsonPath("$.code").value("i012"));
+    }
+
+    @Test
+    @DisplayName("깨진 JSON이면 400, 코드 1000이고 로그에는 요청 본문 값이 남지 않는다")
+    void malformedJson_400_noBodyInLog(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/body").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"SecretPassw0rd\", broken"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andExpect(content().string(not(containsString("SecretPassw0rd"))));
+
+        org.assertj.core.api.Assertions.assertThat(output.getAll())
+                .contains("요청 본문을 읽을 수 없습니다")
+                .doesNotContain("SecretPassw0rd");
     }
 
     @Test

@@ -24,6 +24,7 @@ public final class AuthConstants {
     // Redis Key Prefix
     public static final String REDIS_REFRESH_TOKEN_PREFIX = "refresh:";         // refresh:{token} -> "{userId}:{tokenVersion}"
     public static final String REDIS_USER_REFRESH_TOKENS_PREFIX = "refresh:user:"; // refresh:user:{userId} -> Set<token>
-    public static final String REDIS_LOGIN_FAILURE_PREFIX = "login:fail:";        // login:fail:{소문자 username} -> 연속 실패 횟수
+    public static final String REDIS_LOGIN_FAILURE_USER_PREFIX = "login:fail:user:"; // login:fail:user:{userId} -> 로그인 시도 횟수
+    public static final String REDIS_LOGIN_FAILURE_NAME_PREFIX = "login:fail:name:"; // login:fail:name:{정규화한 username} -> 없는 회원의 시도 횟수
 
 }
