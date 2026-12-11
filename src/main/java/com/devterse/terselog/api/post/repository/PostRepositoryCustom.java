@@ -13,5 +13,7 @@ public interface PostRepositoryCustom {
 
     Page<Post> getList(Long boardId, PostSearch searchDto, Pageable pageable);
 
+    Page<Post> findByUserId(Long userId, Pageable pageable);
+
 
 }

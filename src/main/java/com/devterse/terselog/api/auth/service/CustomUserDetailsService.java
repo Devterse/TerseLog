@@ -48,7 +48,11 @@ public class CustomUserDetailsService implements UserDetailsService {
         return userDetails;
     }
 
+    // 탈퇴 회원은 없는 회원과 같게 처리한다(로그인·토큰 인증·토큰 갱신 모두 거부)
     private CustomUserDetails toUserDetails(User user) {
+        if (user.isDeleted()) {
+            throw UserException.notFound();
+        }
         return CustomUserDetails.builder()
                 .userId(user.getId())
                 .username(user.getUsername())

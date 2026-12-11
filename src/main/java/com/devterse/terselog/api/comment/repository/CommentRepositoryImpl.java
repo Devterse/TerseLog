@@ -8,10 +8,16 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.support.PageableExecutionUtils;
 
+import com.querydsl.core.Tuple;
+
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Optional;
 
 import static com.devterse.terselog.api.comment.entity.QComment.*;
+import static com.devterse.terselog.api.post.entity.QPost.post;
 import static com.devterse.terselog.api.user.entity.QUser.*;
 
 @RequiredArgsConstructor
@@ -45,7 +51,7 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
                 .selectFrom(comment)
                 .join(comment.user, user).fetchJoin()
                 .where(comment.parent.id.eq(parentId))
-                .orderBy(comment.createAt.desc())
+                .orderBy(comment.createAt.asc(), comment.id.asc())   //대댓글은 대화 흐름대로 오래된 순
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
@@ -66,5 +72,42 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
                 .fetchOne();
 
         return Optional.ofNullable(result);
+    }
+
+    // 페이지에 담긴 부모 댓글들의 대댓글 수를 GROUP BY 한 번으로 센다(댓글마다 COUNT하는 N+1 방지)
+    @Override
+    public Map<Long, Long> countRepliesByParentIds(Collection<Long> parentIds) {
+        if (parentIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Tuple> rows = jpaQueryFactory
+                .select(comment.parent.id, comment.count())
+                .from(comment)
+                .where(comment.parent.id.in(parentIds))
+                .groupBy(comment.parent.id)
+                .fetch();
+
+        return rows.stream().collect(Collectors.toMap(
+                row -> row.get(comment.parent.id),
+                row -> row.get(comment.count())));
+    }
+
+    @Override
+    public Page<Comment> findByUserId(Long userId, Pageable pageable) {
+        List<Comment> comments = jpaQueryFactory
+                .selectFrom(comment)
+                .join(comment.post, post).fetchJoin()
+                .where(comment.user.id.eq(userId), comment.deleted.isFalse())
+                .orderBy(comment.createAt.desc(), comment.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        JPAQuery<Long> count = jpaQueryFactory
+                .select(comment.count())
+                .from(comment)
+                .where(comment.user.id.eq(userId), comment.deleted.isFalse());
+
+        return PageableExecutionUtils.getPage(comments, pageable, count::fetchOne);
     }
 }

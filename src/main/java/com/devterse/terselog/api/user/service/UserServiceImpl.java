@@ -5,9 +5,6 @@ import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
-import com.devterse.terselog.api.chat.repository.ChatMessageRepository;
-import com.devterse.terselog.api.comment.repository.CommentRepository;
-import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.dto.request.ChangePassword;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
@@ -24,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -34,10 +32,7 @@ import java.util.List;
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
-    private final PostRepository postRepository;
-    private final CommentRepository commentRepository;
     private final ChatMemberRepository chatMemberRepository;
-    private final ChatMessageRepository chatMessageRepository;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenRepository refreshTokenRepository;
 
@@ -48,10 +43,14 @@ public class UserServiceImpl implements UserService {
         if (userRepository.existsByUsername(request.getUsername()) || userRepository.existsByEmail(request.getEmail())) {
             throw UserException.duplicate();
         }
+        if (userRepository.existsByNickname(request.getNickname())) {
+            throw UserException.nicknameDuplicate();
+        }
 
         User user = User.builder()
                 .username(request.getUsername())
                 .email(request.getEmail())
+                .nickname(request.getNickname())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .roles(Collections.singleton(Role.USER))
                 .build();
@@ -71,10 +70,12 @@ public class UserServiceImpl implements UserService {
     //사용자 목록 조회
     @Override
     public List<UserResponse> getAllUsers() {
-        return userRepository.findAll().stream().map(UserResponse::of).toList();
+        return userRepository.findAllByDeletedFalse().stream().map(UserResponse::of).toList();
     }
 
-    //사용자 삭제 (본인 또는 관리자)
+    //회원 탈퇴 (본인 또는 관리자)
+    //작성한 글·댓글은 남기고 회원은 익명화한다(작성자는 "탈퇴한 회원"으로 보인다). 채팅방에서는 모두 나간다.
+    //Access Token은 토큰 버전 증가로, Refresh Token은 커밋 후 일괄 삭제로 무효화한다
     @Override
     @Transactional
     public void deleteUser(Long id) {
@@ -82,10 +83,8 @@ public class UserServiceImpl implements UserService {
             throw AuthException.accessDenied();
         }
         User user = findUser(id);
-        if (hasActivity(id)) {
-            throw UserException.hasActivity();
-        }
-        userRepository.delete(user);
+        user.withdraw();
+        chatMemberRepository.deactivateAllByUserId(id, LocalDateTime.now());
         deleteRefreshTokensAfterCommit(id);
     }
 
@@ -101,6 +100,9 @@ public class UserServiceImpl implements UserService {
         if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
                 || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
             throw UserException.duplicate();
+        }
+        if (userRepository.existsByNicknameAndIdNot(request.getNickname(), id)) {
+            throw UserException.nicknameDuplicate();
         }
 
         user.edit(request);
@@ -138,14 +140,6 @@ public class UserServiceImpl implements UserService {
         return UserResponse.of(findUser(userDetails.getUserId()));
     }
 
-    //게시글·댓글·채팅 기록 존재 여부
-    private boolean hasActivity(Long userId) {
-        return postRepository.existsByUserId(userId)
-                || commentRepository.existsByUserId(userId)
-                || chatMemberRepository.existsByUserId(userId)
-                || chatMessageRepository.existsBySenderId(userId);
-    }
-
     //회원의 Refresh Token 일괄 삭제를 커밋 후로 미룬다. 롤백되면 실행하지 않는다.
     private void deleteRefreshTokensAfterCommit(Long userId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -162,6 +156,6 @@ public class UserServiceImpl implements UserService {
     }
 
     private User findUser(Long id) {
-        return userRepository.findById(id).orElseThrow(UserException::notFound);
+        return userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
     }
 }

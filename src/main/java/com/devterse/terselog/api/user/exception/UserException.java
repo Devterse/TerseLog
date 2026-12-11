@@ -21,8 +21,8 @@ public class UserException extends CustomException {
         return new UserException(USER_PW_INCORRECT);
     }
 
-    public static UserException hasActivity() {
-        return new UserException(USER_HAS_ACTIVITY);
+    public static UserException nicknameDuplicate() {
+        return new UserException(USER_NICKNAME_DUPLICATE);
     }
 
 }

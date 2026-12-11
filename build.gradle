@@ -46,6 +46,8 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:1.9.0'
+    // API 문서(Swagger UI). 2.3.x가 Spring Boot 3.2 대응 버전이다
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.3.0'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
 
     /*Query DSL 설정*/

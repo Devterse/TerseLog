@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.dto.request.AuthRequest;
@@ -15,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
@@ -27,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -39,6 +42,7 @@ class AuthServiceTest {
     @Mock CustomUserDetailsService customUserDetailsService;
     @Mock AuthenticationManager authenticationManager;
     @Mock RefreshTokenRepository refreshTokenRepository;
+    @Mock LoginAttemptRepository loginAttemptRepository;
     @InjectMocks AuthService authService;
 
     private CustomUserDetails user(int tokenVersion) {
@@ -68,6 +72,47 @@ class AuthServiceTest {
         verify(refreshTokenRepository).save("new", new RefreshTokenOwner(1L, 4), Duration.ofDays(7));
         verifyNoInteractions(customUserDetailsService);
         assertThat(response.getHeader("Set-Cookie")).contains("refreshToken=new");
+    }
+
+    @Test
+    @DisplayName("로그인에 성공하면 연속 실패 횟수를 초기화한다")
+    void login_success_resetsFailures() {
+        CustomUserDetails principal = user(0);
+        given(authenticationManager.authenticate(any()))
+                .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        given(jwtUtil.createAccessToken(anyLong(), anyString(), any(), anyInt())).willReturn("access");
+        stubIssue();
+
+        authService.login(new AuthRequest("alice", "pw"), new MockHttpServletResponse());
+
+        verify(loginAttemptRepository).reset("alice");
+        verify(loginAttemptRepository, never()).recordFailure(any());
+    }
+
+    @Test
+    @DisplayName("비밀번호가 틀리면 실패 횟수를 기록하고 같은 예외를 그대로 던진다")
+    void login_badCredentials_recordsFailure() {
+        given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
+
+        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "bad"), new MockHttpServletResponse()))
+                .isInstanceOf(BadCredentialsException.class);
+
+        verify(loginAttemptRepository).recordFailure("alice");
+        verify(loginAttemptRepository, never()).reset(any());
+        verifyNoInteractions(refreshTokenRepository);
+    }
+
+    @Test
+    @DisplayName("잠긴 username은 비밀번호를 비교하지 않고 LOGIN_LOCKED(429)로 거부한다")
+    void login_locked() {
+        given(loginAttemptRepository.isLocked("alice")).willReturn(true);
+
+        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "pw"), new MockHttpServletResponse()))
+                .isInstanceOfSatisfying(AuthException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.LOGIN_LOCKED));
+
+        verifyNoInteractions(authenticationManager, refreshTokenRepository);
+        verify(loginAttemptRepository, never()).recordFailure(any());
     }
 
     @Test

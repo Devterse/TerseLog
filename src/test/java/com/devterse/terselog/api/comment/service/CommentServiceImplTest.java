@@ -196,19 +196,75 @@ class CommentServiceImplTest {
     }
 
     @Test
-    @DisplayName("ADMIN이 대댓글 2개가 달린 댓글을 삭제하면 댓글 수가 3 감소하도록 호출된다")
+    @DisplayName("ADMIN이 대댓글 2개가 달린 댓글을 삭제하면 삭제 표시만 하고 대댓글은 남기며 댓글 수는 1 감소한다")
     void delete_adminWithReplies() {
         stubFind();
-        User other = User.builder().username("o").email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
-        ReflectionTestUtils.setField(other, "id", 3L);
+        User other = newOtherUser();
         comment.getReplies().add(newComment(comment, 1001L, other));
         comment.getReplies().add(newComment(comment, 1002L, other));
         TestAuth.login(99L, Role.ADMIN);
 
-        commentService.delete(100L, 1000L);
+        CommentResponse response = commentService.delete(100L, 1000L);
+
+        assertThat(comment.isDeleted()).isTrue();
+        assertThat(comment.getReplies()).hasSize(2);
+        assertThat(response.isDeleted()).isTrue();
+        assertThat(response.getContent()).isEqualTo(Comment.DELETED_CONTENT);
+        assertThat(response.getUser()).isNull();
+        verify(commentRepository, never()).delete(any());
+        verify(postRepository).decrementCommentCount(100L, 1);
+    }
+
+    @Test
+    @DisplayName("대댓글을 삭제하면 부모의 대댓글 목록에서 빠지고(orphanRemoval) 부모는 남는다")
+    void delete_reply() {
+        Comment reply = newComment(comment, 1001L, comment.getUser());
+        comment.getReplies().add(reply);
+        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        TestAuth.login(1L, Role.USER);
+
+        commentService.delete(100L, 1001L);
+
+        assertThat(comment.getReplies()).isEmpty();
+        verify(commentRepository, never()).delete(any());
+        verify(postRepository).decrementCommentCount(100L, 1);
+    }
+
+    @Test
+    @DisplayName("삭제 표시된 부모의 마지막 대댓글을 삭제하면 부모도 지운다")
+    void delete_lastReplyOfDeletedParent() {
+        Comment reply = newComment(comment, 1001L, comment.getUser());
+        comment.getReplies().add(reply);
+        comment.softDelete();
+        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        TestAuth.login(1L, Role.USER);
+
+        commentService.delete(100L, 1001L);
 
         verify(commentRepository).delete(comment);
-        verify(postRepository).decrementCommentCount(100L, 3);
+        verify(postRepository).decrementCommentCount(100L, 1);
+    }
+
+    @Test
+    @DisplayName("삭제 표시된 댓글은 다시 삭제하거나 수정할 수 없다(COMMENT_NOT_FOUND)")
+    void deletedComment_notFound() {
+        comment.softDelete();
+        given(commentRepository.findCommentById(1000L)).willReturn(Optional.of(comment));
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> commentService.delete(100L, 1000L))
+                .isInstanceOfSatisfying(CommentException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
+        assertThatThrownBy(() -> commentService.edit(100L, 1000L, CommentEdit.builder().content("수정 시도 내용입니다").build()))
+                .isInstanceOfSatisfying(CommentException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
+        verify(postRepository, never()).decrementCommentCount(any(), anyInt());
+    }
+
+    private User newOtherUser() {
+        User other = User.builder().username("o").email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
+        ReflectionTestUtils.setField(other, "id", 3L);
+        return other;
     }
 
     @Test

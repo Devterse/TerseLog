@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
+import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.comment.exception.CommentException;
 import com.devterse.terselog.api.comment.repository.CommentRepository;
@@ -18,6 +19,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +40,9 @@ public class CommentServiceImpl implements CommentService {
         }
 
         Page<Comment> parentComments = commentRepository.findParentComments(postId, pageable);
-        return parentComments.map(CommentResponse::of);
+        Map<Long, Long> replyCounts = commentRepository.countRepliesByParentIds(
+                parentComments.map(Comment::getId).getContent());
+        return parentComments.map(c -> CommentResponse.of(c, replyCounts.getOrDefault(c.getId(), 0L)));
     }
 
     @Override
@@ -102,18 +107,37 @@ public class CommentServiceImpl implements CommentService {
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
             throw CommentException.deleteForbidden();
         }
-        CommentResponse response = CommentResponse.of(comment);
-        int deletedCount = 1 + comment.getReplies().size();   //대댓글도 cascade로 함께 삭제됨
+        Comment parent = comment.getParent();
+        if (parent != null) {
+            // 대댓글: 부모의 대댓글 목록에서 빼면 orphanRemoval로 삭제된다.
+            // 부모가 이미 소프트 삭제됐고 마지막 대댓글이었다면 부모도 지운다
+            parent.getReplies().remove(comment);
+            if (parent.isDeleted() && parent.getReplies().isEmpty()) {
+                commentRepository.delete(parent);
+            }
+        } else if (comment.getReplies().isEmpty()) {
+            commentRepository.delete(comment);
+        } else {
+            comment.softDelete();   //다른 사람의 대댓글이 함께 지워지지 않도록 삭제 표시만 한다
+        }
 
-        commentRepository.delete(comment);
-        postRepository.decrementCommentCount(postId, deletedCount);   //삭제를 flush한 뒤 원자적으로 감소
+        CommentResponse response = CommentResponse.of(comment);
+        postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
         return response;
     }
 
-    //해당 게시글에 속한 댓글인지까지 확인
+    /*내가 쓴 댓글(삭제 표시된 댓글 제외)*/
+    @Override
+    @Transactional(readOnly = true)
+    public Page<MyCommentResponse> getMyComments(Pageable pageable) {
+        return commentRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable).map(MyCommentResponse::of);
+    }
+
+    //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다
     private Comment findComment(Long postId, Long commentId) {
         return commentRepository.findCommentById(commentId)
                 .filter(c -> c.getPost().getId().equals(postId))
+                .filter(c -> !c.isDeleted())
                 .orElseThrow(CommentException::notFound);
     }
 }

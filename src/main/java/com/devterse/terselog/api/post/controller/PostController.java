@@ -1,12 +1,19 @@
 package com.devterse.terselog.api.post.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import org.springdoc.core.annotations.ParameterObject;
 import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
+import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.service.PostService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,9 +22,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import static com.devterse.terselog.api.post.constant.PostCode.*;
+import static com.devterse.terselog.api.post.constants.PostCode.*;
 
 @Slf4j
+@Tag(name = "게시글", description = "게시글 CRUD, 검색·정렬·페이징")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/posts")
@@ -26,31 +34,51 @@ public class PostController {
     private final PostService postService;
 
     @GetMapping("/board/{boardId}")
-    public ResponseEntity<ResponseDto<Page<PostResponse>>> getList(@PathVariable Long boardId, @ModelAttribute PostSearch searchDto, PagingDto pagingDto) {
-        Page<PostResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
+    @Operation(summary = "게시글 목록", description = "검색(searchType: TITLE·CONTENT, 없으면 둘 다), 정렬(sortType, 기본 RECENT), 페이징(page는 1부터, size 최대 100). 본문 대신 앞 100자 미리보기(preview)를 준다.")
+    @SecurityRequirements
+    public ResponseEntity<ResponseDto<Page<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
+        Page<PostSummaryResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
         return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, list));
     }
 
     @GetMapping("/{postId}")
-    public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId) {
-        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, postService.get(postId)));
+    @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다. liked는 로그인 사용자의 좋아요 여부(비로그인은 false).")
+    @SecurityRequirements
+    public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId, HttpServletRequest request) {
+        // 비로그인 조회자 구분용. 프록시 뒤라면 server.forward-headers-strategy 설정이 있어야 실제 클라이언트 IP가 된다
+        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, postService.get(postId, request.getRemoteAddr())));
     }
 
     @PostMapping("/board/{boardId}")
+    @Operation(summary = "게시글 등록")
     public ResponseEntity<ResponseDto<Void>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
         postService.save(boardId, postCreate);
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(POST_CREATED));
     }
 
     @PutMapping("/{postId}")
+    @Operation(summary = "게시글 수정", description = "작성자 또는 ADMIN.")
     public ResponseEntity<ResponseDto<Void>> update(@PathVariable Long postId, @Valid @RequestBody PostEdit postEdit) {
         postService.edit(postId, postEdit);
         return ResponseEntity.ok(ResponseDto.of(POST_UPDATED));
     }
 
     @DeleteMapping("/{postId}")
+    @Operation(summary = "게시글 삭제", description = "작성자 또는 ADMIN. 댓글·좋아요도 함께 삭제된다.")
     public ResponseEntity<ResponseDto<Void>> delete(@PathVariable Long postId) {
         postService.delete(postId);
         return ResponseEntity.ok(ResponseDto.of(POST_DELETED));
+    }
+
+    @PostMapping("/{postId}/likes")
+    @Operation(summary = "좋아요", description = "이미 눌렀으면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
+    public ResponseEntity<ResponseDto<PostLikeResponse>> like(@PathVariable Long postId) {
+        return ResponseEntity.ok(ResponseDto.of(POST_LIKED, postService.like(postId)));
+    }
+
+    @DeleteMapping("/{postId}/likes")
+    @Operation(summary = "좋아요 취소", description = "누르지 않은 상태면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
+    public ResponseEntity<ResponseDto<PostLikeResponse>> unlike(@PathVariable Long postId) {
+        return ResponseEntity.ok(ResponseDto.of(POST_UNLIKED, postService.unlike(postId)));
     }
 }

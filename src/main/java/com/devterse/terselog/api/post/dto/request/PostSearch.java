@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.post.dto.request;
 
-import com.devterse.terselog.api.post.constant.PostSearchType;
-import com.devterse.terselog.api.post.constant.PostSortType;
+import com.devterse.terselog.api.post.constants.PostSearchType;
+import com.devterse.terselog.api.post.constants.PostSortType;
 import lombok.Builder;
 import lombok.Getter;
 

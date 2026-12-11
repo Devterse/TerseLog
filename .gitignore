@@ -36,7 +36,8 @@ out/
 ### VS Code ###
 .vscode/
 
-### Local secrets / OS / Redis ###
+### Local secrets / OS / Redis / 업로드 파일 ###
 src/main/resources/local-secrets.properties
 .DS_Store
 dump.rdb
+uploads/

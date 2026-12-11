@@ -7,6 +7,8 @@ import com.devterse.terselog.api.user.constants.Role;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.Optional;
+
 public final class SecurityUtil {
 
     private SecurityUtil() {
@@ -20,6 +22,18 @@ public final class SecurityUtil {
      */
     public static Long getLoginUserId() {
         return getLoginUserDetails().getUserId();
+    }
+
+    /**
+     * 로그인했으면 사용자 ID를, 비로그인(공개 API의 익명 요청)이면 빈 값을 반환합니다.
+     */
+    public static Optional<Long> findLoginUserId() {
+        Authentication authentication = getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
+            return Optional.empty();
+        }
+        return Optional.of(userDetails.getUserId());
     }
 
     /**

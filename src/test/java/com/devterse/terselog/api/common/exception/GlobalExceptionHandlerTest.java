@@ -7,6 +7,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.orm.jpa.JpaSystemException;
 import java.sql.SQLException;
 import org.springframework.http.MediaType;
@@ -52,6 +55,22 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/optimistic")
         public void optimistic() {
             throw new ObjectOptimisticLockingFailureException("com.devterse.terselog.api.user.entity.User", 1L);
+        }
+
+        @PostMapping("/deadlock")
+        public void deadlock() {
+            throw new CannotAcquireLockException("could not execute statement",
+                    new SQLException("Deadlock found when trying to get lock", "40001", 1213));
+        }
+
+        @PostMapping("/too-large")
+        public void tooLarge() {
+            throw new MaxUploadSizeExceededException(5 * 1024 * 1024);
+        }
+
+        @PostMapping("/not-multipart")
+        public void notMultipart() {
+            throw new MultipartException("Current request is not a multipart request");
         }
 
         @PostMapping("/jpa-1020")
@@ -108,6 +127,31 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/optimistic"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("1003"));
+    }
+
+    @Test
+    @DisplayName("데드락·락 획득 실패면 409, 코드 1003이고 DB 상세는 노출하지 않는다")
+    void pessimisticLock_409() throws Exception {
+        mockMvc.perform(post("/deadlock"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("1003"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Deadlock"))));
+    }
+
+    @Test
+    @DisplayName("업로드 크기 초과면 413, 코드 i012이다")
+    void maxUploadSize_413() throws Exception {
+        mockMvc.perform(post("/too-large"))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.code").value("i012"));
+    }
+
+    @Test
+    @DisplayName("multipart가 아닌 업로드 요청이면 400, 코드 1000이다")
+    void multipart_400() throws Exception {
+        mockMvc.perform(post("/not-multipart"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1000"));
     }
 
     @Test
