@@ -5,6 +5,7 @@ import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.auth.security.CustomAccessDeniedHandler;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationEntryPoint;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
+import com.devterse.terselog.api.image.storage.LocalImageStorage;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.servlet.DispatcherType;
@@ -89,7 +90,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http, @Value("${" + LocalImageStorage.URL_PATH_KEY + "}") String imageUrlPath) throws Exception {
         http
             .cors(Customizer.withDefaults()) // corsConfigurationSource 빈을 사용한다
             .csrf(AbstractHttpConfigurer::disable)
@@ -103,6 +105,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입
                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록
                 .requestMatchers(HttpMethod.GET, "/api/v1/boards/**", "/api/v1/posts/**").permitAll() // 게시판/게시글/댓글 조회
+                .requestMatchers(HttpMethod.GET, imageUrlPath + "/**").permitAll()          // 업로드한 이미지 파일(업로드는 로그인 필요)
                 .requestMatchers("/api/v1/boards/**").hasRole(Role.ADMIN.name())             // 게시판 등록/수정/삭제
                 .requestMatchers("/ws-chat/**").permitAll()                                  // 인증은 JwtHandshakeInterceptor에서 처리
                 .requestMatchers(HttpMethod.GET, OpenApiConfig.DOC_PATHS).permitAll()        // API 문서(Swagger UI). prod는 기본으로 꺼져 404

@@ -2,7 +2,7 @@ package com.devterse.terselog.api.board.exception;
 
 import com.devterse.terselog.api.common.constant.CodeData;
 import com.devterse.terselog.api.common.exception.CustomException;
-import static com.devterse.terselog.api.board.constant.BoardCode.*;
+import static com.devterse.terselog.api.board.constants.BoardCode.*;
 
 public class BoardException extends CustomException {
     public BoardException(CodeData codeData) {

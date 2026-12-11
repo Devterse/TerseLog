@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +19,15 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import java.sql.SQLException;
 import java.util.List;
 
 import static com.devterse.terselog.api.auth.constants.AuthCode.LOGIN_FAILURE;
 import static com.devterse.terselog.api.common.constant.ResponseCode.*;
+import static com.devterse.terselog.api.image.constants.ImageCode.IMAGE_TOO_LARGE;
 
 @Slf4j
 @RestControllerAdvice
@@ -56,8 +60,22 @@ public class GlobalExceptionHandler {
         return toResponse(BAD_REQUEST);
     }
 
-    //동시 요청 충돌 (unique 중복 등 DB 제약 위반, @Version 낙관적 락 실패). DB 상세는 응답에 노출하지 않는다
-    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
+    //업로드 파일이 spring.servlet.multipart.max-file-size(또는 max-request-size)를 넘음
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ResponseDto<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        log.warn("[{}] {}", IMAGE_TOO_LARGE.getCode(), ex.getMessage());
+        return toResponse(IMAGE_TOO_LARGE);
+    }
+
+    //multipart 요청이 아니거나 형식이 깨진 업로드 요청
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ResponseDto<Void>> handleMultipart(MultipartException ex) {
+        log.warn(ex.getMessage());
+        return toResponse(BAD_REQUEST);
+    }
+
+    //동시 요청 충돌 (unique 중복 등 DB 제약 위반, @Version 낙관적 락 실패, 데드락·락 대기 시간 초과). DB 상세는 응답에 노출하지 않는다
+    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
     public ResponseEntity<ResponseDto<Void>> handleDataConflict(DataAccessException ex) {
         log.warn("[{}] {}", DATA_CONFLICT.getCode(), ex.getMostSpecificCause().getMessage());
         return toResponse(DATA_CONFLICT);

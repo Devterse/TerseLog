@@ -32,7 +32,7 @@ public class CommentController {
 
     /*부모 댓글 조회*/
     @GetMapping
-    @Operation(summary = "댓글 목록", description = "최신순. 삭제 표시된 댓글은 deleted=true, user=null로 내려간다.")
+    @Operation(summary = "댓글 목록", description = "최신순. replyCount는 대댓글 수. 삭제 표시된 댓글은 deleted=true, user=null로 내려간다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Page<CommentResponse>>> getParentComments(@PathVariable Long postId, @ParameterObject PagingDto pagingDto) {
         Pageable pageable = pagingDto.toPageable();

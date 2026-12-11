@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.post.constant;
+package com.devterse.terselog.api.post.constants;
 
 import com.querydsl.core.types.Order;
 import com.querydsl.core.types.OrderSpecifier;

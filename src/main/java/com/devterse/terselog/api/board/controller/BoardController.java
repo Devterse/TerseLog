@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-import static com.devterse.terselog.api.board.constant.BoardCode.*;
+import static com.devterse.terselog.api.board.constants.BoardCode.*;
 
 @Slf4j
 @Tag(name = "게시판", description = "게시판 조회는 공개, 등록·수정·삭제는 ADMIN")

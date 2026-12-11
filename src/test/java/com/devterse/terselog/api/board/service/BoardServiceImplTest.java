@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.board.service;
 
-import com.devterse.terselog.api.board.constant.BoardCode;
+import com.devterse.terselog.api.board.constants.BoardCode;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;

@@ -29,13 +29,14 @@ com.devterse.terselog
 │   ├── board/    게시판 (등록/수정/삭제는 ADMIN)
 │   ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
 │   ├── comment/  댓글·대댓글(parent/replies 자기참조)
+│   ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
 │   ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
 │   ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
-│   └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing
+│   └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
 └── payment/      전략 패턴 학습 예제 (블로그 기능과 무관, 수정 대상 아님)
 ```
 도메인 패키지 내부:
-`controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constant(s) / exception`
+`controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constants / exception`
 
 ## 코드 규칙
 
@@ -49,7 +50,8 @@ com.devterse.terselog
 - `GlobalExceptionHandler` 처리 방식:
   - `CustomException`은 warn 로그를 남기고 `CodeData`의 상태 코드로 응답한다.
   - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
-  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
+  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다.
+  - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`), multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
   - 그 외 예외는 500으로 응답한다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
@@ -58,9 +60,11 @@ com.devterse.terselog
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `incrementViewCount()`). setter는 쓰지 않는다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
-- 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
+- 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글은 부모 목록에서 빼 orphanRemoval로 지우고, 삭제 표시된 부모의 마지막 대댓글이면 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다.
+- 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 둘 다 먼저 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다(안 잡으면 좋아요 INSERT의 FK 공유 락과 likeCnt UPDATE가 동시 요청끼리 데드락을 낸다). 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
+- 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
@@ -82,6 +86,12 @@ com.devterse.terselog
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다. `payment`는 `springdoc.packages-to-scan`으로 제외한다.
 - 상수는 `AuthConstants`에 둔다.
+
+### 이미지
+- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`. 응답 url은 `app.image.url-path`(기본 `/images`) 기준 경로이고, `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
+- 형식은 Content-Type·파일 이름이 아니라 매직 바이트로 판별한다(`ImageType`: JPEG·PNG·GIF·WEBP). SVG는 XSS 위험으로 허용하지 않는다. 저장 이름은 UUID + 판별한 확장자이고, 원래 파일 이름은 쓰지 않는다.
+- 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
+- 한계: 글에 쓰이지 않은 이미지를 지우는 정리 작업과 이미지 삭제 API가 없다. 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).
 
 ### 채팅
 - 흐름: `/ws-chat`(SockJS) 연결 → `JwtHandshakeInterceptor` → STOMP CONNECT 시 `WebSocketAuthInterceptor` → `/pub/chat/message` → `ChatServiceImpl`(멤버 확인 → 저장 → 이벤트) → 커밋 후 `ChatRedisPublisher`(`@TransactionalEventListener(AFTER_COMMIT)`) → Redis `chat:room:{id}` → `ChatRedisSubscriber` → `/sub/chat/room/{id}`

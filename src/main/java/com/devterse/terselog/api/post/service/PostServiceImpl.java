@@ -8,10 +8,13 @@ import com.devterse.terselog.api.comment.repository.CommentRepository;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.entity.PostLike;
 import com.devterse.terselog.api.post.exception.PostException;
+import com.devterse.terselog.api.post.repository.PostLikeRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
@@ -35,6 +38,7 @@ public class PostServiceImpl implements PostService {
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     private final PostViewRepository postViewRepository;
+    private final PostLikeRepository postLikeRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -52,7 +56,10 @@ public class PostServiceImpl implements PostService {
                 && postRepository.incrementViewCount(postId) == 0) {
             throw PostException.notFound();
         }
-        return PostResponse.of(findPost(postId));   // 증가된 조회수를 포함해 다시 조회
+        boolean liked = SecurityUtil.findLoginUserId()
+                .map(userId -> postLikeRepository.existsByPostIdAndUserId(postId, userId))
+                .orElse(false);
+        return PostResponse.of(findPost(postId), liked);   // 증가된 조회수를 포함해 다시 조회
     }
 
     private String viewerKey(String clientIp) {
@@ -93,7 +100,47 @@ public class PostServiceImpl implements PostService {
         // 댓글을 건별로 로드·삭제하지 않도록 벌크 삭제한다(대댓글 -> 부모 댓글 -> 게시글 순서, FK 제약)
         commentRepository.deleteRepliesByPostId(postId);
         commentRepository.deleteAllByPostId(postId);
+        postLikeRepository.deleteAllByPostId(postId);
         postRepository.delete(post);
+    }
+
+    /**
+     * 좋아요. 이미 눌렀으면 아무것도 바꾸지 않는다(멱등).
+     * 게시글 행 락을 잡은 뒤 확인하므로 같은 회원의 요청이 동시에 와도 한 건만 저장된다.
+     * 유니크 제약(uk_post_like_post_user)은 최후의 안전장치다(위반 시 409).
+     */
+    @Override
+    @Transactional
+    public PostLikeResponse like(Long postId) {
+        Long userId = SecurityUtil.getLoginUserId();
+        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+
+        if (!postLikeRepository.existsByPostIdAndUserId(postId, userId)) {
+            User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
+            postLikeRepository.save(PostLike.builder().post(post).user(user).build());
+            postRepository.incrementLikeCount(postId);   // INSERT를 먼저 flush하므로 중복이면 여기서 제약 위반이 난다
+        }
+        return PostLikeResponse.of(true, postRepository.findLikeCountById(postId));
+    }
+
+    /** 좋아요 취소. 누르지 않은 상태면 아무것도 바꾸지 않는다(멱등). */
+    @Override
+    @Transactional
+    public PostLikeResponse unlike(Long postId) {
+        Long userId = SecurityUtil.getLoginUserId();
+        // 좋아요와 같은 순서(게시글 행 락 -> 좋아요 행)로 락을 잡아 서로 데드락이 나지 않게 한다
+        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+
+        if (postLikeRepository.deleteByPostIdAndUserId(postId, userId) > 0) {
+            postRepository.decrementLikeCount(postId);
+        }
+        return PostLikeResponse.of(false, postRepository.findLikeCountById(postId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<PostSummaryResponse> getMyPosts(Pageable pageable) {
+        return postRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable).map(PostSummaryResponse::of);
     }
 
     private Post findPost(Long postId) {

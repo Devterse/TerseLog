@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
+import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.comment.exception.CommentException;
 import com.devterse.terselog.api.comment.repository.CommentRepository;
@@ -18,6 +19,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +40,9 @@ public class CommentServiceImpl implements CommentService {
         }
 
         Page<Comment> parentComments = commentRepository.findParentComments(postId, pageable);
-        return parentComments.map(CommentResponse::of);
+        Map<Long, Long> replyCounts = commentRepository.countRepliesByParentIds(
+                parentComments.map(Comment::getId).getContent());
+        return parentComments.map(c -> CommentResponse.of(c, replyCounts.getOrDefault(c.getId(), 0L)));
     }
 
     @Override
@@ -119,6 +124,13 @@ public class CommentServiceImpl implements CommentService {
         CommentResponse response = CommentResponse.of(comment);
         postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
         return response;
+    }
+
+    /*내가 쓴 댓글(삭제 표시된 댓글 제외)*/
+    @Override
+    @Transactional(readOnly = true)
+    public Page<MyCommentResponse> getMyComments(Pageable pageable) {
+        return commentRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable).map(MyCommentResponse::of);
     }
 
     //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다

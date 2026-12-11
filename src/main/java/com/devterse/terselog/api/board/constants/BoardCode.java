@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.board.constant;
+package com.devterse.terselog.api.board.constants;
 
 import com.devterse.terselog.api.common.constant.CodeData;
 import lombok.Getter;

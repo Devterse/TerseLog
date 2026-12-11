@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.post.repository;
 
-import com.devterse.terselog.api.post.constant.PostSearchType;
+import com.devterse.terselog.api.post.constants.PostSearchType;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
 import com.devterse.terselog.api.post.entity.Post;
 import com.querydsl.core.types.dsl.BooleanExpression;
@@ -51,6 +51,26 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .select(post.count())
                 .from(post)
                 .where(post.board.id.eq(boardId), searchCondition(searchDto));
+
+        return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
+    }
+
+    @Override
+    public Page<Post> findByUserId(Long userId, Pageable pageable) {
+        List<Post> content = jpaQueryFactory
+                .selectFrom(post)
+                .join(post.board, board).fetchJoin()
+                .join(post.user, user).fetchJoin()
+                .where(post.user.id.eq(userId))
+                .orderBy(post.createAt.desc(), post.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        JPAQuery<Long> countQuery = jpaQueryFactory
+                .select(post.count())
+                .from(post)
+                .where(post.user.id.eq(userId));
 
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
     }

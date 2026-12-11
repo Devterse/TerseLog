@@ -2,7 +2,7 @@ package com.devterse.terselog.api.post.exception;
 
 import com.devterse.terselog.api.common.constant.CodeData;
 import com.devterse.terselog.api.common.exception.CustomException;
-import static com.devterse.terselog.api.post.constant.PostCode.*;
+import static com.devterse.terselog.api.post.constants.PostCode.*;
 
 public class PostException extends CustomException {
     public PostException(CodeData codeData) {

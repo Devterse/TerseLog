@@ -3,8 +3,14 @@ package com.devterse.terselog.api.user.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import org.springdoc.core.annotations.ParameterObject;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
+import com.devterse.terselog.api.comment.service.CommentService;
+import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
+import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
+import com.devterse.terselog.api.post.service.PostService;
 import com.devterse.terselog.api.user.dto.request.ChangePassword;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
@@ -12,6 +18,7 @@ import com.devterse.terselog.api.user.dto.response.UserResponse;
 import com.devterse.terselog.api.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,6 +26,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+import static com.devterse.terselog.api.comment.constants.CommentCode.COMMENT_RETRIEVED;
+import static com.devterse.terselog.api.post.constants.PostCode.POST_RETRIEVED;
 import static com.devterse.terselog.api.user.constants.UserCode.*;
 
 @Tag(name = "회원", description = "회원가입, 회원 정보, 비밀번호 변경")
@@ -28,6 +37,8 @@ import static com.devterse.terselog.api.user.constants.UserCode.*;
 public class UserController {
 
     private final UserService userService;
+    private final PostService postService;
+    private final CommentService commentService;
 
     //사용자 가입
     @PostMapping
@@ -54,6 +65,20 @@ public class UserController {
         return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, currentUser));
     }
 
+    //내가 쓴 글
+    @GetMapping("/me/posts")
+    @Operation(summary = "내 글 목록", description = "최신순. 페이징(page는 1부터, size 최대 100).")
+    public ResponseEntity<ResponseDto<Page<PostSummaryResponse>>> getMyPosts(@ParameterObject PagingDto pagingDto) {
+        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, postService.getMyPosts(pagingDto.toPageable())));
+    }
+
+    //내가 쓴 댓글
+    @GetMapping("/me/comments")
+    @Operation(summary = "내 댓글 목록", description = "최신순. 삭제 표시된 댓글은 빠진다. 페이징(page는 1부터, size 최대 100).")
+    public ResponseEntity<ResponseDto<Page<MyCommentResponse>>> getMyComments(@ParameterObject PagingDto pagingDto) {
+        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, commentService.getMyComments(pagingDto.toPageable())));
+    }
+
     //사용자 목록
     @GetMapping
     @Operation(summary = "전체 회원 목록", description = "ADMIN 전용.")
@@ -64,7 +89,7 @@ public class UserController {
 
     //사용자 삭제
     @DeleteMapping("/{id}")
-    @Operation(summary = "회원 삭제", description = "본인 또는 ADMIN. 작성한 글·댓글이 있으면 409.")
+    @Operation(summary = "회원 탈퇴", description = "본인 또는 ADMIN. 회원 정보를 익명화하고 글·댓글은 \"탈퇴한 회원\" 이름으로 남긴다.")
     public ResponseEntity<ResponseDto<Void>> deleteUser(@PathVariable Long id) {
         userService.deleteUser(id);
         return ResponseEntity.ok(ResponseDto.of(USER_DELETED));
