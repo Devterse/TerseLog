@@ -21,9 +21,9 @@ jobs:
 
     services:
       mariadb:
-        image: mariadb:11.7
+        image: mariadb:11.4
         env:
-          MARIADB_DATABASE: test
+          MARIADB_DATABASE: terselog
           MARIADB_USER: ci
           MARIADB_PASSWORD: ci-test-only
           MARIADB_ROOT_PASSWORD: ci-test-only-root
@@ -40,9 +40,11 @@ jobs:
           --health-cmd="redis-cli ping"
           --health-interval=5s --health-timeout=5s --health-retries=20
 
+    # 앱은 .env 대신 같은 이름의 환경변수를 읽는다(application.properties의 !prod 문서). services에는 env 컨텍스트를 쓸 수 없어 값을 맞춰 적는다
     env:
-      SPRING_DATASOURCE_USERNAME: ci
-      SPRING_DATASOURCE_PASSWORD: ci-test-only
+      MARIADB_DATABASE: terselog
+      MARIADB_USER: ci
+      MARIADB_PASSWORD: ci-test-only
 
     steps:
       - uses: actions/checkout@v4

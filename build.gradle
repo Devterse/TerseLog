@@ -62,16 +62,9 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-// 로컬 비밀값 파일은 bootRun·test(build/resources/main)에서는 읽고, 배포 산출물(jar)에는 넣지 않는다
-def localSecretsFiles = ['local-secrets.properties', 'local-secrets.properties.example']
-
-tasks.named('bootJar') {
-    exclude(localSecretsFiles)
-}
-
-tasks.named('jar') {
-    exclude(localSecretsFiles)
-}
+// 예전 로컬 비밀값 파일이 남아 있어도 실행 jar에 들어가지 않게
+bootJar { exclude('local-secrets.properties') }
+jar { exclude('local-secrets.properties') }
 
 // === QueryDsl 빌드 옵션 (선택) ===
 def querydslDir = layout.buildDirectory.dir("generated/querydsl").get().asFile

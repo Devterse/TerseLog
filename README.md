@@ -119,18 +119,33 @@
 
 ### 사전 준비
 - JDK 17 (기본 JDK 버전이 달라도 Gradle toolchain이 17로 빌드합니다)
-- MariaDB `localhost:3306`, 데이터베이스 `test`
-- Redis `localhost:6379`
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (MariaDB·Redis를 컨테이너로 띄웁니다). 설치하고 **실행 중**이어야 합니다.
+- 로컬에 MariaDB/Redis가 이미 3306/6379 포트로 떠 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
 
-### 로컬 비밀값 설정
-DB 비밀번호, JWT secret, Redis 비밀번호는 git에 올리지 않는 `local-secrets.properties`에 둡니다.
-
+### 처음 실행 (새 PC)
 ```bash
-cp src/main/resources/local-secrets.properties.example src/main/resources/local-secrets.properties
-# 파일을 열어 값을 채운다. JWT secret 생성 예: openssl rand -base64 32
+# 1. 로컬 설정 파일 만들기 (.env는 git에 올라가지 않습니다)
+cp .env.example .env
+
+# 2. MariaDB(11.4)·Redis(7) 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
+docker compose up -d
+
+# 3. 두 서비스가 healthy인지 확인
+docker compose ps
+
+# 4. 앱 실행 (프로젝트 루트에서)
+./gradlew bootRun
 ```
 
-이 파일이 없으면 기동 시 `Decode argument cannot be null` 오류로 실패합니다.
+IntelliJ에서는 `BlogApplication`을 그대로 실행하면 됩니다. 작업 디렉터리가 프로젝트 루트여야 `.env`를 읽습니다(기본값).
+
+`.env`의 DB 이름·계정은 컨테이너를 처음 만들 때 적용됩니다. 값을 바꿨다면 `docker compose down -v`로 데이터를 지운 뒤 다시 띄웁니다. `JWT_SECRET`이 없으면 기동 시 `Could not resolve placeholder 'JWT_SECRET'` 오류로 실패합니다.
+
+### 종료·초기화
+```bash
+docker compose down        # 컨테이너 중지 (데이터는 볼륨에 남음)
+docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
+```
 
 ### 명령어
 ```bash
@@ -140,13 +155,13 @@ cp src/main/resources/local-secrets.properties.example src/main/resources/local-
 ./gradlew clean            # 빌드 결과물(Q클래스 포함) 정리
 ```
 
-`contextLoads`, `*DbTest`, `*RedisTest` 테스트는 로컬 MariaDB와 Redis가 실행 중이어야 통과합니다.
+`contextLoads`, `*DbTest`, `*RedisTest` 테스트는 `docker compose up -d`로 MariaDB와 Redis가 실행 중이어야 통과합니다.
 
 ## 프로필
 
 | 프로필 | 설명 |
 |---|---|
-| 기본 | 로컬 개발. `ddl-auto=update`, p6spy SQL 로그, `local-secrets.properties` 로드, CORS는 `localhost`/`127.0.0.1` 허용 |
+| 기본 | 로컬 개발. `ddl-auto=update`, p6spy SQL 로그, 프로젝트 루트의 `.env` 로드, CORS는 `localhost`/`127.0.0.1` 허용 |
 | `prod` | `ddl-auto=validate`, p6spy 비활성. 접속 정보와 비밀값은 환경변수로만 받고, 필수 값이 없으면 기동 시 바로 실패 |
 
 `prod` 환경변수:
@@ -154,7 +169,7 @@ cp src/main/resources/local-secrets.properties.example src/main/resources/local-
 | 변수 | 필수 |
 |---|---|
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | O |
-| `JWT_SECRET` | O |
+| `JWT_SECRET` | O (`.env.example`의 로컬 예시값이면 기동 실패) |
 | `SPRING_DATA_REDIS_HOST` | O |
 | `SPRING_DATA_REDIS_PORT` | X (기본 6379) |
 | `SPRING_DATA_REDIS_PASSWORD` | X |
