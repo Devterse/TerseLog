@@ -36,7 +36,7 @@ public class PostController {
     @GetMapping("/board/{boardId}")
     @Operation(summary = "게시글 목록", description = "검색(searchType: TITLE·CONTENT, 없으면 둘 다), 정렬(sortType, 기본 RECENT), 페이징(page는 1부터, size 최대 100). 본문 대신 앞 100자 미리보기(preview)를 준다.")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<Page<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
+    public ResponseEntity<ResponseDto<Page<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @Valid @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
         Page<PostSummaryResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
         return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, list));
     }

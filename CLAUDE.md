@@ -71,6 +71,7 @@ com.devterse.terselog
 - 댓글 삭제: 대댓글이 있는 부모는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글은 부모 목록에서 빼 orphanRemoval로 지우고, 삭제 표시된 부모의 마지막 대댓글이면 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다.
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)은 트랜잭션 처음에 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
+- 게시글 목록(게시판 목록·내 글)은 엔티티 대신 `QPostSummaryResponse` 프로젝션으로 읽고, 본문은 DB에서 `PostSummaryResponse.CONTENT_HEAD_LENGTH`(300자)만 잘라 미리보기(100자)를 만든다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
@@ -87,6 +88,7 @@ com.devterse.terselog
 - 오류 로그에 요청 본문을 남기지 않는다(깨진 JSON은 고정 문구 + 원인 예외 클래스명만).
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
+- 회원 목록(`GET /api/v1/users`)은 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
 - 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 수정·삭제 권한은 `SecurityUtil.isOwnerOrAdmin(ownerId)`로 확인한다(예: `post.getUser().getId()`). 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`를 쓴다.
@@ -122,6 +124,7 @@ com.devterse.terselog
 
 ## 테스트
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`)를 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
+- `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
 - CI 서비스 컨테이너는 command를 못 바꿔 collation이 이미지 기본값이다(로컬 compose는 `utf8mb4_unicode_ci`). 현재 코드는 collation·DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.

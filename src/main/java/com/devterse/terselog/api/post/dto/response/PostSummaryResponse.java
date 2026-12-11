@@ -1,7 +1,10 @@
 package com.devterse.terselog.api.post.dto.response;
 
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
+import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
@@ -14,6 +17,9 @@ import java.time.LocalDateTime;
 public class PostSummaryResponse {
 
     public static final int PREVIEW_LENGTH = 100;   // 미리보기 최대 글자 수(코드 포인트 기준)
+    // 목록 쿼리가 DB에서 읽는 본문 앞부분 길이(문자 수). 공백 압축 후에도 PREVIEW_LENGTH가 남도록 여유를 둔다.
+    // 앞부분에 공백·줄바꿈이 이보다 길게 몰려 있으면 미리보기가 PREVIEW_LENGTH보다 짧아질 수 있다
+    public static final int CONTENT_HEAD_LENGTH = PREVIEW_LENGTH * 3;
 
     private final Long id;
     private final String title;
@@ -26,17 +32,28 @@ public class PostSummaryResponse {
     private final LocalDateTime createAt;
     private final LocalDateTime updateAt;
 
+    // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 지금은 테스트에서 미리보기 기준값을 만들 때 쓴다
     public PostSummaryResponse(Post post) {
-        this.id = post.getId();
-        this.title = post.getTitle();
-        this.preview = preview(post.getContent());
-        this.viewCnt = post.getViewCnt();
-        this.commentCnt = post.getCommentCnt();
-        this.likeCnt = post.getLikeCnt();
-        this.board = BoardResponse.of(post.getBoard());
-        this.user = AuthorResponse.of(post.getUser());
-        this.createAt = post.getCreateAt();
-        this.updateAt = post.getUpdateAt();
+        this(post.getId(), post.getTitle(), post.getContent(), post.getViewCnt(), post.getCommentCnt(), post.getLikeCnt(),
+                post.getBoard(), post.getUser(), post.getCreateAt(), post.getUpdateAt());
+    }
+
+    /**
+     * 목록 쿼리(PostRepositoryImpl) 프로젝션용. contentHead는 본문 전체가 아니라 DB에서 자른 앞부분(CONTENT_HEAD_LENGTH자)이다
+     */
+    @QueryProjection
+    public PostSummaryResponse(Long id, String title, String contentHead, int viewCnt, int commentCnt, int likeCnt,
+                               Board board, User user, LocalDateTime createAt, LocalDateTime updateAt) {
+        this.id = id;
+        this.title = title;
+        this.preview = preview(contentHead);
+        this.viewCnt = viewCnt;
+        this.commentCnt = commentCnt;
+        this.likeCnt = likeCnt;
+        this.board = BoardResponse.of(board);
+        this.user = AuthorResponse.of(user);
+        this.createAt = createAt;
+        this.updateAt = updateAt;
     }
 
     public static PostSummaryResponse of(Post post) {

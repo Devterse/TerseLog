@@ -60,6 +60,17 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 실패·skip 테스트를 콘솔에 보이고, 끝에 집계 한 줄을 남긴다(성공해도 테스트 수·skip 수를 확인할 수 있게)
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
+    afterSuite { desc, result ->
+        if (!desc.parent) {
+            logger.lifecycle("테스트 결과: ${result.resultType} (총 ${result.testCount}, 성공 ${result.successfulTestCount}, " +
+                    "실패 ${result.failedTestCount}, skip ${result.skippedTestCount})")
+        }
+    }
 }
 
 // 예전 로컬 비밀값 파일이 남아 있어도 실행 jar에 들어가지 않게

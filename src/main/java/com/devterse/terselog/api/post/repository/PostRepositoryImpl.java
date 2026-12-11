@@ -2,6 +2,8 @@ package com.devterse.terselog.api.post.repository;
 
 import com.devterse.terselog.api.post.constants.PostSearchType;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
+import com.devterse.terselog.api.post.dto.response.QPostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQuery;
@@ -36,11 +38,12 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     }
 
     @Override
-    public Page<Post> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        List<Post> content = jpaQueryFactory
-            .selectFrom(post)
-            .join(post.board, board).fetchJoin()
-            .join(post.user, user).fetchJoin()
+    public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
+        List<PostSummaryResponse> content = jpaQueryFactory
+            .select(summary())
+            .from(post)
+            .join(post.board, board)
+            .join(post.user, user)
             .where(post.board.id.eq(boardId), searchCondition(searchDto))
             .orderBy(searchDto.getSortType().toOrder(), post.id.desc())
             .offset(pageable.getOffset())
@@ -56,11 +59,12 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     }
 
     @Override
-    public Page<Post> findByUserId(Long userId, Pageable pageable) {
-        List<Post> content = jpaQueryFactory
-                .selectFrom(post)
-                .join(post.board, board).fetchJoin()
-                .join(post.user, user).fetchJoin()
+    public Page<PostSummaryResponse> findByUserId(Long userId, Pageable pageable) {
+        List<PostSummaryResponse> content = jpaQueryFactory
+                .select(summary())
+                .from(post)
+                .join(post.board, board)
+                .join(post.user, user)
                 .where(post.user.id.eq(userId))
                 .orderBy(post.createAt.desc(), post.id.desc())
                 .offset(pageable.getOffset())
@@ -73,6 +77,14 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .where(post.user.id.eq(userId));
 
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
+    }
+
+    // 목록 항목 프로젝션. 미리보기에 필요한 본문 앞부분만 DB에서 잘라 읽는다(본문 전체 최대 10,000자 x 페이지 크기를 읽지 않게).
+    // 게시판·작성자는 조인한 엔티티로 함께 읽어 N+1이 없다(작성자 roles는 batch fetch로 IN 한 번)
+    private QPostSummaryResponse summary() {
+        return new QPostSummaryResponse(post.id, post.title,
+                post.content.substring(0, PostSummaryResponse.CONTENT_HEAD_LENGTH),
+                post.viewCnt, post.commentCnt, post.likeCnt, board, user, post.createAt, post.updateAt);
     }
 
     // 검색어가 없으면 null(조건 무시), 검색 타입이 없으면 모든 타입을 OR로 검색

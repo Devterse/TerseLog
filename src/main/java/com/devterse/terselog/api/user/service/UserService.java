@@ -6,13 +6,14 @@ import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
 
-import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface UserService {
 
     UserResponse join(UserJoin request);
     UserResponse getUserById(Long id);
-    List<UserResponse> getAllUsers();
+    Page<UserResponse> getAllUsers(Pageable pageable);
     void deleteUser(Long id);
     UserResponse editUser(Long id, UserEdit request);
     UserResponse changePassword(Long id, ChangePassword request);

@@ -15,6 +15,8 @@ import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,7 +25,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.LocalDateTime;
 import java.util.Collections;
-import java.util.List;
 
 @Slf4j
 @Service
@@ -67,10 +68,10 @@ public class UserServiceImpl implements UserService {
         return UserResponse.of(findUser(id));
     }
 
-    //사용자 목록 조회
+    //사용자 목록 조회 (ADMIN 전용은 SecurityConfig에서 막는다). 탈퇴(익명화) 회원은 제외한다
     @Override
-    public List<UserResponse> getAllUsers() {
-        return userRepository.findAllByDeletedFalse().stream().map(UserResponse::of).toList();
+    public Page<UserResponse> getAllUsers(Pageable pageable) {
+        return userRepository.findAllByDeletedFalseOrderByIdAsc(pageable).map(UserResponse::of);
     }
 
     //회원 탈퇴 (본인 또는 관리자)

@@ -65,6 +65,24 @@ jobs:
       - name: 테스트
         run: ./gradlew test --no-daemon
 
+      # 성공해도 테스트 수·skip 수를 남긴다. JUnit XML을 직접 집계해 Step Summary에 쓰므로 추가 권한·외부 액션이 필요 없다
+      - name: 테스트 결과 요약
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=(build/test-results/test/*.xml)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "### 테스트 결과 없음(테스트 전에 실패)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sum() { grep -ho '<testsuite [^>]*>' "${files[@]}" | grep -o " $1=\"[0-9]*\"" | grep -o '[0-9]\+' | awk '{s+=$1} END {print s+0}'; }
+          {
+            echo "### 테스트 결과"
+            echo "| 총 | 실패 | 오류 | skip |"
+            echo "|---|---|---|---|"
+            echo "| $(sum tests) | $(sum failures) | $(sum errors) | $(sum skipped) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 테스트 리포트 업로드
         if: failure()
         uses: actions/upload-artifact@v4

@@ -6,6 +6,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import com.devterse.terselog.api.post.dto.request.PostSearch;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -13,6 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,5 +49,22 @@ class PostControllerTest {
     void create_invalid() throws Exception {
         mockMvc.perform(post("/api/v1/posts/board/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @DisplayName("목록 검색어 101자는 400이고 서비스를 호출하지 않는다")
+    void getList_keywordTooLong() throws Exception {
+        mockMvc.perform(get("/api/v1/posts/board/1").param("keyValue", "a".repeat(101)))
+                .andExpect(status().isBadRequest());
+        verify(service, never()).getList(eq(1L), any(PostSearch.class), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("목록 검색어 100자는 200이고 p000 코드를 반환한다")
+    void getList_keyword100() throws Exception {
+        given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class))).willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+        mockMvc.perform(get("/api/v1/posts/board/1").param("keyValue", "a".repeat(100)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200));
     }
 }
