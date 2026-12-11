@@ -137,6 +137,37 @@ class CommentServiceImplTest {
     }
 
     @Test
+    @DisplayName("삭제 표시된 부모의 대댓글에 답글을 달면 COMMENT_NOT_FOUND이고 저장·카운트 증가가 없다")
+    void addComment_replyToReplyOfDeletedParent() {
+        given(userRepository.findById(1L)).willReturn(Optional.of(comment.getUser()));
+        TestAuth.login(1L, Role.USER);
+        comment.softDelete();
+        Comment reply = newComment(comment, 1001L, comment.getUser());
+        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+
+        assertThatThrownBy(() -> commentService.addComment(100L,
+                CommentCreate.builder().content("대대댓글 내용입니다 열글자").parentId(1001L).build()))
+                .isInstanceOfSatisfying(CommentException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
+
+        verify(commentRepository, never()).save(any());
+        verify(postRepository, never()).incrementCommentCount(any());
+    }
+
+    @Test
+    @DisplayName("댓글 수정은 게시글 행 락을 먼저 잡은 뒤 댓글을 조회한다")
+    void edit_locksPostFirst() {
+        stubFind();
+        TestAuth.login(1L, Role.USER);
+
+        commentService.edit(100L, 1000L, CommentEdit.builder().content("수정된 댓글 내용입니다").build());
+
+        org.mockito.InOrder order = inOrder(postRepository, commentRepository);
+        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(commentRepository).findCommentById(1000L);
+    }
+
+    @Test
     @DisplayName("부모 댓글이 없으면 COMMENT_NOT_FOUND이고 저장되지 않는다")
     void addComment_parentNotFound() {
         User u = comment.getUser();

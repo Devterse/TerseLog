@@ -95,7 +95,7 @@ class UserServiceImplTest {
         // then
         assertThat(user.isDeleted()).isTrue();
         assertThat(user.getUsername()).isEqualTo("deleted-1");
-        assertThat(user.getEmail()).isEqualTo("deleted-1@deleted.invalid");
+        assertThat(user.getEmail()).isEqualTo("deleted-1");
         assertThat(user.getNickname()).isEqualTo("deleted-1");
         assertThat(user.getPassword()).isEmpty();
         assertThat(user.getTokenVersion()).isEqualTo(1);

@@ -26,10 +26,10 @@ public class User extends BaseEntity {
     // 공개 이름(작성자 표시): 한글·영문·숫자 2~20자. 로그인 아이디는 공개 응답에 내보내지 않는다
     public static final int NICKNAME_MAX_LENGTH = 20;
     public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
-    // 탈퇴 회원 표시 이름과 익명화 값. 익명화 값의 '-'는 아이디·닉네임 규칙에 없어 새 가입과 겹치지 않는다
+    // 탈퇴 회원 표시 이름과 익명화 값(아이디·이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
+    // '-'는 아이디·닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
     public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
     private static final String WITHDRAWN_PREFIX = "deleted-";
-    private static final String WITHDRAWN_EMAIL_DOMAIN = "@deleted.invalid";
     public static final int EMAIL_MAX_LENGTH = 255;
     // 평문 비밀번호 정책. 길이(문자 수)는 MIN~MAX_LENGTH, 바이트 수는 bcrypt 입력 한도인 MAX_BYTES(UTF-8 기준) 이하로 제한한다.
     // bcrypt는 72바이트까지만 해시에 반영하므로 문자 수 제한만으로는 부족하다(예: 한글 1자 = 3바이트).
@@ -107,7 +107,7 @@ public class User extends BaseEntity {
      */
     public void withdraw() {
         this.username = WITHDRAWN_PREFIX + id;
-        this.email = WITHDRAWN_PREFIX + id + WITHDRAWN_EMAIL_DOMAIN;
+        this.email = WITHDRAWN_PREFIX + id;
         this.nickname = WITHDRAWN_PREFIX + id;
         this.password = "";
         this.deleted = true;

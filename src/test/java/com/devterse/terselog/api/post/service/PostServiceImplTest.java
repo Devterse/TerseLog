@@ -75,7 +75,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("작성자는 게시글을 수정할 수 있다")
     void edit_author() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(boardRepository.findById(10L)).willReturn(Optional.of(board));
         TestAuth.login(1L, Role.USER);
 
@@ -88,7 +88,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("ADMIN은 타인의 게시글도 수정할 수 있다")
     void edit_admin() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(boardRepository.findById(10L)).willReturn(Optional.of(board));
         TestAuth.login(99L, Role.ADMIN);
 
@@ -100,7 +100,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("타인이 수정하면 POST_UPDATE_FORBIDDEN")
     void edit_forbidden() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         TestAuth.login(2L, Role.USER);
 
         assertThatThrownBy(() -> postService.edit(100L, editRequest()))
@@ -112,7 +112,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("없는 글을 수정하면 POST_NOT_FOUND")
     void edit_notFound() {
-        given(postRepository.findPostById(100L)).willReturn(Optional.empty());
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> postService.edit(100L, editRequest()))
@@ -179,6 +179,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고 조회수를 먼저 증가시킨 뒤 게시글을 조회해 반환한다")
     void get_firstView_incrementsViewCountThenFetches() {
+        given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
@@ -194,6 +195,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
+        given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
@@ -208,6 +210,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true다")
     void get_loginUser_liked() {
+        given(postRepository.existsById(100L)).willReturn(true);
         // given
         given(postViewRepository.markViewed(100L, "user:7")).willReturn(false);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
@@ -224,6 +227,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("비로그인 조회는 좋아요 여부를 조회하지 않고 liked=false다")
     void get_anonymous_notLiked() {
+        given(postRepository.existsById(100L)).willReturn(true);
         // given
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
@@ -340,6 +344,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("같은 조회자의 재조회는 조회수를 올리지 않고 게시글만 반환한다")
     void get_repeatView_doesNotIncrement() {
+        given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
         given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
 
@@ -350,8 +355,22 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("없는 게시글 첫 조회 시 POST_NOT_FOUND이고 게시글 조회는 호출되지 않는다")
+    @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록·조회수 증가·게시글 조회를 하지 않는다")
     void get_notFound() {
+        given(postRepository.existsById(999L)).willReturn(false);
+
+        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
+        verify(postViewRepository, never()).markViewed(any(), any());
+        verify(postRepository, never()).incrementViewCount(any());
+        verify(postRepository, never()).findPostById(any());
+    }
+
+    @Test
+    @DisplayName("존재 확인 후 조회수 증가 중 글이 삭제되면(0건 갱신) POST_NOT_FOUND")
+    void get_deletedDuringIncrement() {
+        given(postRepository.existsById(999L)).willReturn(true);
         given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(999L)).willReturn(0);
 
@@ -364,6 +383,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("없는 게시글 재조회도 POST_NOT_FOUND다")
     void get_notFound_repeatView() {
+        given(postRepository.existsById(999L)).willReturn(true);
         given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(false);
         given(postRepository.findPostById(999L)).willReturn(Optional.empty());
 
