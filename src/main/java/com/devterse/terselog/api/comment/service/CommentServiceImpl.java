@@ -116,15 +116,17 @@ public class CommentServiceImpl implements CommentService {
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
             throw CommentException.deleteForbidden();
         }
+        // 대댓글 유무는 부모의 대댓글 목록(replies)을 읽지 않고 EXISTS로 확인한다(대댓글이 많아도 비용이 일정하게).
+        // 대댓글 등록·삭제는 모두 위 게시글 행 락 뒤에서 실행되므로 확인과 삭제 사이에 대댓글이 바뀌지 않는다
         Comment parent = comment.getParent();
         if (parent != null) {
-            // 대댓글: 부모의 대댓글 목록에서 빼면 orphanRemoval로 삭제된다.
-            // 부모가 이미 소프트 삭제됐고 마지막 대댓글이었다면 부모도 지운다
-            parent.getReplies().remove(comment);
-            if (parent.isDeleted() && parent.getReplies().isEmpty()) {
+            // 대댓글: 직접 지운다. 부모의 replies를 초기화하지 않았으므로 cascade가 삭제를 되살리지 않는다.
+            // 부모가 이미 소프트 삭제됐고 마지막 대댓글이었다면 부모도 지운다(EXISTS 쿼리 전에 위 DELETE가 자동 flush된다)
+            commentRepository.delete(comment);
+            if (parent.isDeleted() && !commentRepository.existsByParentId(parent.getId())) {
                 commentRepository.delete(parent);
             }
-        } else if (comment.getReplies().isEmpty()) {
+        } else if (!commentRepository.existsByParentId(comment.getId())) {
             commentRepository.delete(comment);
         } else {
             comment.softDelete();   //다른 사람의 대댓글이 함께 지워지지 않도록 삭제 표시만 한다
@@ -139,7 +141,7 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional(readOnly = true)
     public Page<MyCommentResponse> getMyComments(Pageable pageable) {
-        return commentRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable).map(MyCommentResponse::of);
+        return commentRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable);
     }
 
     //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다

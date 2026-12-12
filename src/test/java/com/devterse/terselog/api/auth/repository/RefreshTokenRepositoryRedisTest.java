@@ -139,4 +139,41 @@ class RefreshTokenRepositoryRedisTest {
 
         assertThat(template.getExpire("refresh:user:" + userId)).isGreaterThan(30L);
     }
+
+    @Test
+    @DisplayName("save는 회원 Set에서 값 키가 이미 사라진(만료된) 토큰 멤버만 정리한다")
+    void save_removesExpiredMembers() {
+        // given: 살아 있는 토큰 1개, 값 키가 없는 멤버 2개
+        String alive = token();
+        String stale1 = token();
+        String stale2 = token();
+        repository.save(alive, owner(userId), Duration.ofMinutes(10));
+        template.opsForSet().add("refresh:user:" + userId, stale1, stale2);
+        assertThat(template.opsForSet().members("refresh:user:" + userId)).hasSize(3);
+
+        // when
+        String fresh = token();
+        repository.save(fresh, owner(userId), Duration.ofMinutes(10));
+
+        // then
+        assertThat(template.opsForSet().members("refresh:user:" + userId)).containsExactlyInAnyOrder(alive, fresh);
+        assertThat(template.hasKey("refresh:" + alive)).isTrue();
+        assertThat(template.hasKey("refresh:" + fresh)).isTrue();
+    }
+
+    @Test
+    @DisplayName("save는 Set이 비어 있어도 정상 동작하고 다른 회원의 Set은 건드리지 않는다")
+    void save_emptySet_andOtherUserUntouched() {
+        Long other = userId + 1;
+        String otherStale = token();
+        template.opsForSet().add("refresh:user:" + other, otherStale);
+        try {
+            repository.save(token(), owner(userId), Duration.ofMinutes(10));
+
+            assertThat(template.opsForSet().members("refresh:user:" + userId)).hasSize(1);
+            assertThat(template.opsForSet().isMember("refresh:user:" + other, otherStale)).isTrue();
+        } finally {
+            template.delete("refresh:user:" + other);
+        }
+    }
 }

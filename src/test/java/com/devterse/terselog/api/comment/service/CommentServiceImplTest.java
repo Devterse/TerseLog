@@ -284,6 +284,7 @@ class CommentServiceImplTest {
         User other = newOtherUser();
         comment.getReplies().add(newComment(comment, 1001L, other));
         comment.getReplies().add(newComment(comment, 1002L, other));
+        given(commentRepository.existsByParentId(1000L)).willReturn(true);
         TestAuth.login(99L, Role.ADMIN);
 
         CommentResponse response = commentService.delete(100L, 1000L);
@@ -298,7 +299,7 @@ class CommentServiceImplTest {
     }
 
     @Test
-    @DisplayName("대댓글을 삭제하면 부모의 대댓글 목록에서 빠지고(orphanRemoval) 부모는 남는다")
+    @DisplayName("대댓글을 삭제하면 대댓글만 직접 지우고 부모는 남는다")
     void delete_reply() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
         comment.getReplies().add(reply);
@@ -307,9 +308,24 @@ class CommentServiceImplTest {
 
         commentService.delete(100L, 1001L);
 
-        assertThat(comment.getReplies()).isEmpty();
-        verify(commentRepository, never()).delete(any());
+        verify(commentRepository).delete(reply);
+        verify(commentRepository, never()).delete(comment);
         verify(postRepository).decrementCommentCount(100L, 1);
+    }
+
+    @Test
+    @DisplayName("삭제 표시된 부모에 다른 대댓글이 남아 있으면 부모는 지우지 않는다")
+    void delete_replyOfDeletedParent_otherRepliesRemain() {
+        Comment reply = newComment(comment, 1001L, comment.getUser());
+        comment.softDelete();
+        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.existsByParentId(1000L)).willReturn(true);
+        TestAuth.login(1L, Role.USER);
+
+        commentService.delete(100L, 1001L);
+
+        verify(commentRepository).delete(reply);
+        verify(commentRepository, never()).delete(comment);
     }
 
     @Test
@@ -323,6 +339,7 @@ class CommentServiceImplTest {
 
         commentService.delete(100L, 1001L);
 
+        verify(commentRepository).delete(reply);
         verify(commentRepository).delete(comment);
         verify(postRepository).decrementCommentCount(100L, 1);
     }

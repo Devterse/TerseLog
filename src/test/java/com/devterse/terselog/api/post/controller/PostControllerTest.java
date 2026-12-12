@@ -67,4 +67,25 @@ class PostControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200));
     }
+
+    @Test
+    @DisplayName("목록 응답은 PageResponse 형태(content, 1부터 시작하는 page 등)로 ResponseDto.data에 담긴다")
+    void getList_pageResponseShape() throws Exception {
+        given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class)))
+                .willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(1, 10), 25));
+
+        mockMvc.perform(get("/api/v1/posts/board/1").param("page", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("p000"))
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.data.page").value(2))
+                .andExpect(jsonPath("$.data.size").value(10))
+                .andExpect(jsonPath("$.data.totalElements").value(25))
+                .andExpect(jsonPath("$.data.totalPages").value(3))
+                .andExpect(jsonPath("$.data.first").value(false))
+                .andExpect(jsonPath("$.data.last").value(false))
+                .andExpect(jsonPath("$.data.content").isArray())
+                .andExpect(jsonPath("$.data.number").doesNotExist())
+                .andExpect(jsonPath("$.data.pageable").doesNotExist());
+    }
 }

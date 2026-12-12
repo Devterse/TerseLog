@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.comment.dto.response;
 
-import com.devterse.terselog.api.comment.entity.Comment;
+import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
@@ -17,17 +17,16 @@ public class MyCommentResponse {
     private final LocalDateTime createAt;
     private final LocalDateTime updateAt;
 
-    public MyCommentResponse(Comment comment) {
-        this.id = comment.getId();
-        this.postId = comment.getPost().getId();
-        this.postTitle = comment.getPost().getTitle();
-        this.parentId = (comment.getParent() != null) ? comment.getParent().getId() : null;
-        this.content = comment.getContent();
-        this.createAt = comment.getCreateAt();
-        this.updateAt = comment.getUpdateAt();
-    }
-
-    public static MyCommentResponse of(Comment comment) {
-        return new MyCommentResponse(comment);
+    /** 내 댓글 쿼리(CommentRepositoryImpl.findByUserId) 프로젝션용. 게시글은 본문 없이 id·제목만 읽는다 */
+    @QueryProjection
+    public MyCommentResponse(Long id, Long postId, String postTitle, Long parentId, String content,
+                             LocalDateTime createAt, LocalDateTime updateAt) {
+        this.id = id;
+        this.postId = postId;
+        this.postTitle = postTitle;
+        this.parentId = parentId;
+        this.content = content;
+        this.createAt = createAt;
+        this.updateAt = updateAt;
     }
 }

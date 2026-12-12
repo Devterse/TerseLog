@@ -1,7 +1,7 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.2.1'
-    id 'io.spring.dependency-management' version '1.1.4'
+    id 'org.springframework.boot' version '4.1.3'
+    id 'io.spring.dependency-management' version '1.1.7'
 }
 
 group = 'com.devterse'
@@ -23,12 +23,16 @@ repositories {
     mavenCentral()
 }
 
-def queryDslVersion = '5.0.0'
+// QueryDSL은 Hibernate 7을 지원하는 OpenFeign 포크를 쓴다(패키지는 com.querydsl 그대로)
+// querydsl-apt(Q클래스 생성기)는 7.8까지만 배포되고 querydsl-jpa:7.8.2:apt jar에는 프로세서 클래스가 없다.
+// 그래서 런타임은 패치 릴리스 7.8.2, 생성기는 같은 계열(parent 7.8)의 7.8을 쓴다
+def queryDslVersion = '7.8.2'
+def queryDslAptVersion = '7.8'
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     // Redis 클라이언트는 Jedis만 쓴다(spring.data.redis.client-type=jedis). 기본 포함되는 Lettuce는 제외한다
     implementation('org.springframework.boot:spring-boot-starter-data-redis') {
@@ -45,14 +49,17 @@ dependencies {
     runtimeOnly 'org.mariadb.jdbc:mariadb-java-client'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:1.9.0'
-    // API 문서(Swagger UI). 2.3.x가 Spring Boot 3.2 대응 버전이다
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.3.0'
+    // Boot 4부터 테스트 슬라이스(@DataJpaTest, @AutoConfigureMockMvc) 자동 구성이 모듈별 starter로 나뉘었다
+    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:2.1.0'
+    // API 문서(Swagger UI). 3.2.0이 Spring Boot 4.1 대응 버전이다(3.2.1부터는 Boot 4.2 기준)
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
 
     /*Query DSL 설정*/
-    implementation "com.querydsl:querydsl-jpa:${queryDslVersion}:jakarta"
-    annotationProcessor "com.querydsl:querydsl-apt:${queryDslVersion}:jakarta"
+    implementation "io.github.openfeign.querydsl:querydsl-jpa:${queryDslVersion}"
+    annotationProcessor "io.github.openfeign.querydsl:querydsl-apt:${queryDslAptVersion}:jpa"
     annotationProcessor "jakarta.annotation:jakarta.annotation-api"
     annotationProcessor "jakarta.persistence:jakarta.persistence-api"
     /*Query DSL 설정*/
@@ -62,8 +69,8 @@ tasks.named('test') {
     useJUnitPlatform()
     // 실패·skip 테스트를 콘솔에 보이고, 끝에 집계 한 줄을 남긴다(성공해도 테스트 수·skip 수를 확인할 수 있게)
     testLogging {
-        events 'failed', 'skipped'
-        exceptionFormat 'full'
+        events = ['failed', 'skipped']
+        exceptionFormat = 'full'
     }
     afterSuite { desc, result ->
         if (!desc.parent) {

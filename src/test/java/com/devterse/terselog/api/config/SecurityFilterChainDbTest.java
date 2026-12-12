@@ -1,0 +1,164 @@
+package com.devterse.terselog.api.config;
+
+import com.devterse.terselog.api.auth.jwt.JwtUtil;
+import com.devterse.terselog.api.user.constants.Role;
+import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Set;
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 실제 보안 필터 체인(JWT 필터 + SecurityConfig matcher + 401/403 핸들러)을 통과하는 통합 테스트.
+ * 전체 컨텍스트를 띄우므로 로컬 MariaDB·Redis가 필요하다. 테스트 트랜잭션 안에서 회원을 만들고 롤백한다.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class SecurityFilterChainDbTest {
+
+    @Autowired MockMvc mockMvc;
+    @Autowired UserRepository userRepository;
+    @Autowired JwtUtil jwtUtil;
+
+    String userToken;
+    String adminToken;
+    User member;
+
+    @BeforeEach
+    void setUp() {
+        member = saveUser(Role.USER);
+        userToken = bearer(member);
+        adminToken = bearer(saveUser(Role.ADMIN));
+    }
+
+    private User saveUser(Role role) {
+        String s = UUID.randomUUID().toString().substring(0, 8);
+        return userRepository.saveAndFlush(User.builder().username("s" + s).email(s + "@t.com").nickname("n" + s)
+                .password("enc").roles(Set.of(role)).build());
+    }
+
+    private String bearer(User u) {
+        return "Bearer " + jwtUtil.createAccessToken(u.getId(), u.getUsername(), Set.of(Role.valueOf(u.getRoles().iterator().next().name()).name()), u.getTokenVersion());
+    }
+
+    private void assertUnauthorized(ResultActions r) throws Exception {
+        r.andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.code").value("a009"))
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    @DisplayName("토큰 없이 보호된 API를 호출하면 401과 a009 JSON 본문을 돌려준다")
+    void noToken_401() throws Exception {
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me")));
+    }
+
+    @Test
+    @DisplayName("깨진 토큰·Bearer가 아닌 헤더는 401 a009다")
+    void invalidToken_401() throws Exception {
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer not.a.jwt")));
+    }
+
+    @Test
+    @DisplayName("tokenVersion이 현재 값과 다른 토큰은 401 a009다(비밀번호 변경 후 구 토큰)")
+    void staleTokenVersion_401() throws Exception {
+        String stale = "Bearer " + jwtUtil.createAccessToken(member.getId(), member.getUsername(), Set.of("USER"), member.getTokenVersion() + 1);
+
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", stale)));
+    }
+
+    @Test
+    @DisplayName("유효한 토큰이면 본인 조회가 200이다")
+    void validToken_200() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", userToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("일반 회원이 회원 목록(GET /api/v1/users)을 호출하면 403과 a013이다")
+    void userList_forbiddenForUser() throws Exception {
+        mockMvc.perform(get("/api/v1/users").header("Authorization", userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("a013"))
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("ADMIN은 회원 목록을 조회할 수 있고 응답은 PageResponse 형태(page 1부터)다")
+    void userList_okForAdmin() throws Exception {
+        mockMvc.perform(get("/api/v1/users").header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.content").isArray())
+                .andExpect(jsonPath("$.data.pageable").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("토큰 없이 회원 목록을 호출하면 403이 아니라 401이다")
+    void userList_noToken_401() throws Exception {
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users")));
+    }
+
+    @Test
+    @DisplayName("게시판·게시글 GET은 토큰 없이도 인증에 막히지 않는다")
+    void publicGets_notBlocked() throws Exception {
+        mockMvc.perform(get("/api/v1/boards")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/posts/board/999999999"))
+                .andExpect(status().is(org.hamcrest.Matchers.not(401)))
+                .andExpect(status().is(org.hamcrest.Matchers.not(403)));
+    }
+
+    @Test
+    @DisplayName("같은 경로라도 게시글 쓰기(POST)·삭제(DELETE)는 토큰이 없으면 401이다")
+    void postWrites_requireAuth() throws Exception {
+        assertUnauthorized(mockMvc.perform(post("/api/v1/posts/board/1")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"t\",\"content\":\"c\"}")));
+        assertUnauthorized(mockMvc.perform(delete("/api/v1/posts/1")));
+    }
+
+    @Test
+    @DisplayName("게시판 등록은 ADMIN만 가능하다: 무토큰 401, 일반 회원 403")
+    void boardCreate_adminOnly() throws Exception {
+        String body = "{\"name\":\"보안테스트\",\"description\":\"d\"}";
+        assertUnauthorized(mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON).content(body)));
+        mockMvc.perform(post("/api/v1/boards").header("Authorization", userToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("a013"));
+    }
+
+    @Test
+    @DisplayName("회원가입(POST /api/v1/users)은 토큰 없이 인증을 통과해 검증 단계(400)까지 간다")
+    void join_isPublic() throws Exception {
+        mockMvc.perform(post("/api/v1/users").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"));
+    }
+
+    @Test
+    @DisplayName("이미지 업로드는 로그인이 필요하고, 정의되지 않은 경로도 기본적으로 인증을 요구한다")
+    void imageUpload_andUnknownPath_requireAuth() throws Exception {
+        assertUnauthorized(mockMvc.perform(post("/api/v1/images")));
+        assertUnauthorized(mockMvc.perform(get("/api/v1/does-not-exist")));
+    }
+}

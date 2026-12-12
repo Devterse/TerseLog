@@ -25,4 +25,8 @@ public class UserException extends CustomException {
         return new UserException(USER_NICKNAME_DUPLICATE);
     }
 
+    public static UserException passwordChangeLocked() {
+        return new UserException(USER_PW_CHANGE_LOCKED);
+    }
+
 }

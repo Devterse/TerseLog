@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * Refresh Token 저장소.
@@ -50,9 +51,16 @@ public class RefreshTokenRepository {
         }
     }
 
-    //Refresh Token 저장 + 회원별 토큰 집합에 추가
+    /**
+     * Refresh Token 저장 + 회원별 토큰 집합에 추가.
+     * 로그아웃 없이 만료된 토큰은 집합에 남고, 집합 TTL은 저장할 때마다 갱신되어 자주 쓰는 회원은 집합이 계속 커진다.
+     * 그래서 저장할 때 집합 멤버 중 토큰 키가 이미 없는(만료·폐기된) 것을 지운다.
+     * 집합 크기는 유효 토큰 수(TTL 안의 로그인·갱신 횟수)로 제한되므로 한 번에 읽어도 비용이 작다.
+     * 정리 도중 동시에 추가된 토큰은 읽은 멤버에 없으므로 지워지지 않는다.
+     */
     public void save(String refreshToken, RefreshTokenOwner owner, Duration ttl) {
         String userKey = userKey(owner.userId());
+        removeExpiredTokens(userKey);
         redisTemplate.opsForValue().set(tokenKey(refreshToken), owner.toValue(), ttl);
         redisTemplate.opsForSet().add(userKey, refreshToken);
         redisTemplate.expire(userKey, ttl);
@@ -88,6 +96,26 @@ public class RefreshTokenRepository {
             tokens.forEach(token -> keys.add(tokenKey(token)));
         }
         redisTemplate.delete(keys);
+    }
+
+    //집합 멤버 중 토큰 키가 없는 것을 SREM한다
+    private void removeExpiredTokens(String userKey) {
+        Set<String> members = redisTemplate.opsForSet().members(userKey);
+        if (members == null || members.isEmpty()) {
+            return;
+        }
+        List<String> tokens = new ArrayList<>(members);
+        List<String> values = redisTemplate.opsForValue().multiGet(tokens.stream().map(this::tokenKey).toList());
+        if (values == null) {
+            return;
+        }
+        Object[] expired = IntStream.range(0, tokens.size())
+                .filter(i -> values.get(i) == null)
+                .mapToObj(tokens::get)
+                .toArray();
+        if (expired.length > 0) {
+            redisTemplate.opsForSet().remove(userKey, expired);
+        }
     }
 
     private String tokenKey(String refreshToken) {

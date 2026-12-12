@@ -1,7 +1,9 @@
 package com.devterse.terselog.api.post.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
@@ -21,8 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuthorExposureTest {
 
     // Spring Boot 기본 설정과 같게 LocalDateTime을 ISO 문자열로 직렬화한다
-    ObjectMapper om = new ObjectMapper().findAndRegisterModules()
-            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+    ObjectMapper om = JsonMapper.builder().findAndAddModules()
+            .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
     private Post newPost(User user) {
         Board board = Board.builder().name("b").description("d").build();

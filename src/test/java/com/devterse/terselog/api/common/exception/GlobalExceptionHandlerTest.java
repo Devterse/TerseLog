@@ -215,7 +215,7 @@ class GlobalExceptionHandlerTest {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
         var notFound = handler.handleException(new org.springframework.web.servlet.resource.NoResourceFoundException(
-                org.springframework.http.HttpMethod.GET, "/nope"));
+                org.springframework.http.HttpMethod.GET, "/nope", "/nope"));
         org.assertj.core.api.Assertions.assertThat(notFound.getStatusCode().value()).isEqualTo(404);
         org.assertj.core.api.Assertions.assertThat(notFound.getBody().getCode()).isEqualTo("1002");
         org.assertj.core.api.Assertions.assertThat(notFound.getBody().getStatus()).isEqualTo(404);

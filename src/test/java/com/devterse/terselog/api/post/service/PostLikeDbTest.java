@@ -18,9 +18,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -42,7 +42,7 @@ class PostLikeDbTest {
 
     @Autowired EntityManager em;
     @Autowired PostService postService;
-    @MockBean PostViewRepository postViewRepository;   // Redis 없이 실행
+    @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
 
     Board board;
     User author;
@@ -148,6 +148,7 @@ class PostLikeDbTest {
         postService.like(post.getId());
         em.persist(Comment.builder().post(em.find(Post.class, post.getId())).content("댓글입니다 열글자이상").user(em.find(User.class, other.getId())).build());
         em.flush();
+        em.clear();   // 운영처럼 댓글이 영속성 컨텍스트에 없는 상태에서 삭제한다(Hibernate 7은 flush 때 삭제된 게시글을 참조하는 관리 중 댓글을 거부한다)
 
         // when
         TestAuth.login(author.getId(), Role.USER);

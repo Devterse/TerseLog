@@ -27,7 +27,7 @@ public class AuthController {
 
     //로그인
     @PostMapping("/login")
-    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 아이디로 연속 5번 실패하면 15분 동안 429(a014)로 거부한다.")
+    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 아이디로 연속해서 정해진 횟수를 넘게 시도하면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정).")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody AuthRequest request, HttpServletResponse response) {
         AuthResponse authResponse = authService.login(request, response);
