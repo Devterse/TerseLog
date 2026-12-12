@@ -9,6 +9,7 @@
 - Spring Boot 4.1.3, Java 17(Gradle toolchain 고정. 기본 JDK가 23이어도 17로 빌드·테스트), Gradle 8.14.9 wrapper
 - Spring Security 7 + JWT(jjwt 0.12.6, 내부에서 Jackson 2 사용), STATELESS
 - Spring Data JPA(Hibernate 7) + QueryDSL(OpenFeign 포크 `io.github.openfeign.querydsl` 7.8.x, 패키지는 `com.querydsl` 그대로), MariaDB, p6spy(2.1.0)
+- Flyway(`spring-boot-starter-flyway` + `flyway-mysql`, Boot 관리 버전): 스키마 마이그레이션
 - JSON은 Jackson 3(`tools.jackson.*`). main 코드는 Jackson 2(`com.fasterxml.jackson.databind`)를 주입받지 않는다(어노테이션 `com.fasterxml.jackson.annotation`은 공용). `@Jacksonized`는 루트 `lombok.config`(`lombok.jacksonized.jacksonVersion += 3`)로 Jackson 3 어노테이션을 만든다
 - Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token 저장, 채팅 Pub/Sub
 - WebSocket(STOMP + SockJS)
@@ -78,7 +79,8 @@ com.devterse.terselog
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
-- `spring.jpa.hibernate.ddl-auto=update`: NOT NULL 컬럼을 추가하면 기존 데이터 때문에 실패할 수 있다.
+- **스키마는 Flyway로만 바꾼다**(모든 프로필 `ddl-auto=validate`). 엔티티를 바꾸면 `src/main/resources/db/migration/V{n}__설명.sql`을 새로 추가한다. 적용된 파일(V1 포함)은 고치지 않는다(체크섬 실패). 빈 DB는 `V1__baseline.sql`부터 실행하고, Flyway 도입 전 테이블이 있던 DB는 `baseline-on-migrate`로 V1 기준점만 기록한다. `clean`은 막혀 있다(`clean-disabled=true`). 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 때는 DEFAULT를 주거나 채운 뒤 바꾸고, `@Enumerated(STRING)` enum에 상수를 추가하면 ENUM 컬럼 `MODIFY`도 함께 넣는다(Hibernate가 MariaDB ENUM 타입으로 매핑).
+- Flyway 주의: ENUM 컬럼(`@Enumerated(STRING)`, `user_roles.roles` 포함)에 상수를 추가하면 `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
 
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
@@ -122,8 +124,8 @@ com.devterse.terselog
 - 로그는 `@Slf4j`로 남긴다(`System.out` 금지). 매직 넘버 대신 상수나 설정값을 쓴다.
 - 요청 범위 밖의 코드는 수정하지 않는다. 발견한 문제는 보고만 한다.
 - 로컬 설정(DB 이름·계정·비밀번호, JWT secret)은 프로젝트 루트의 `.env`(git 제외, `.env.example`을 복사)에 둔다. `docker compose`(`docker-compose.yml`, MariaDB 11.4·Redis 7, `127.0.0.1`에만 바인딩)와 앱이 같은 파일을 읽는다. 앱은 `application.properties`의 `!prod` 문서에서만 `spring.config.import=optional:file:.env[.properties]`로 읽고(실행 위치 기준), `MARIADB_DATABASE/USER/PASSWORD`, `JWT_SECRET`을 참조한다. `.env` 대신 같은 이름의 환경변수를 줘도 된다(CI). `JWT_SECRET`이 없으면 기동 시 `Could not resolve placeholder 'JWT_SECRET'`으로 실패한다. `.env.example`의 JWT secret은 공개된 로컬 전용 값이라 prod에서 쓰면 `ProdEnvironmentValidator`가 기동을 막는다. `application.properties`에 비밀값을 넣지 않는다. 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다(남아 있어도 열거나 출력하지 않는다). 과거 커밋에는 옛 DB 비밀번호와 JWT secret이 남아 있다.
-- 프로필: 기본 = 로컬 개발(ddl-auto=update, p6spy). `prod` = ddl-auto=validate, p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
-- CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 `*` 패턴은 쓰지 않는다(prod 기동 시 거부). 스키마 변경은 `docs/db-migration-*.sql`을 단계별로 수동 실행한다.
+- 프로필: 기본 = 로컬 개발(p6spy). `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
+- CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 `*` 패턴은 쓰지 않는다(prod 기동 시 거부).
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
 - DB 제약 위반(`DataIntegrityViolationException`)은 409(`1003`)로 응답한다. 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다.
 
@@ -132,7 +134,7 @@ com.devterse.terselog
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
 - `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
-- CI 서비스 컨테이너는 command를 못 바꿔 collation이 이미지 기본값이다(로컬 compose는 `utf8mb4_unicode_ci`). 현재 코드는 collation·DB 시간대에 의존하지 않는다.
+- CI 서비스 컨테이너는 command를 못 바꿔 서버 collation이 이미지 기본값이지만, 테이블은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정해 만든다(로컬 compose와 같음). CI DB는 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 잡는다. 현재 코드는 DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
 - 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다.
 - `SecurityUtil`은 static이므로 테스트에서 `SecurityContextHolder`에 `CustomUserDetails` 인증을 세팅하고 `@AfterEach`에서 정리한다.

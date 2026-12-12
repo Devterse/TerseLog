@@ -65,7 +65,7 @@ public class User extends BaseEntity {
     private Set<Role> roles = new HashSet<>();
 
     // Access Token에 담기는 버전. 비밀번호 변경 시 증가시켜 이미 발급된 Access Token을 무효화한다.
-    // DB 기본값은 ddl-auto=update가 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 수 있도록 둔다.
+    // DB 기본값(DEFAULT)은 Flyway 마이그레이션(V1__baseline.sql)과 맞춘다.
     @ColumnDefault("0")
     @Column(nullable = false)
     private int tokenVersion;
