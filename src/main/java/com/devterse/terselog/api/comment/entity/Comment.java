@@ -44,7 +44,7 @@ public class Comment extends BaseEntity {
     private User user;
 
     // 대댓글이 남아 있는 부모 댓글은 행을 지우지 않고 삭제 표시만 한다(소프트 삭제).
-    // DB 기본값은 ddl-auto=update가 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 수 있도록 둔다.
+    // DB 기본값(DEFAULT)은 Flyway 마이그레이션(V1__baseline.sql)과 맞춘다.
     @ColumnDefault("false")
     @Column(nullable = false)
     private boolean deleted;

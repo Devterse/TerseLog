@@ -9,7 +9,7 @@
 | Language / Build | Java 17 (Gradle toolchain), Gradle 8.14.9 wrapper |
 | Framework | Spring Boot 4.1.3, Spring Security 7 |
 | 인증 | JWT (jjwt 0.12.6) Access Token + Redis Refresh Token (HttpOnly 쿠키) |
-| DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), p6spy |
+| DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), Flyway, p6spy |
 | Cache / Messaging | Redis (Jedis) — Refresh Token 저장, 채팅 Pub/Sub |
 | 실시간 | WebSocket (STOMP + SockJS) |
 | JSON | Jackson 3 |
@@ -162,8 +162,8 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 
 | 프로필 | 설명 |
 |---|---|
-| 기본 | 로컬 개발. `ddl-auto=update`, p6spy SQL 로그, 프로젝트 루트의 `.env` 로드, CORS는 `localhost`/`127.0.0.1` 허용 |
-| `prod` | `ddl-auto=validate`, p6spy 비활성. 접속 정보와 비밀값은 환경변수로만 받고, 필수 값이 없으면 기동 시 바로 실패 |
+| 기본 | 로컬 개발. p6spy SQL 로그, 프로젝트 루트의 `.env` 로드, CORS는 `localhost`/`127.0.0.1` 허용 |
+| `prod` | p6spy 비활성. 접속 정보와 비밀값은 환경변수로만 받고, 필수 값이 없으면 기동 시 바로 실패 |
 
 `prod` 환경변수:
 
@@ -182,7 +182,14 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 java -jar build/libs/*.jar --spring.profiles.active=prod
 ```
 
-운영 DB 스키마는 자동으로 바꾸지 않습니다. 변경이 있으면 `docs/db-migration-*.sql`을 단계 순서대로 직접 실행합니다.
+## DB 스키마
+
+모든 프로필에서 Flyway가 기동 시 `src/main/resources/db/migration`의 마이그레이션을 적용하고, Hibernate는 엔티티와 스키마가 맞는지만 확인합니다(`ddl-auto=validate`).
+
+- 빈 DB(새 PC, 운영 첫 배포)는 `V1__baseline.sql`부터 실행해 전체 스키마를 만듭니다.
+- Flyway 도입 전부터 테이블이 있던 **로컬** DB는 V1을 건너뛰고 기준점만 기록합니다(`baseline-on-migrate`). 이런 DB는 제약 이름이 V1과 달라 이후 마이그레이션에서 문제가 될 수 있으니, 데이터가 필요 없으면 `docker compose down -v` 후 `docker compose up -d`로 새로 만들어 V1부터 적용하는 것을 권장합니다.
+- 운영(prod)은 기준점 자동 기록을 끕니다(`baseline-on-migrate=false`). 첫 배포는 빈 스키마에서 V1부터 적용합니다.
+- 스키마를 바꿀 때는 엔티티와 함께 `V{n}__설명.sql`(예: `V2__add_post_pinned.sql`)을 새로 추가합니다. 이미 적용된 파일은 고치지 않습니다.
 
 ## 프로젝트 구조
 
