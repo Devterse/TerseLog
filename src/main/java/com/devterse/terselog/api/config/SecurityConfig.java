@@ -11,6 +11,7 @@ import com.devterse.terselog.api.user.entity.User;
 import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -47,9 +48,8 @@ public class SecurityConfig {
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
 
     /**
-     * spring-security-crypto 6.2.1의 BCrypt는 72바이트를 넘는 입력을 조용히 잘라 비교한다.
-     * 초과 입력은 encode에서 거부하고 matches에서 불일치로 처리한다(이후 버전 BCrypt와 같은 의미).
-     * 로그인에서 예외 대신 false를 반환하므로 401(LOGIN_FAILURE)로 응답된다.
+     * BCrypt는 72바이트 초과 입력을 받지 않는다(6.2 이하는 조용히 잘랐다).
+     * 초과 입력은 encode에서 거부하고, matches에서는 예외 대신 불일치로 처리해 401(LOGIN_FAILURE)로 응답한다.
      */
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -87,6 +87,14 @@ public class SecurityConfig {
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
         return authenticationConfiguration.getAuthenticationManager();
+    }
+
+    // JwtAuthenticationFilter는 @Component라 서블릿 필터로도 자동 등록된다. Security 체인에서만 실행되게 서블릿 등록은 끈다
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtAuthenticationFilterRegistration(JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

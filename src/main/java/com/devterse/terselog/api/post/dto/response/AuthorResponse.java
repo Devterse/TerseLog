@@ -15,7 +15,17 @@ public class AuthorResponse {
         this.nickname = user.getDisplayName();
     }
 
+    // 엔티티 없이 컬럼만 읽는 목록 프로젝션용. 탈퇴 표시는 User.getDisplayName()과 같은 규칙을 따른다
+    private AuthorResponse(Long id, String nickname, boolean deleted) {
+        this.id = id;
+        this.nickname = deleted ? User.WITHDRAWN_DISPLAY_NAME : nickname;
+    }
+
     public static AuthorResponse of(User user) {
         return new AuthorResponse(user);
+    }
+
+    public static AuthorResponse of(Long id, String nickname, boolean deleted) {
+        return new AuthorResponse(id, nickname, deleted);
     }
 }

@@ -6,13 +6,14 @@
 
 | 구분 | 사용 기술 |
 |---|---|
-| Language / Build | Java 17 (Gradle toolchain), Gradle 8.10 wrapper |
-| Framework | Spring Boot 3.2.1, Spring Security 6 |
+| Language / Build | Java 17 (Gradle toolchain), Gradle 8.14.9 wrapper |
+| Framework | Spring Boot 4.1.3, Spring Security 7 |
 | 인증 | JWT (jjwt 0.12.6) Access Token + Redis Refresh Token (HttpOnly 쿠키) |
-| DB / ORM | MariaDB, Spring Data JPA (Hibernate 6), QueryDSL 5.0.0 (jakarta), p6spy |
+| DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), p6spy |
 | Cache / Messaging | Redis (Jedis) — Refresh Token 저장, 채팅 Pub/Sub |
 | 실시간 | WebSocket (STOMP + SockJS) |
-| API 문서 | springdoc-openapi 2.3 (Swagger UI) |
+| JSON | Jackson 3 |
+| API 문서 | springdoc-openapi 3.2 (Swagger UI) |
 | Test | JUnit 5, AssertJ, Mockito |
 
 ## 주요 기능

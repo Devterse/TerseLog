@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.comment.repository;
 
+import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,6 @@ public interface CommentRepositoryCustom {
     Map<Long, Long> countRepliesByParentIds(Collection<Long> parentIds);
 
     /** 회원이 쓴 댓글(삭제 표시된 댓글 제외), 최신순 */
-    Page<Comment> findByUserId(Long userId, Pageable pageable);
+    Page<MyCommentResponse> findByUserId(Long userId, Pageable pageable);
 
 }

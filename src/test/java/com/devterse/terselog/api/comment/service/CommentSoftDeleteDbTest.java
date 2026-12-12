@@ -16,8 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -158,5 +158,48 @@ class CommentSoftDeleteDbTest {
 
         // then
         assertThat(replies).extracting(CommentResponse::getId).containsExactly(first, second, third);
+    }
+
+    @Test
+    @DisplayName("삭제 표시된 부모에 대댓글이 둘이면 하나를 지워도 부모는 남고, 마지막을 지우면 부모도 지워지며 댓글 수가 맞는다")
+    void deleteRepliesOfDeletedParent_oneByOne() {
+        // given
+        Long parentId = add(author, null);
+        Long reply1 = add(other, parentId);
+        Long reply2 = add(other, parentId);
+        TestAuth.login(author.getId(), Role.USER);
+        commentService.delete(post.getId(), parentId);
+        assertThat(commentCnt()).isEqualTo(2);   // 삭제 표시된 부모는 세지 않는다
+
+        // when: 첫 대댓글 삭제
+        TestAuth.login(other.getId(), Role.USER);
+        commentService.delete(post.getId(), reply1);
+
+        // then: 부모 유지
+        assertThat(find(reply1)).isNull();
+        assertThat(find(parentId)).isNotNull();
+        assertThat(find(parentId).isDeleted()).isTrue();
+        assertThat(commentCnt()).isEqualTo(1);
+
+        // when: 마지막 대댓글 삭제
+        commentService.delete(post.getId(), reply2);
+
+        // then: 부모까지 삭제
+        assertThat(find(reply2)).isNull();
+        assertThat(find(parentId)).isNull();
+        assertThat(commentCnt()).isZero();
+    }
+
+    @Test
+    @DisplayName("대댓글이 없는 최상위 댓글은 행째 지워지고 댓글 수가 1 감소한다")
+    void deleteTopLevelWithoutReplies_removesRow() {
+        Long id = add(author, null);
+        assertThat(commentCnt()).isEqualTo(1);
+
+        TestAuth.login(author.getId(), Role.USER);
+        commentService.delete(post.getId(), id);
+
+        assertThat(find(id)).isNull();
+        assertThat(commentCnt()).isZero();
     }
 }

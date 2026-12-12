@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.chat.redis;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
 import com.devterse.terselog.api.chat.dto.response.ChatMessageResponse;
 import lombok.RequiredArgsConstructor;
@@ -9,6 +8,7 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 

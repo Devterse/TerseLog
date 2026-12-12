@@ -123,6 +123,20 @@ class UserRequestValidationTest {
                 .containsExactly("newPassword");
     }
 
+    @ParameterizedTest(name = "{0}자")
+    @ValueSource(ints = {1, 64})
+    @DisplayName("ChangePassword 현재 비밀번호 64자 이하는 통과한다")
+    void changePassword_currentValid(int len) {
+        assertThat(fields(ChangePassword.builder().currentPassword(of(len)).newPassword(of(8)).build())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ChangePassword 현재 비밀번호 65자는 위반이다(bcrypt 비용 증폭 방지)")
+    void changePassword_currentTooLong() {
+        assertThat(fields(ChangePassword.builder().currentPassword(of(65)).newPassword(of(8)).build()))
+                .containsExactly("currentPassword");
+    }
+
     private static final String KO23 = "가".repeat(23);
 
     private <T> Set<String> messages(T target) {

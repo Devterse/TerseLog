@@ -45,3 +45,6 @@ src/main/resources/local-secrets.properties
 .DS_Store
 dump.rdb
 uploads/
+
+### Claude Code 개인 설정(공용 .claude/settings.json은 추적) ###
+.claude/settings.local.json

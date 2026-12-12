@@ -2,6 +2,7 @@ package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
@@ -36,6 +37,7 @@ public class UserServiceImpl implements UserService {
     private final ChatMemberRepository chatMemberRepository;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final LoginAttemptRepository loginAttemptRepository;
 
     //사용자 가입
     @Override
@@ -119,9 +121,17 @@ public class UserServiceImpl implements UserService {
         }
         User user = findUser(id);
 
+        // 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하지 못하게, 비교 전에 시도를 먼저 센다(로그인 잠금과 같은 한도·기간).
+        // 실패는 여기서 이미 셌으므로 따로 기록하지 않고, 확인에 성공하면 초기화한다.
+        // 한계: 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하면 본인도 그동안 비밀번호를 바꿀 수 없다(로그인 잠금 DoS와 같은 성격, 미해결)
+        String attemptKey = LoginAttemptRepository.passwordChangeKey(id);
+        if (!loginAttemptRepository.tryAttempt(attemptKey)) {
+            throw UserException.passwordChangeLocked();
+        }
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
             throw UserException.passwordIncorrect();
         }
+        loginAttemptRepository.reset(attemptKey);
 
         user.changePassword(passwordEncoder.encode(request.getNewPassword()));
         // 기존 세션을 모두 끊는다: Access Token은 버전 불일치로, Refresh Token은 일괄 삭제로 무효화한다.

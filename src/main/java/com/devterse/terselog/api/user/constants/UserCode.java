@@ -17,7 +17,8 @@ public enum UserCode implements CodeData {
     USER_NAME_DUPLICATE("u008", HttpStatus.CONFLICT, "중복된 계정 입니다."),
     USER_PW_INCORRECT("u009", HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     USER_PW_UPDATED("u010",HttpStatus.OK,"비밀번호를 변경하였습니다."),
-    USER_NICKNAME_DUPLICATE("u012", HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다.");
+    USER_NICKNAME_DUPLICATE("u012", HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
+    USER_PW_CHANGE_LOCKED("u013", HttpStatus.TOO_MANY_REQUESTS, "현재 비밀번호 확인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요.");
 
     private final String code;
     private final HttpStatus httpStatus;

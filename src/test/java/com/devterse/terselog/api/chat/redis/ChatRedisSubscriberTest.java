@@ -1,10 +1,12 @@
 package com.devterse.terselog.api.chat.redis;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.devterse.terselog.api.chat.constants.MessageStatus;
 import com.devterse.terselog.api.chat.constants.MessageType;
 import com.devterse.terselog.api.chat.dto.response.ChatMessageResponse;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.devterse.terselog.api.config.RedisConfig;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -13,7 +15,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.connection.Message;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -26,10 +27,9 @@ import static org.mockito.Mockito.*;
 
 class ChatRedisSubscriberTest {
 
-    // Boot 기본 ObjectMapper와 같은 방식(Jackson2ObjectMapperBuilder: classpath의 JavaTime/ParameterNames/Jdk8 모듈 자동 등록)
-    private final ObjectMapper bootLikeMapper = Jackson2ObjectMapperBuilder.json()
-            .featuresToDisable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
-                    com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+    // Boot 기본 ObjectMapper와 같은 방식(Jackson 3 JsonMapper: java.time 기본 지원, 모듈 자동 탐색, 알 수 없는 속성 무시)
+    private final ObjectMapper bootLikeMapper = JsonMapper.builder().findAndAddModules()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
 
     private ChatMessageResponse sample() {
@@ -72,11 +72,11 @@ class ChatRedisSubscriberTest {
     }
 
     @Test
-    @DisplayName("JavaTimeModule만 등록한 순수 ObjectMapper로도 @Jacksonized 응답이 역직렬화된다")
+    @DisplayName("순수(설정 없는) Jackson 3 ObjectMapper로도 @Jacksonized 응답이 역직렬화된다")
     void deserialize_plainMapperWithJavaTimeOnly() throws Exception {
         ChatMessageResponse src = sample();
         byte[] json = serializeWithProdRedisConfig(src);
-        ObjectMapper plain = new ObjectMapper().registerModule(new JavaTimeModule());
+        ObjectMapper plain = JsonMapper.builder().build();
 
         ChatMessageResponse back = plain.readValue(json, ChatMessageResponse.class);
 

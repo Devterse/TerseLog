@@ -8,6 +8,7 @@ import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
 import com.devterse.terselog.api.comment.service.CommentService;
+import com.devterse.terselog.api.common.dto.PageResponse;
 import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import jakarta.validation.Valid;
@@ -34,20 +35,20 @@ public class CommentController {
     @GetMapping
     @Operation(summary = "댓글 목록", description = "최신순. replyCount는 대댓글 수. 삭제 표시된 댓글은 deleted=true, user=null로 내려간다.")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<Page<CommentResponse>>> getParentComments(@PathVariable Long postId, @ParameterObject PagingDto pagingDto) {
+    public ResponseEntity<ResponseDto<PageResponse<CommentResponse>>> getParentComments(@PathVariable Long postId, @ParameterObject PagingDto pagingDto) {
         Pageable pageable = pagingDto.toPageable();
         Page<CommentResponse> parentComments = commentService.getParentComments(postId, pageable);
-        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, parentComments));
+        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, PageResponse.of(parentComments)));
     }
 
     /*부모 댓글의 대댓글*/
     @GetMapping("/{commentId}/replies")
     @Operation(summary = "대댓글 목록", description = "오래된 순.")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<Page<CommentResponse>>> getReplies(@PathVariable Long postId, @PathVariable Long commentId, @ParameterObject PagingDto pagingDto) {
+    public ResponseEntity<ResponseDto<PageResponse<CommentResponse>>> getReplies(@PathVariable Long postId, @PathVariable Long commentId, @ParameterObject PagingDto pagingDto) {
         Pageable pageable = pagingDto.toPageable();
         Page<CommentResponse> replies = commentService.getReplies(postId, commentId, pageable);
-        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, replies));
+        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, PageResponse.of(replies)));
     }
 
     //댓글 등록

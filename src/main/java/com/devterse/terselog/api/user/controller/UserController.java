@@ -3,6 +3,7 @@ package com.devterse.terselog.api.user.controller;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.service.CommentService;
+import com.devterse.terselog.api.common.dto.PageResponse;
 import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
@@ -66,23 +67,23 @@ public class UserController {
     //내가 쓴 글
     @GetMapping("/me/posts")
     @Operation(summary = "내 글 목록", description = "최신순. 페이징(page는 1부터, size 최대 100).")
-    public ResponseEntity<ResponseDto<Page<PostSummaryResponse>>> getMyPosts(@ParameterObject PagingDto pagingDto) {
-        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, postService.getMyPosts(pagingDto.toPageable())));
+    public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getMyPosts(@ParameterObject PagingDto pagingDto) {
+        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, PageResponse.of(postService.getMyPosts(pagingDto.toPageable()))));
     }
 
     //내가 쓴 댓글
     @GetMapping("/me/comments")
     @Operation(summary = "내 댓글 목록", description = "최신순. 삭제 표시된 댓글은 빠진다. 페이징(page는 1부터, size 최대 100).")
-    public ResponseEntity<ResponseDto<Page<MyCommentResponse>>> getMyComments(@ParameterObject PagingDto pagingDto) {
-        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, commentService.getMyComments(pagingDto.toPageable())));
+    public ResponseEntity<ResponseDto<PageResponse<MyCommentResponse>>> getMyComments(@ParameterObject PagingDto pagingDto) {
+        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, PageResponse.of(commentService.getMyComments(pagingDto.toPageable()))));
     }
 
     //사용자 목록
     @GetMapping
     @Operation(summary = "전체 회원 목록", description = "ADMIN 전용. 탈퇴 회원 제외, 가입순(id). 페이징(page는 1부터, size 최대 100).")
-    public ResponseEntity<ResponseDto<Page<UserResponse>>> getAllUsers(@ParameterObject PagingDto pagingDto) {
+    public ResponseEntity<ResponseDto<PageResponse<UserResponse>>> getAllUsers(@ParameterObject PagingDto pagingDto) {
         Page<UserResponse> userList = userService.getAllUsers(pagingDto.toPageable());
-        return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, userList));
+        return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, PageResponse.of(userList)));
     }
 
     //사용자 삭제

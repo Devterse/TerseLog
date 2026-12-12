@@ -106,6 +106,8 @@ public class PostServiceImpl implements PostService {
             throw PostException.deleteForbidden();
         }
         // 댓글을 건별로 로드·삭제하지 않도록 벌크 삭제한다(대댓글 -> 부모 댓글 -> 게시글 순서, FK 제약)
+        // 벌크 삭제 전에 이 트랜잭션에서 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다.
+        // 올려 두면 삭제된 게시글을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 날 수 있다(벌크 DELETE는 영속성 컨텍스트를 갱신하지 않음)
         commentRepository.deleteRepliesByPostId(postId);
         commentRepository.deleteAllByPostId(postId);
         postLikeRepository.deleteAllByPostId(postId);

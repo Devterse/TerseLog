@@ -80,11 +80,14 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     }
 
     // 목록 항목 프로젝션. 미리보기에 필요한 본문 앞부분만 DB에서 잘라 읽는다(본문 전체 최대 10,000자 x 페이지 크기를 읽지 않게).
-    // 게시판·작성자는 조인한 엔티티로 함께 읽어 N+1이 없다(작성자 roles는 batch fetch로 IN 한 번)
+    // 게시판·작성자는 조인해서 응답에 쓰는 컬럼만 읽는다(작성자 엔티티 전체·roles 추가 조회 없이)
     private QPostSummaryResponse summary() {
         return new QPostSummaryResponse(post.id, post.title,
                 post.content.substring(0, PostSummaryResponse.CONTENT_HEAD_LENGTH),
-                post.viewCnt, post.commentCnt, post.likeCnt, board, user, post.createAt, post.updateAt);
+                post.viewCnt, post.commentCnt, post.likeCnt,
+                board.id, board.name, board.description,
+                user.id, user.nickname, user.deleted,
+                post.createAt, post.updateAt);
     }
 
     // 검색어가 없으면 null(조건 무시), 검색 타입이 없으면 모든 타입을 OR로 검색

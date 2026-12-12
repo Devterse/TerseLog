@@ -10,6 +10,7 @@ import lombok.Getter;
 public class ChangePassword {
 
     @NotBlank(message = "현재 비밀번호를 입력해주세요.")
+    @Size(max = User.PASSWORD_MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
     private final String currentPassword;
 
     @NotBlank(message = "새 비밀번호를 입력해주세요.")

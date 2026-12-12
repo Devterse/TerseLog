@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -35,7 +36,18 @@ public class LocalImageStorage implements ImageStorage {
             throw new IllegalArgumentException("잘못된 파일 이름입니다: " + filename);
         }
         Files.createDirectories(uploadDir);
-        Files.copy(content, target);   // 같은 이름이 있으면 덮어쓰지 않고 실패한다(UUID라 사실상 없음)
+        try {
+            Files.copy(content, target);   // 같은 이름이 있으면 덮어쓰지 않고 실패한다(UUID라 사실상 없음)
+        } catch (FileAlreadyExistsException e) {
+            throw e;   // 기존 파일은 이번 요청이 만든 것이 아니므로 지우지 않는다
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(target);   // 복사 도중 실패하면 부분 파일을 남기지 않는다
+            } catch (IOException cleanupFailure) {
+                e.addSuppressed(cleanupFailure);   // 원래 오류를 가리지 않는다
+            }
+            throw e;
+        }
         return urlPath + "/" + filename;
     }
 }
