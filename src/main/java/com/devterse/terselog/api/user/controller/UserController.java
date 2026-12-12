@@ -24,8 +24,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 import static com.devterse.terselog.api.comment.constants.CommentCode.COMMENT_RETRIEVED;
 import static com.devterse.terselog.api.post.constants.PostCode.POST_RETRIEVED;
 import static com.devterse.terselog.api.user.constants.UserCode.*;
@@ -81,9 +79,9 @@ public class UserController {
 
     //사용자 목록
     @GetMapping
-    @Operation(summary = "전체 회원 목록", description = "ADMIN 전용.")
-    public ResponseEntity<ResponseDto<List<UserResponse>>> getAllUsers() {
-        List<UserResponse> userList = userService.getAllUsers();
+    @Operation(summary = "전체 회원 목록", description = "ADMIN 전용. 탈퇴 회원 제외, 가입순(id). 페이징(page는 1부터, size 최대 100).")
+    public ResponseEntity<ResponseDto<Page<UserResponse>>> getAllUsers(@ParameterObject PagingDto pagingDto) {
+        Page<UserResponse> userList = userService.getAllUsers(pagingDto.toPageable());
         return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, userList));
     }
 

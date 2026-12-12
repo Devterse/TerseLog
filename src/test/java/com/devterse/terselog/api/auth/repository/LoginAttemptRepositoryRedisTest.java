@@ -1,7 +1,6 @@
 package com.devterse.terselog.api.auth.repository;
 
 import org.junit.jupiter.api.*;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -12,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 실제 로컬 Redis 통합 테스트(Lua 스크립트 검증). Redis가 없으면 건너뛴다. */
+/** 실제 로컬 Redis 통합 테스트(Lua 스크립트 검증). Redis가 없으면 건너뛴다(CI에서는 실패, RedisTestSupport). */
 class LoginAttemptRepositoryRedisTest {
 
     static final int MAX = 5;
@@ -23,17 +22,9 @@ class LoginAttemptRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = new JedisConnectionFactory(new RedisStandaloneConfiguration("localhost", 6379));
-        factory.afterPropertiesSet();
+        factory = RedisTestSupport.connectOrSkip();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
-        boolean up;
-        try {
-            up = "PONG".equalsIgnoreCase(template.getConnectionFactory().getConnection().ping());
-        } catch (Exception e) {
-            up = false;
-        }
-        Assumptions.assumeTrue(up, "로컬 Redis가 없어 건너뜁니다.");
     }
 
     @AfterAll

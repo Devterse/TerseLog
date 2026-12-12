@@ -24,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -124,7 +125,7 @@ class UserWithdrawalDbTest {
         assertThatThrownBy(() -> customUserDetailsService.loadUserById(user.getId())).isInstanceOf(UserException.class);
         assertThatThrownBy(() -> customUserDetailsService.loadUserByUsername("deleted-" + user.getId())).isInstanceOf(UserException.class);
         assertThatThrownBy(() -> userService.getUserById(user.getId())).isInstanceOf(UserException.class);
-        assertThat(userService.getAllUsers()).noneMatch(u -> u.getId().equals(user.getId()));
+        assertThat(userService.getAllUsers(PageRequest.of(0, 10000)).getContent()).noneMatch(u -> u.getId().equals(user.getId()));
     }
 
     @Test

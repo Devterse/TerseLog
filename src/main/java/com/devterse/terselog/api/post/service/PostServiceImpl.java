@@ -43,7 +43,7 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional(readOnly = true)
     public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        return postRepository.getList(boardId, searchDto, pageable).map(PostSummaryResponse::of);
+        return postRepository.getList(boardId, searchDto, pageable);
     }
 
     /**
@@ -148,7 +148,7 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional(readOnly = true)
     public Page<PostSummaryResponse> getMyPosts(Pageable pageable) {
-        return postRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable).map(PostSummaryResponse::of);
+        return postRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable);
     }
 
     private Post findPost(Long postId) {

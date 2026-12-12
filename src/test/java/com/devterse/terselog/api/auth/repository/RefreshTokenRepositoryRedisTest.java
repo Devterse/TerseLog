@@ -2,7 +2,6 @@ package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import org.junit.jupiter.api.*;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -15,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 실제 로컬 Redis(localhost:6379) 통합 테스트. Redis가 없으면 건너뛴다.
+ * 실제 로컬 Redis(localhost:6379) 통합 테스트. Redis가 없으면 건너뛴다(CI에서는 실패, RedisTestSupport).
  * 테스트 키는 고유한 userId(임의 큰 수)·UUID 토큰만 쓰고, 끝나면 삭제한다.
  */
 class RefreshTokenRepositoryRedisTest {
@@ -27,17 +26,9 @@ class RefreshTokenRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = new JedisConnectionFactory(new RedisStandaloneConfiguration("localhost", 6379));
-        factory.afterPropertiesSet();
+        factory = RedisTestSupport.connectOrSkip();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
-        boolean up;
-        try {
-            up = "PONG".equalsIgnoreCase(template.getConnectionFactory().getConnection().ping());
-        } catch (Exception e) {
-            up = false;
-        }
-        Assumptions.assumeTrue(up, "로컬 Redis가 없어 건너뜁니다.");
     }
 
     @AfterAll
