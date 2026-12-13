@@ -7,12 +7,12 @@ import com.devterse.terselog.api.auth.security.SecurityUtil;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
 import com.devterse.terselog.api.chat.dto.request.ChatRoomCreate;
-import com.devterse.terselog.api.chat.dto.response.ChatRoomResponse;
 import com.devterse.terselog.api.chat.exception.ChatException;
 import com.devterse.terselog.api.chat.service.ChatService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.common.dto.ValidationError;
 import com.devterse.terselog.api.common.exception.CustomException;
+import com.devterse.terselog.api.common.exception.DataConflictLogs;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +29,6 @@ import org.springframework.messaging.handler.annotation.support.MethodArgumentNo
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -47,23 +46,13 @@ public class ChatController {
 
     private final ChatService chatService;
 
-    //TODO 개톡방 생성 / 단톡방 생성 / 채팅방 상세 조회 / 메세지 목록 조회 / 채팅방 나가기
+    //TODO 내 채팅방 목록(GET /api/v1/rooms, 응답 DTO·성공 코드도 함께 추가) / 개톡방 생성 / 단톡방 생성 / 채팅방 상세 조회 / 메세지 목록 조회 / 채팅방 나가기
 
     @PostMapping("/api/v1/rooms")
     @Operation(summary = "채팅방 생성", description = "만든 사람은 멤버로 등록된다.")
     public ResponseEntity<ResponseDto<Long>> createRoom(@Valid @RequestBody ChatRoomCreate request) {
         Long roomId = chatService.createRoom(request, SecurityUtil.getLoginUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(CHAT_ROOM_CREATED, roomId));
-    }
-
-    /**
-     * 현재 사용자의 채팅방 목록을 조회합니다.
-     */
-    @GetMapping("/api/v1/rooms")
-    @Operation(summary = "내 채팅방 목록", description = "아직 구현되지 않았다.")
-    public ResponseEntity<ResponseDto<List<ChatRoomResponse>>> getChatRooms() {
-        List<ChatRoomResponse> list = chatService.getChatRooms(SecurityUtil.getLoginUserId());
-        return ResponseEntity.ok(ResponseDto.of(CHAT_ROOMS_RETRIEVED, list));
     }
 
     /**
@@ -102,19 +91,19 @@ public class ChatController {
         return ResponseDto.of(VALIDATION_ERROR, errors);
     }
 
-    //JSON 파싱·타입 변환 실패
+    //JSON 파싱·타입 변환 실패. 예외 메시지에 요청 본문 일부가 담길 수 있어 HTTP와 같이 고정 문구와 원인 예외 클래스명만 남긴다
     @MessageExceptionHandler(MessageConversionException.class)
     @SendToUser(destinations = ChatChannelType.ERROR_QUEUE, broadcast = false)
     public ResponseDto<Void> handleBadRequest(MessageConversionException ex) {
-        log.warn(ex.getMessage());
+        log.warn("[{}] 메시지 본문을 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), ex.getMostSpecificCause().getClass().getSimpleName());
         return ResponseDto.of(BAD_REQUEST);
     }
 
-    //DB 제약 위반, @Version 낙관적 락 실패 (HTTP GlobalExceptionHandler와 같은 의미). DB 상세는 노출하지 않는다
+    //DB 제약 위반, @Version 낙관적 락 실패 (HTTP GlobalExceptionHandler와 같은 의미). DB 상세는 응답에 노출하지 않고, 로그에도 입력값이 담긴 오류 원문 대신 클래스명·제약 이름·SQL 오류 코드만 남긴다
     @MessageExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
     @SendToUser(destinations = ChatChannelType.ERROR_QUEUE, broadcast = false)
     public ResponseDto<Void> handleDataConflict(DataAccessException ex) {
-        log.warn("[{}] {}", DATA_CONFLICT.getCode(), ex.getMostSpecificCause().getMessage());
+        log.warn("[{}] 데이터 충돌: {}", DATA_CONFLICT.getCode(), DataConflictLogs.describe(ex));
         return ResponseDto.of(DATA_CONFLICT);
     }
 

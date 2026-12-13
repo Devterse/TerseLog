@@ -3,7 +3,6 @@ package com.devterse.terselog.api.chat.service;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
 import com.devterse.terselog.api.chat.dto.request.ChatRoomCreate;
 import com.devterse.terselog.api.chat.dto.response.ChatMessageResponse;
-import com.devterse.terselog.api.chat.dto.response.ChatRoomResponse;
 import com.devterse.terselog.api.chat.entity.ChatMember;
 import com.devterse.terselog.api.chat.entity.ChatMessage;
 import com.devterse.terselog.api.chat.entity.ChatRoom;
@@ -19,8 +18,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 import static com.devterse.terselog.api.chat.constants.MessageType.TALK;
 
@@ -49,13 +46,6 @@ public class ChatServiceImpl implements ChatService {
                 .user(creator)
                 .build());
         return chatRoom.getId();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<ChatRoomResponse> getChatRooms(Long userId) {
-        //TODO ChatMemberRepository.findActiveChatRoomsByUserId 구현 후 연결
-        return List.of();
     }
 
     @Override

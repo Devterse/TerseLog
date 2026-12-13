@@ -40,7 +40,8 @@ class ChatControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new ChatController(chatService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new ChatController(chatService))
+                .setControllerAdvice(new com.devterse.terselog.api.common.exception.GlobalExceptionHandler()).build();
         TestAuth.login(1L, Role.USER);
     }
 
@@ -70,14 +71,12 @@ class ChatControllerTest {
     }
 
     @Test
-    @DisplayName("채팅방 목록 조회 시 200과 ch000을 반환한다")
-    void getChatRooms_200() throws Exception {
-        when(chatService.getChatRooms(1L)).thenReturn(List.of());
-
+    @DisplayName("채팅방 목록 엔드포인트는 없어 GET /rooms는 405(1004)다")
+    void getChatRooms_405() throws Exception {
         mockMvc.perform(get("/api/v1/rooms"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value(200))
-                .andExpect(jsonPath("$.code").value("ch000"));
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.code").value("1004"));
     }
 
     private ChatMessageRequest request() {

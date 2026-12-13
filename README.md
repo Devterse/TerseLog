@@ -108,8 +108,7 @@
 | 종류 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/v1/rooms` | 채팅방 생성 (생성자는 자동으로 멤버 등록) |
-| GET | `/api/v1/rooms` | 채팅방 목록 *(미완성)* |
-| WebSocket | `/ws-chat` (SockJS) | 연결 엔드포인트. 핸드셰이크는 토큰 없이, STOMP CONNECT 헤더 `Authorization: Bearer {accessToken}`으로 인증. 토큰 만료 후 SEND/SUBSCRIBE는 ERROR → 새 토큰으로 재연결 |
+| WebSocket | `/ws-chat` (SockJS) | 연결 엔드포인트. 핸드셰이크는 토큰 없이, STOMP CONNECT 헤더 `Authorization: Bearer {accessToken}`으로 인증. 거부 시 ERROR 프레임 `message` 헤더에 오류 코드: `a012`(토큰 문제)면 토큰 갱신 후 재연결, `ch003` 등은 재연결하지 않음 |
 | SEND | `/pub/chat/message` | 메시지 전송 |
 | SUBSCRIBE | `/sub/chat/room/{roomId}` | 방 메시지 수신 (활성 멤버만) |
 | SUBSCRIBE | `/user/queue/errors` | 내 메시지 처리 오류 수신 |
@@ -195,17 +194,16 @@ java -jar build/libs/*.jar --spring.profiles.active=prod
 
 ```
 com.devterse.terselog
-├── api/
-│   ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
-│   ├── user/     회원
-│   ├── board/    게시판
-│   ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
-│   ├── comment/  댓글·대댓글
-│   ├── image/    이미지 업로드 (저장소 인터페이스 + 로컬 디스크 구현)
-│   ├── chat/     채팅방·메시지, Redis Pub/Sub
-│   ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity
-│   └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
-└── payment/      전략 패턴 학습 예제 (블로그 기능과 무관)
+└── api/
+    ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
+    ├── user/     회원
+    ├── board/    게시판
+    ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
+    ├── comment/  댓글·대댓글
+    ├── image/    이미지 업로드 (저장소 인터페이스 + 로컬 디스크 구현)
+    ├── chat/     채팅방·메시지, Redis Pub/Sub
+    ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity
+    └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
 ```
 
 도메인 패키지는 `controller / service / repository / entity / dto(request, response) / constants / exception`으로 나뉩니다.

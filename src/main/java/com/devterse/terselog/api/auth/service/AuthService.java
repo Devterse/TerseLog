@@ -108,34 +108,61 @@ public class AuthService {
      * 비밀번호 변경·탈퇴의 일괄 삭제는 DB 커밋 후(afterCommit)에 실행되므로, 커밋과 삭제 사이에 발급된 토큰은 이 버전 비교로 막는다.
      * 회원이 없으면(탈퇴와 경쟁한 토큰) 계정 존재 여부를 드러내지 않도록 404 대신 같은 401로 응답한다.
      * <p>
-     * 폐기한 토큰은 {@code refresh:used:{token}}으로 표시하고, 표시된 토큰이 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
-     * (tokenVersion 증가로 Access Token까지).
+     * 폐기한 토큰은 {@code refresh:used:{token}}으로 표시하고, 표시된 토큰이 grace 뒤에 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
+     * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL 직후에 남기고, 이후 검증에 실패하면 지운다.
      * 최초 로그인 시각(세션 시작)은 로테이션해도 유지하고, {@code app.jwt.refresh-absolute-max}가 지나면 재로그인하게 한다.
      * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(새 Path와 옛 {@code /} 모두).
+     * 단, grace 안의 재사용(동시 갱신)은 쿠키를 지우지 않는다. 먼저 성공한 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게 한다.
      */
     public AuthResponse refreshAccessToken(String refreshToken, HttpServletResponse response) {
+        Optional<AuthResponse> issued;
         try {
-            return rotate(refreshToken, response);
+            issued = rotate(refreshToken, response);
         } catch (AuthException e) {
             addRefreshCookieDeletion(response);
             throw e;
         }
+        return issued.orElseThrow(AuthException::refreshTokenInvalid);
     }
 
-    private AuthResponse rotate(String refreshToken, HttpServletResponse response) {
+    // 동시 갱신(grace 안 재사용)이면 빈 값. 그 외 거부는 AuthException
+    private Optional<AuthResponse> rotate(String refreshToken, HttpServletResponse response) {
         if (refreshToken == null) {
             throw AuthException.refreshTokenInvalid();
         }
         // GETDEL로 조회와 폐기를 한 번에 처리해, 같은 토큰의 동시 요청 중 하나만 성공한다
         Optional<RefreshTokenOwner> found = refreshTokenRepository.deleteAndGetOwner(refreshToken);
         if (found.isEmpty()) {
-            handleReuse(refreshToken);
-            throw AuthException.refreshTokenInvalid();
+            Optional<RotatedToken> rotated = refreshTokenRepository.findRotated(refreshToken);
+            if (rotated.isEmpty()) {
+                throw AuthException.refreshTokenInvalid();
+            }
+            // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
+            if (Instant.now().isBefore(rotated.get().rotatedAt().plus(refreshReuseGrace))) {
+                return Optional.empty();
+            }
+            // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
+            revokeAllSessions(rotated.get().userId());
+            throw AuthException.refreshTokenReused();
         }
         RefreshTokenOwner owner = found.get();
         Instant now = Instant.now();
+        // 폐기 표시는 GETDEL 바로 뒤에 남긴다. 검증(DB 조회) 뒤에 남기면 그 사이 같은 쿠키로 온 동시 요청이 표시를 못 보고
+        // 일반 401로 쿠키를 지워, 먼저 성공한 요청이 심은 새 쿠키까지 지운다
         refreshTokenRepository.markRotated(refreshToken, new RotatedToken(owner.userId(), now), jwtUtil.getRefreshTtl());
+        try {
+            CustomUserDetails user = loadValidUser(owner, now);
+            return Optional.of(issueTokens(user, owner.sessionStartedAt(), response));
+        } catch (RuntimeException e) {
+            // 로테이션하지 못한 토큰의 표시는 지운다. 이미 무효인 토큰(버전 불일치·탈퇴·절대 만료)이나 일시 오류로 실패한 토큰이
+            // grace 뒤에 다시 왔을 때 재사용으로 판단해 그 회원의 현재 세션까지 끊지 않게 한다
+            clearRotatedMark(refreshToken, e);
+            throw e;
+        }
+    }
 
+    // 토큰 소유 회원이 있고, 발급 시점의 tokenVersion이 현재와 같고, 절대 만료 전이면 그 회원. 아니면 401
+    private CustomUserDetails loadValidUser(RefreshTokenOwner owner, Instant now) {
         CustomUserDetails user;
         try {
             user = customUserDetailsService.loadUserById(owner.userId());
@@ -148,7 +175,17 @@ public class AuthService {
         if (!now.isBefore(owner.sessionStartedAt().plus(refreshAbsoluteMax))) {
             throw AuthException.refreshTokenInvalid();
         }
-        return issueTokens(user, owner.sessionStartedAt(), response);
+        return user;
+    }
+
+    // 표시 삭제에 실패해도 원래 예외(401 등)로 응답한다
+    private void clearRotatedMark(String refreshToken, RuntimeException original) {
+        try {
+            refreshTokenRepository.deleteRotated(refreshToken);
+        } catch (RuntimeException e) {
+            original.addSuppressed(e);
+            log.warn("Refresh Token 폐기 표시 삭제 실패: {}", e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -160,21 +197,6 @@ public class AuthService {
             refreshTokenRepository.deleteAndGetOwner(refreshToken);
         }
         addRefreshCookieDeletion(response);
-    }
-
-    // 로테이션으로 이미 폐기된 토큰이면 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다).
-    // 단, 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
-    private void handleReuse(String refreshToken) {
-        Optional<RotatedToken> rotated = refreshTokenRepository.findRotated(refreshToken);
-        if (rotated.isEmpty()) {
-            return;
-        }
-        RotatedToken token = rotated.get();
-        if (Instant.now().isBefore(token.rotatedAt().plus(refreshReuseGrace))) {
-            return;
-        }
-        revokeAllSessions(token.userId());
-        throw AuthException.refreshTokenReused();
     }
 
     // 무효화에 실패해도(동시 수정 충돌 등) 재사용 응답(401)은 그대로 보내고, Refresh Token만이라도 바로 지운다

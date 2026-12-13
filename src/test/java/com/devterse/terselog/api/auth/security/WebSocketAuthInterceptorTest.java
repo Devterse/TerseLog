@@ -413,34 +413,34 @@ class WebSocketAuthInterceptorTest {
 
     @ParameterizedTest
     @CsvSource({"SUBSCRIBE,/sub/chat/room/5", "SEND,/pub/chat/message"})
-    @DisplayName("세션 tokenVersion이 회원의 현재 값과 다르면 SUBSCRIBE·SEND는 ch003이다")
+    @DisplayName("세션 tokenVersion이 회원의 현재 값과 다르면 SUBSCRIBE·SEND는 a012이다")
     void tokenVersionMismatch_denied(StompCommand command, String destination) {
         when(customUserDetailsService.loadUserById(7L)).thenReturn(details(7L, 2));
 
         assertThatThrownBy(() -> interceptor.preSend(build(command, destination, validSession(7L), 7L), channel))
-                .satisfies(WebSocketAuthInterceptorTest::assertChatDenied);
+                .satisfies(WebSocketAuthInterceptorTest::assertUnauthorized);
         verify(chatService, never()).isMember(anyLong(), anyLong());
     }
 
     @ParameterizedTest
     @CsvSource({"SUBSCRIBE,/sub/chat/room/5", "SEND,/pub/chat/message"})
-    @DisplayName("세션에 tokenVersion 속성이 없으면 ch003이다")
+    @DisplayName("세션에 tokenVersion 속성이 없으면 a012이다")
     void tokenVersionMissing_denied(StompCommand command, String destination) {
         Map<String, Object> attrs = validSession(7L);
         attrs.remove(AuthConstants.TOKEN_VERSION);
         when(customUserDetailsService.loadUserById(7L)).thenReturn(details(7L, 0));
 
         assertThatThrownBy(() -> interceptor.preSend(build(command, destination, attrs, 7L), channel))
-                .satisfies(WebSocketAuthInterceptorTest::assertChatDenied);
+                .satisfies(WebSocketAuthInterceptorTest::assertUnauthorized);
     }
 
     @Test
-    @DisplayName("세션 회원이 탈퇴했으면(loadUserById가 UserException) SUBSCRIBE는 거부된다")
+    @DisplayName("세션 회원이 탈퇴했으면(loadUserById가 UserException) SUBSCRIBE는 a012로 거부된다")
     void withdrawnAfterConnect_denied() {
         when(customUserDetailsService.loadUserById(7L)).thenThrow(UserException.notFound());
 
         assertThatThrownBy(() -> interceptor.preSend(build(StompCommand.SUBSCRIBE, "/sub/chat/room/5", validSession(7L), 7L), channel))
-                .isInstanceOf(UserException.class);
+                .satisfies(WebSocketAuthInterceptorTest::assertUnauthorized);
         verify(chatService, never()).isMember(anyLong(), anyLong());
     }
 }

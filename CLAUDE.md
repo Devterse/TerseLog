@@ -31,17 +31,16 @@ docker compose down        # 컨테이너 중지(데이터 유지). down -v는 D
 ## 패키지 구조
 ```
 com.devterse.terselog
-├── api/
-│   ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
-│   ├── user/     회원 CRUD, 비밀번호 변경
-│   ├── board/    게시판 (등록/수정/삭제는 ADMIN)
-│   ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
-│   ├── comment/  댓글·대댓글(parent/replies 자기참조)
-│   ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
-│   ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
-│   ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
-│   └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
-└── payment/      전략 패턴 학습 예제 (블로그 기능과 무관, 수정 대상 아님)
+└── api/
+    ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
+    ├── user/     회원 CRUD, 비밀번호 변경
+    ├── board/    게시판 (등록/수정/삭제는 ADMIN)
+    ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
+    ├── comment/  댓글·대댓글(parent/replies 자기참조)
+    ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
+    ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
+    ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
+    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
 ```
 도메인 패키지 내부:
 `controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constants / exception`
@@ -85,14 +84,14 @@ com.devterse.terselog
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
 - 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
-- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`, 전환용으로 `Path=/` 삭제 쿠키도 함께 보냄)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessions`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 준다. `/refresh`가 401이면 Refresh 쿠키 삭제 Set-Cookie(새 Path와 옛 `/` 모두)를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
+- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`, 전환용으로 `Path=/` 삭제 쿠키도 함께 보냄)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessions`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게). 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie(새 Path와 옛 `/` 모두)를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
 - 로그인 잠금(`LoginAttemptRepository`): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지). 키는 클라이언트 IP를 포함한다: 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다. 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다. 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다. IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다. TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다. 로그인 요청(`AuthRequest`)은 길이 상한만 검증한다. 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
-- 오류 로그에 요청 본문을 남기지 않는다(깨진 JSON은 고정 문구 + 원인 예외 클래스명만).
+- 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON(HTTP·STOMP 모두)은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
 - 비밀번호 변경의 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessions`(REQUIRES_NEW 별도 빈)가 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다. 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
-- Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다.
+- Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
 - 회원 목록(`GET /api/v1/users`)은 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
 - 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
@@ -101,7 +100,7 @@ com.devterse.terselog
 - 수정·삭제 권한은 `SecurityUtil.isOwnerOrAdmin(ownerId)`로 확인한다(예: `post.getUser().getId()`). 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`를 쓴다.
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
-- API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다. `payment`는 `springdoc.packages-to-scan`으로 제외한다.
+- API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
 - 상수는 `AuthConstants`에 둔다.
 
 ### 이미지
@@ -115,12 +114,13 @@ com.devterse.terselog
 ### 채팅
 - 흐름: `/ws-chat`(SockJS) 연결(토큰 없음, Origin만 검사) → STOMP CONNECT(`Authorization: Bearer`, stompjs `connectHeaders`) 시 `WebSocketAuthInterceptor`가 JWT 검증 → `/pub/chat/message` → `ChatServiceImpl`(멤버 확인 → 저장 → 이벤트) → 커밋 후 `ChatRedisPublisher`(`@TransactionalEventListener(AFTER_COMMIT)`) → Redis `chat:room:{id}` → `ChatRedisSubscriber` → `/sub/chat/room/{id}`
 - 채널과 경로 규칙(`/pub`, `/sub` prefix 포함)은 `ChatChannelType` enum에서만 관리한다.
-- `WebSocketAuthInterceptor`는 CONNECT에서 JWT(서명·만료·탈퇴·tokenVersion)를 검증하고 세션 속성에 `userId`·`tokenVersion`·`tokenExpiresAt`(exp)를 저장한다. 실패하거나 이미 인증된 세션의 재CONNECT면 ERROR 후 연결을 끊는다. SUBSCRIBE·SEND마다 exp가 지났는지와 회원의 현재 `tokenVersion`을 다시 확인해 거부한다(클라이언트는 ERROR를 받으면 토큰을 갱신해 다시 연결한다). 한계: 이미 구독 중인 방의 수신은 서버가 세션을 끊지 않아 계속된다.
+- `WebSocketAuthInterceptor`는 CONNECT에서 JWT(서명·만료·탈퇴·tokenVersion)를 검증하고 세션 속성에 `userId`·`tokenVersion`·`tokenExpiresAt`(exp)를 저장한다. 실패하거나 이미 인증된 세션의 재CONNECT면 ERROR 후 연결을 끊는다. SUBSCRIBE·SEND마다 exp가 지났는지와 회원의 현재 `tokenVersion`·탈퇴 여부를 다시 확인해 거부한다(토큰 문제는 모두 `a012`). 한계: 이미 구독 중인 방의 수신은 서버가 세션을 끊지 않아 계속된다.
+- STOMP ERROR 프레임은 `StompErrorHandler`(`WebSocketConfig.setErrorHandler`)가 만든다. 원인이 `CustomException`이면 `message` 헤더에 오류 코드, 본문에 `ResponseDto` JSON(`content-type:application/json`)을 담고, 그 외 예외는 고정 문구("요청을 처리할 수 없습니다")만 보낸다(클래스명·스택 미노출). 클라이언트 규칙: `a012`(토큰 없음·위조·만료·버전 불일치·탈퇴)면 토큰을 갱신해 다시 연결하고(갱신도 401이면 재로그인), `ch003`(방 권한 없음, `/sub` 직접 전송 등)과 그 밖의 코드는 재연결하지 않고 오류를 표시한다.
 - `WebSocketAuthInterceptor`: 클라이언트 명령은 화이트리스트(CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT, ACK, NACK)만 허용하고, MESSAGE 타입은 `/pub/` 목적지만, SUBSCRIBE는 활성 멤버의 `/sub/chat/room/{id}`와 인증 사용자의 `/user/queue/errors`만 허용한다. 브로커(`/sub`)로 직접 보내는 경로를 열지 않는다.
 - 메시지 처리 오류는 `ChatController`의 `@MessageExceptionHandler` + `@SendToUser("/queue/errors", broadcast = false)`로 보낸 사람에게만 `ResponseDto`로 전달한다(클라이언트는 `/user/queue/errors`를 구독). 검증 실패 1001, DB 충돌 1003.
 - 방을 만든 사람은 멤버로 등록된다. 채팅 REST API는 `ResponseDto` + `ChatCode`(`ch` 접두사)를 쓴다.
 - Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 `GenericJacksonJsonRedisSerializer`에 넘겨 쓴다(`RedisConfig`, default typing 없음 → `@class` 없음). 자체 매퍼를 만들지 않는다(날짜 형식이 달라진다).
-- 미완성: 채팅방 목록 조회(`getChatRooms`), 개톡/단톡 생성, 나가기, 메시지 목록 조회, 커밋 후 Redis 발행 실패 시 보낸 사람 통지.
+- 미완성: 채팅방 목록 조회(엔드포인트 없음 — 항상 빈 목록을 주던 임시 API는 제거, `GET /api/v1/rooms`는 405), 개톡/단톡 생성, 나가기, 메시지 목록 조회, 커밋 후 Redis 발행 실패 시 보낸 사람 통지.
 
 ### 기타
 - 로그는 `@Slf4j`로 남긴다(`System.out` 금지). 매직 넘버 대신 상수나 설정값을 쓴다.

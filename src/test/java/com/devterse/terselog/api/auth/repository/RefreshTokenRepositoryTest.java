@@ -45,15 +45,17 @@ class RefreshTokenRepositoryTest {
     }
 
     @Test
-    @DisplayName("save는 토큰 키, 회원 Set, Set TTL을 저장한다")
+    @DisplayName("save는 토큰 키를 저장하고 회원 Set 추가·TTL은 Lua 스크립트로 실행한다")
     void save() {
         Duration ttl = Duration.ofDays(7);
 
         repository.save("tok", new RefreshTokenOwner(5L, 3, START), ttl);
 
         verify(valueOps).set("refresh:tok", "5:3:1700000000", ttl);
-        verify(setOps).add("refresh:user:5", "tok");
-        verify(redisTemplate).expire("refresh:user:5", ttl);
+        verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                eq(java.util.List.of("refresh:user:5")), eq("tok"), eq(String.valueOf(ttl.toMillis())));
+        verify(setOps, never()).add(anyString(), any());
+        verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
 
     @Test

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -249,6 +250,9 @@ class AuthServiceTest {
 
         verify(refreshTokenRepository, never()).save(anyString(), any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
+        InOrder order = inOrder(refreshTokenRepository);
+        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
@@ -263,6 +267,9 @@ class AuthServiceTest {
         verify(refreshTokenRepository, never()).save(anyString(), any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         verify(jwtUtil, never()).createRefreshToken();
+        InOrder order = inOrder(refreshTokenRepository);
+        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
@@ -277,6 +284,58 @@ class AuthServiceTest {
         verify(refreshTokenRepository, never()).save(anyString(), any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         verify(jwtUtil, never()).createRefreshToken();
+        InOrder order = inOrder(refreshTokenRepository);
+        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).deleteRotated("old");
+    }
+
+    @Test
+    @DisplayName("검증·발급에 성공하면 폐기 표시를 지우지 않는다")
+    void refresh_success_keepsRotatedMark() {
+        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
+        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        stubIssue();
+
+        authService.refreshAccessToken("old", new MockHttpServletResponse());
+
+        verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        verify(refreshTokenRepository, never()).deleteRotated(any());
+    }
+
+    @Test
+    @DisplayName("새 토큰 저장(save)에서 예외가 나면 폐기 표시를 지우고 같은 예외를 다시 던진다")
+    void refresh_saveFails_clearsMarkAndRethrows() {
+        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
+        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        stubIssue();
+        RuntimeException redisDown = new RuntimeException("redis down");
+        doThrow(redisDown).when(refreshTokenRepository).save(anyString(), any(), any());
+
+        assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
+                .isSameAs(redisDown);
+
+        InOrder order = inOrder(refreshTokenRepository);
+        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).deleteRotated("old");
+    }
+
+    @Test
+    @DisplayName("폐기 표시 삭제가 예외를 던져도 원래 401(a007)이 그대로 응답된다")
+    void refresh_deleteRotatedFails_keepsOriginal401() {
+        given(refreshTokenRepository.deleteAndGetOwner("old"))
+                .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
+        doThrow(new RuntimeException("redis down")).when(refreshTokenRepository).deleteRotated("old");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> authService.refreshAccessToken("old", response))
+                .satisfies(e -> {
+                    assertCode(e, AuthCode.REFRESH_TOKEN_INVALID);
+                    assertThat(((AuthException) e).getCodeData().getCode()).isEqualTo("a007");
+                });
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
     }
 
     @Test
@@ -286,10 +345,13 @@ class AuthServiceTest {
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minusSeconds(1))));
 
-        assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> authService.refreshAccessToken("old", response))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
+        verify(refreshTokenRepository, never()).markRotated(anyString(), any(), any());
+        assertThat(response.getHeaders("Set-Cookie")).as("grace 안 동시 갱신은 쿠키를 지우지 않는다").isEmpty();
     }
 
     @Test

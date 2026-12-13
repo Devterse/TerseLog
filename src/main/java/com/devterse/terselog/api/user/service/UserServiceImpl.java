@@ -1,7 +1,6 @@
 package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
 import com.devterse.terselog.api.auth.repository.LoginAttemptRepository.AttemptResult;
 import com.devterse.terselog.api.auth.security.SecurityUtil;
@@ -149,11 +148,8 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public UserResponse getCurrentUser(CustomUserDetails userDetails) {
-        if (userDetails == null) {
-            throw AuthException.unauthorizedAccess();
-        }
-        return UserResponse.of(findUser(userDetails.getUserId()));
+    public UserResponse getCurrentUser() {
+        return UserResponse.of(findUser(SecurityUtil.getLoginUserId()));
     }
 
     //실패해도(동시 수정 충돌 등) 잠금 응답은 그대로 보낸다. 무효화되지 않은 세션은 다음 잠금 기간에 다시 시도된다

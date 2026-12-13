@@ -41,13 +41,6 @@ class OpenApiDocsDbTest {
                 .andExpect(jsonPath("$.paths['/api/v1/users/me'].get", not(hasKey("security"))));
     }
 
-    @Test
-    @DisplayName("payment 학습 예제는 문서에 포함되지 않는다")
-    void apiDocs_excludesPayment() throws Exception {
-        // when, then
-        mockMvc.perform(get("/v3/api-docs"))
-                .andExpect(jsonPath("$.paths", not(hasKey("/payment/approve"))));
-    }
 
     @Test
     @DisplayName("Swagger UI 페이지는 인증 없이 열린다")

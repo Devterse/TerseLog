@@ -42,6 +42,9 @@ class ChatMessageValidationWiringTest {
     @Import(WebSocketConfig.class)
     static class TestConfig {
         @Bean WebSocketAuthInterceptor webSocketAuthInterceptor() { return mock(WebSocketAuthInterceptor.class); }
+        @Bean com.devterse.terselog.api.chat.exception.StompErrorHandler stompErrorHandler() {
+            return new com.devterse.terselog.api.chat.exception.StompErrorHandler(tools.jackson.databind.json.JsonMapper.builder().build());
+        }
         @Bean ChatService chatService() { return mock(ChatService.class); }
         @Bean ChatController chatController(ChatService chatService) { return new ChatController(chatService); }
     }

@@ -8,7 +8,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 
-public interface ChatMemberRepository extends JpaRepository<ChatMember, Long>, ChatMemberRepositoryCustom {
+public interface ChatMemberRepository extends JpaRepository<ChatMember, Long> {
 
     // 회원 탈퇴 시 참여 중인 채팅방에서 모두 나간다. 같은 트랜잭션의 회원 변경을 먼저 반영(flush)한다
     @Modifying(flushAutomatically = true)

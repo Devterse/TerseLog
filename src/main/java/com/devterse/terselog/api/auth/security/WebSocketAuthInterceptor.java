@@ -9,6 +9,7 @@ import com.devterse.terselog.api.chat.constants.ChatChannelType;
 import com.devterse.terselog.api.chat.exception.ChatException;
 import com.devterse.terselog.api.chat.service.ChatService;
 import com.devterse.terselog.api.common.exception.CustomException;
+import com.devterse.terselog.api.user.exception.UserException;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +44,8 @@ import java.util.Set;
  *   <li>SUBSCRIBE: 채팅방 구독 경로는 그 방의 활성 멤버만, 오류 큐({@link ChatChannelType#USER_ERROR_DESTINATION})는 인증된 사용자만 허용한다.</li>
  *   <li>MESSAGE 타입(SEND): 애플리케이션 경로(/pub)만 허용한다. 브로커 경로(/sub)로 직접 보내면 멤버 확인과 저장을 건너뛰기 때문이다.</li>
  *   <li>SUBSCRIBE·SEND는 CONNECT로 인증된 세션만 허용하고, 그때마다 CONNECT 토큰의 만료 시각이 지났는지와 회원의 현재
- *       tokenVersion이 CONNECT 때 저장한 값과 같은지 확인해 만료·무효화된 세션을 거부한다. 클라이언트는 새 토큰으로 다시 연결한다.
+ *       tokenVersion이 CONNECT 때 저장한 값과 같은지 확인해 만료·무효화된 세션을 거부한다(a012). 클라이언트는 새 토큰으로 다시 연결한다.
+ *       거부 예외는 {@code StompErrorHandler}가 ERROR 프레임 message 헤더의 오류 코드로 바꾼다(a012: 토큰 갱신 후 재연결, ch003 등: 재연결하지 않음).
  *       한계: 이미 구독 중인 채팅방의 메시지 수신은 막지 못한다(서버가 세션을 끊지 않음).</li>
  * </ul>
  */
@@ -140,8 +142,9 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
     }
 
     /**
-     * CONNECT에서 저장한 세션 정보로 SUBSCRIBE·SEND를 다시 확인한다. 세션이 인증되지 않았거나, CONNECT 토큰이 만료됐거나,
-     * 회원의 현재 tokenVersion이 저장한 값과 다르면(비밀번호 변경·탈퇴 등) 거부한다.
+     * CONNECT에서 저장한 세션 정보로 SUBSCRIBE·SEND를 다시 확인한다. 세션이 인증되지 않았으면 ch003, CONNECT 토큰이 만료됐거나
+     * 회원이 탈퇴했거나 회원의 현재 tokenVersion이 저장한 값과 다르면(비밀번호 변경 등) a012로 거부한다.
+     * a012는 CONNECT 때 같은 사유(만료·탈퇴·버전 불일치)의 거부 코드와 같고, 클라이언트는 토큰을 갱신해 다시 연결한다(갱신도 401이면 재로그인).
      */
     private void verifySessionUser(StompHeaderAccessor accessor) {
         Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
@@ -154,10 +157,16 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             log.info("토큰 만료로 STOMP 메시지 거부: userId={}", userId);
             throw AuthException.unauthorizedAccess();
         }
-        CustomUserDetails userDetails = customUserDetailsService.loadUserById(userId);
+        CustomUserDetails userDetails;
+        try {
+            userDetails = customUserDetailsService.loadUserById(userId);
+        } catch (UserException e) {
+            log.warn("CONNECT 후 탈퇴·삭제된 회원의 STOMP 메시지 거부: userId={}", userId);
+            throw AuthException.unauthorizedAccess();
+        }
         if (!Integer.valueOf(userDetails.getTokenVersion()).equals(sessionAttributes.get(AuthConstants.TOKEN_VERSION))) {
             log.warn("토큰 버전 불일치로 STOMP 메시지 거부: userId={}", userId);
-            throw ChatException.accessDenied();
+            throw AuthException.unauthorizedAccess();
         }
     }
 

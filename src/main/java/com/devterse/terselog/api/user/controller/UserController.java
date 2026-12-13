@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.user.controller;
 
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.service.CommentService;
 import com.devterse.terselog.api.common.dto.PageResponse;
@@ -22,7 +21,6 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.comment.constants.CommentCode.COMMENT_RETRIEVED;
@@ -59,8 +57,8 @@ public class UserController {
     //로그인한 사용자 정보 조회
     @GetMapping("/me")
     @Operation(summary = "내 정보 조회")
-    public ResponseEntity<ResponseDto<UserResponse>> getCurrentUser(@AuthenticationPrincipal CustomUserDetails userDetail) {
-        UserResponse currentUser = userService.getCurrentUser(userDetail);
+    public ResponseEntity<ResponseDto<UserResponse>> getCurrentUser() {
+        UserResponse currentUser = userService.getCurrentUser();
         return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, currentUser));
     }
 

@@ -146,6 +146,15 @@ class RefreshTokenRepositoryRedisTest {
     }
 
     @Test
+    @DisplayName("더 짧은 TTL로 다시 저장해도 Set TTL은 줄지 않는다")
+    void save_shorterTtlDoesNotShrinkSetTtl() {
+        repository.save(token(), owner(userId), Duration.ofMinutes(10));
+        repository.save(token(), owner(userId), Duration.ofSeconds(30));
+
+        assertThat(template.getExpire("refresh:user:" + userId)).isGreaterThan(30L);
+    }
+
+    @Test
     @DisplayName("save는 회원 Set에서 값 키가 이미 사라진(만료된) 토큰 멤버만 정리한다")
     void save_removesExpiredMembers() {
         // given: 살아 있는 토큰 1개, 값 키가 없는 멤버 2개
@@ -217,5 +226,20 @@ class RefreshTokenRepositoryRedisTest {
 
         assertThat(repository.findRotated(t)).isEmpty();
         assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+    }
+
+    @Test
+    @DisplayName("deleteRotated: 폐기 표시 키를 지우고, 없는 키에 호출해도 예외가 없다")
+    void deleteRotated() {
+        String t = token();
+        usedTokens.add(t);
+        repository.markRotated(t, new RotatedToken(userId, Instant.now()), Duration.ofMinutes(5));
+        assertThat(template.hasKey("refresh:used:" + t)).isTrue();
+
+        repository.deleteRotated(t);
+
+        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+        assertThat(repository.findRotated(t)).isEmpty();
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> repository.deleteRotated(token()));
     }
 }

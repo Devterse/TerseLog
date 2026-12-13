@@ -4,6 +4,8 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 import java.time.DateTimeException;
@@ -21,14 +23,28 @@ import java.util.stream.IntStream;
  *   <li>{@code refresh:{token}} → {@code "{userId}:{tokenVersion}:{세션 시작 epoch초}"} (토큰별 TTL). 버전은 발급 시점의 회원 tokenVersion,
  *       세션 시작은 최초 로그인 시각이며 로테이션해도 유지한다(절대 만료 계산용).</li>
  *   <li>{@code refresh:user:{userId}} → 그 회원의 토큰 집합. 비밀번호 변경·탈퇴 시 일괄 삭제용.
- *       TTL은 가장 최근에 저장한 토큰의 TTL로 갱신한다(토큰 TTL은 설정값 이하이고 최근 토큰이 가장 늦게 만료되므로 집합이 토큰보다 먼저 만료되지 않는다).</li>
- *   <li>{@code refresh:used:{token}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).</li>
+ *       TTL은 저장한 토큰의 TTL이 집합의 남은 TTL보다 길 때만 늘린다(줄이지 않는다). 절대 만료가 가까운 세션의 토큰은 TTL이 짧아
+ *       최근 토큰이 가장 늦게 만료된다는 보장이 없으므로, 집합 TTL은 지금까지 저장한 토큰 중 가장 늦은 만료 이상으로 유지한다.</li>
+ *   <li>{@code refresh:used:{token}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).
+ *       GETDEL 직후에 남기고, 이후 검증에 실패하면 지운다.</li>
  * </ul>
  */
 @Slf4j
 @Repository
 @RequiredArgsConstructor
 public class RefreshTokenRepository {
+    // 회원 Set에 토큰을 넣고 TTL은 늘릴 때만 건다(SADD·PTTL·PEXPIRE를 원자 실행해 동시 저장끼리 TTL을 줄이지 않는다).
+    // TTL이 없으면(새로 만든 Set 등) 건다. EXPIRE GT는 TTL 없는 키를 무한으로 보고 걸지 않아 쓰지 않는다
+    private static final RedisScript<Long> ADD_TOKEN_SCRIPT = new DefaultRedisScript<>("""
+            redis.call('SADD', KEYS[1], ARGV[1])
+            local ttl = tonumber(ARGV[2])
+            local current = redis.call('PTTL', KEYS[1])
+            if current < 0 or current < ttl then
+                redis.call('PEXPIRE', KEYS[1], ttl)
+            end
+            return current
+            """, Long.class);
+
     private final StringRedisTemplate redisTemplate;
 
     /**
@@ -81,7 +97,7 @@ public class RefreshTokenRepository {
 
     /**
      * Refresh Token 저장 + 회원별 토큰 집합에 추가.
-     * 로그아웃 없이 만료된 토큰은 집합에 남고, 집합 TTL은 저장할 때마다 갱신되어 자주 쓰는 회원은 집합이 계속 커진다.
+     * 로그아웃 없이 만료된 토큰은 집합에 남고, 집합 TTL은 저장할 때마다 늘어나 자주 쓰는 회원은 집합이 계속 커진다.
      * 그래서 저장할 때 집합 멤버 중 토큰 키가 이미 없는(만료·폐기된) 것을 지운다.
      * 집합 크기는 유효 토큰 수(TTL 안의 로그인·갱신 횟수)로 제한되므로 한 번에 읽어도 비용이 작다.
      * 정리 도중 동시에 추가된 토큰은 읽은 멤버에 없으므로 지워지지 않는다.
@@ -90,8 +106,7 @@ public class RefreshTokenRepository {
         String userKey = userKey(owner.userId());
         removeExpiredTokens(userKey);
         redisTemplate.opsForValue().set(tokenKey(refreshToken), owner.toValue(), ttl);
-        redisTemplate.opsForSet().add(userKey, refreshToken);
-        redisTemplate.expire(userKey, ttl);
+        redisTemplate.execute(ADD_TOKEN_SCRIPT, List.of(userKey), refreshToken, String.valueOf(ttl.toMillis()));
     }
 
     /**
@@ -119,6 +134,11 @@ public class RefreshTokenRepository {
      */
     public void markRotated(String refreshToken, RotatedToken rotated, Duration ttl) {
         redisTemplate.opsForValue().set(usedKey(refreshToken), rotated.toValue(), ttl);
+    }
+
+    /** 폐기 표시 삭제. 표시한 뒤 검증(회원·버전·절대 만료)에 실패해 로테이션하지 못한 토큰에 쓴다 */
+    public void deleteRotated(String refreshToken) {
+        redisTemplate.delete(usedKey(refreshToken));
     }
 
     /** 로테이션으로 폐기된 토큰이면 소유 회원과 폐기 시각. 표시가 없거나 형식이 맞지 않으면 빈 값 */
