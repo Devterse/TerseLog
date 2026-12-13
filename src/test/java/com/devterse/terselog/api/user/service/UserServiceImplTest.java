@@ -3,7 +3,8 @@ package com.devterse.terselog.api.user.service;
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
-import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
+import com.devterse.terselog.api.auth.repository.LoginAttemptRepository.AttemptResult;
+import com.devterse.terselog.api.auth.service.SessionRevocationService;
 import com.devterse.terselog.api.auth.security.TestAuth;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
 import com.devterse.terselog.api.user.constants.Role;
@@ -35,6 +36,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -47,8 +50,8 @@ class UserServiceImplTest {
     @Mock UserRepository userRepository;
     @Mock ChatMemberRepository chatMemberRepository;
     @Mock PasswordEncoder passwordEncoder;
-    @Mock RefreshTokenRepository refreshTokenRepository;
     @Mock LoginAttemptRepository loginAttemptRepository;
+    @Mock SessionRevocationService sessionRevocationService;
     @InjectMocks UserServiceImpl userService;
 
     User user;
@@ -57,6 +60,8 @@ class UserServiceImplTest {
     void setUp() {
         user = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
+        // 시도 한도 안(기본)으로 둔다. 잠금 시나리오는 각 테스트에서 다시 stub한다
+        org.mockito.Mockito.lenient().when(loginAttemptRepository.attempt(anyString())).thenReturn(AttemptResult.ALLOWED);
         TransactionSynchronizationManager.initSynchronization();
         // 기본은 잠기지 않은 상태(개별 테스트가 필요하면 다시 stub)
         org.mockito.Mockito.lenient().when(loginAttemptRepository.tryAttempt(any())).thenReturn(true);
@@ -66,15 +71,6 @@ class UserServiceImplTest {
     void tearDown() {
         SecurityContextHolder.clearContext();
         TransactionSynchronizationManager.clearSynchronization();
-    }
-
-    private void commit() {
-        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
-    }
-
-    private void rollback() {
-        TransactionSynchronizationManager.getSynchronizations()
-                .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
     }
 
     private UserEdit edit() {
@@ -106,49 +102,8 @@ class UserServiceImplTest {
         assertThat(user.getDisplayName()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
         verify(chatMemberRepository).deactivateAllByUserId(eq(1L), any());
         verify(userRepository, never()).delete(any());
-        verifyNoInteractions(refreshTokenRepository); // 커밋 전에는 삭제하지 않는다
-        commit();
-        verify(refreshTokenRepository).deleteAllByUserId(1L);
-    }
-
-    @Test
-    @DisplayName("커밋 후 Refresh Token 일괄 삭제가 실패해도 afterCommit은 예외를 전파하지 않는다")
-    void deleteUser_afterCommitFailure_notPropagated() {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        org.mockito.BDDMockito.willThrow(new RuntimeException("redis down"))
-                .given(refreshTokenRepository).deleteAllByUserId(1L);
-        TestAuth.login(1L, Role.USER);
-
-        userService.deleteUser(1L);
-
-        org.assertj.core.api.Assertions.assertThatCode(this::commit).doesNotThrowAnyException();
-        verify(refreshTokenRepository).deleteAllByUserId(1L);
-    }
-
-    @Test
-    @DisplayName("회원 삭제 트랜잭션이 롤백되면 Refresh Token을 삭제하지 않는다")
-    void deleteUser_rollback_noRevoke() {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        TestAuth.login(1L, Role.USER);
-
-        userService.deleteUser(1L);
-        rollback();
-
-        verifyNoInteractions(refreshTokenRepository);
-    }
-
-    @Test
-    @DisplayName("비밀번호 변경 트랜잭션이 롤백되면 Refresh Token을 삭제하지 않는다")
-    void changePassword_rollback_noRevoke() {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(passwordEncoder.matches("old", "enc")).willReturn(true);
-        given(passwordEncoder.encode("newpassword")).willReturn("enc2");
-        TestAuth.login(1L, Role.USER);
-
-        userService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
-        rollback();
-
-        verifyNoInteractions(refreshTokenRepository);
+        // 커밋 후 일괄 삭제 등록은 SessionRevocationService가 맡는다(커밋·롤백 동작은 SessionRevocationServiceTest)
+        verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
     }
 
     @ParameterizedTest
@@ -315,9 +270,7 @@ class UserServiceImplTest {
 
         userService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
 
-        verifyNoInteractions(refreshTokenRepository);
-        commit();
-        verify(refreshTokenRepository).deleteAllByUserId(1L);
+        verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
     }
 
     @Test
@@ -372,7 +325,7 @@ class UserServiceImplTest {
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
         assertThat(user.getPassword()).isEqualTo("enc");
-        verifyNoInteractions(refreshTokenRepository);
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -382,7 +335,7 @@ class UserServiceImplTest {
 
         assertDenied(() -> userService.changePassword(1L,
                 ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
-        verifyNoInteractions(refreshTokenRepository);
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -391,7 +344,7 @@ class UserServiceImplTest {
         TestAuth.login(2L, Role.USER);
 
         assertDenied(() -> userService.deleteUser(1L));
-        verifyNoInteractions(refreshTokenRepository);
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -403,7 +356,7 @@ class UserServiceImplTest {
 
         // when, then
         assertThatThrownBy(() -> userService.deleteUser(1L)).isInstanceOf(UserException.class);
-        verifyNoInteractions(refreshTokenRepository, chatMemberRepository);
+        verifyNoInteractions(sessionRevocationService, chatMemberRepository);
     }
 
     @Test
@@ -447,7 +400,7 @@ class UserServiceImplTest {
     void changePassword_countsBeforeCompare_resetsOnSuccess() {
         // given
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.tryAttempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(true);
+        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -457,7 +410,7 @@ class UserServiceImplTest {
 
         // then
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(loginAttemptRepository, passwordEncoder);
-        order.verify(loginAttemptRepository).tryAttempt(LoginAttemptRepository.passwordChangeKey(1L));
+        order.verify(loginAttemptRepository).attempt(LoginAttemptRepository.passwordChangeKey(1L));
         order.verify(passwordEncoder).matches("old", "enc");
         order.verify(loginAttemptRepository).reset(LoginAttemptRepository.passwordChangeKey(1L));
     }
@@ -466,7 +419,7 @@ class UserServiceImplTest {
     @DisplayName("현재 비밀번호가 틀리면 초기화하지 않아 시도 횟수가 유지된다")
     void changePassword_wrongCurrent_noReset() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.tryAttempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(true);
+        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
         TestAuth.login(1L, Role.USER);
 
@@ -479,11 +432,11 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("시도 한도를 넘으면 비교 없이 429(USER_PW_CHANGE_LOCKED)이고 비밀번호·토큰 버전·Refresh Token은 그대로다")
-    void changePassword_locked() {
+    @DisplayName("한도를 처음 넘는 시도(LOCKED_NOW)는 비교 없이 429(u013)이고 모든 세션을 무효화한다. 비밀번호·tokenVersion은 그대로다")
+    void changePassword_lockedNow_revokesSessions() {
         // given
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.tryAttempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(false);
+        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
         TestAuth.login(1L, Role.USER);
 
         // when, then
@@ -494,12 +447,60 @@ class UserServiceImplTest {
                     assertThat(e.getCodeData().getCode()).isEqualTo("u013");
                     assertThat(e.getCodeData().getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
                 });
+        verify(sessionRevocationService).revokeAllSessions(1L);
         verifyNoInteractions(passwordEncoder);
         verify(loginAttemptRepository, never()).reset(any());
         assertThat(user.getPassword()).isEqualTo("enc");
         assertThat(user.getTokenVersion()).isZero();
-        commit();
-        verifyNoInteractions(refreshTokenRepository);
+        // 일괄 삭제는 SessionRevocationService.revokeAllSessions가 자기 트랜잭션 커밋 후에 하므로 이 서비스는 따로 등록하지 않는다
+        verify(sessionRevocationService, never()).deleteRefreshTokensAfterCommit(any());
+    }
+
+    @Test
+    @DisplayName("이미 잠긴 뒤의 시도(LOCKED)는 429(u013)이고 세션 무효화를 반복하지 않는다")
+    void changePassword_locked_noRevoke() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> userService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
+
+        verifyNoInteractions(sessionRevocationService, passwordEncoder);
+        verify(loginAttemptRepository, never()).reset(any());
+        assertThat(user.getTokenVersion()).isZero();
+    }
+
+    @Test
+    @DisplayName("세션 무효화가 실패해도(예외) 응답은 429(u013)이다")
+    void changePassword_lockedNow_revokeFails_still429() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
+        org.mockito.Mockito.doThrow(new org.springframework.dao.OptimisticLockingFailureException("conflict"))
+                .when(sessionRevocationService).revokeAllSessions(1L);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> userService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
+        verify(sessionRevocationService).revokeAllSessions(1L);
+    }
+
+    @Test
+    @DisplayName("한도 안(ALLOWED)의 틀린 비밀번호는 세션을 무효화하지 않는다")
+    void changePassword_allowed_noSessionRevoke() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> userService.changePassword(1L,
+                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                .isInstanceOf(UserException.class);
+
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test

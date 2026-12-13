@@ -28,4 +28,8 @@ public class AuthException extends CustomException {
     public static AuthException loginLocked() {
         return new AuthException(LOGIN_LOCKED);
     }
+
+    public static AuthException refreshTokenReused() {
+        return new AuthException(REFRESH_TOKEN_REUSED);
+    }
 }

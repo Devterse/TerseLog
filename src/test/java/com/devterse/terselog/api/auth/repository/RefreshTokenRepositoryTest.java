@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
+import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
@@ -31,6 +33,8 @@ class RefreshTokenRepositoryTest {
     @Mock ValueOperations<String, String> valueOps;
     @Mock SetOperations<String, String> setOps;
 
+    static final Instant START = Instant.ofEpochSecond(1_700_000_000L);
+
     RefreshTokenRepository repository;
 
     @BeforeEach
@@ -45,9 +49,9 @@ class RefreshTokenRepositoryTest {
     void save() {
         Duration ttl = Duration.ofDays(7);
 
-        repository.save("tok", new RefreshTokenOwner(5L, 3), ttl);
+        repository.save("tok", new RefreshTokenOwner(5L, 3, START), ttl);
 
-        verify(valueOps).set("refresh:tok", "5:3", ttl);
+        verify(valueOps).set("refresh:tok", "5:3:1700000000", ttl);
         verify(setOps).add("refresh:user:5", "tok");
         verify(redisTemplate).expire("refresh:user:5", ttl);
     }
@@ -55,11 +59,11 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("deleteAndGetOwner는 GETDEL로 조회·삭제하고 회원 Set에서 제거한다")
     void deleteAndGetOwner_found() {
-        given(valueOps.getAndDelete("refresh:tok")).willReturn("5:3");
+        given(valueOps.getAndDelete("refresh:tok")).willReturn("5:3:1700000000");
 
         Optional<RefreshTokenOwner> result = repository.deleteAndGetOwner("tok");
 
-        assertThat(result).contains(new RefreshTokenOwner(5L, 3));
+        assertThat(result).contains(new RefreshTokenOwner(5L, 3, START));
         verify(setOps).remove("refresh:user:5", "tok");
         verify(valueOps, never()).get(any());
         verify(redisTemplate, never()).delete(anyString());
@@ -75,12 +79,41 @@ class RefreshTokenRepositoryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"5", "a:b", "1:2:3", ""})
+    @ValueSource(strings = {"5", "a:b", "5:3", "1:2:x", "1:x:3", "1:2:3:4", ""})
     @DisplayName("값 형식이 틀리면 빈 Optional이다")
     void deleteAndGetOwner_malformed(String value) {
         given(valueOps.getAndDelete("refresh:tok")).willReturn(value);
 
         assertThat(repository.deleteAndGetOwner("tok")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("세션 시작 도입 전의 2칸 값(userId:tokenVersion)은 무효로 본다")
+    void deleteAndGetOwner_legacyTwoPartValue() {
+        given(valueOps.getAndDelete("refresh:tok")).willReturn("5:3");
+
+        assertThat(repository.deleteAndGetOwner("tok")).isEmpty();
+        verifyNoInteractions(setOps);
+    }
+
+    @Test
+    @DisplayName("markRotated는 refresh:used:{token}에 userId:폐기 epochms를 TTL과 함께 저장한다")
+    void markRotated() {
+        repository.markRotated("tok", new RotatedToken(5L, Instant.ofEpochMilli(1_700_000_123_456L)), Duration.ofDays(7));
+
+        verify(valueOps).set("refresh:used:tok", "5:1700000123456", Duration.ofDays(7));
+    }
+
+    @Test
+    @DisplayName("findRotated는 표시를 읽고, 없거나 형식이 틀리면 빈 값이다")
+    void findRotated() {
+        given(valueOps.get("refresh:used:a")).willReturn("5:1700000123456");
+        given(valueOps.get("refresh:used:b")).willReturn(null);
+        given(valueOps.get("refresh:used:c")).willReturn("garbage");
+
+        assertThat(repository.findRotated("a")).contains(new RotatedToken(5L, Instant.ofEpochMilli(1_700_000_123_456L)));
+        assertThat(repository.findRotated("b")).isEmpty();
+        assertThat(repository.findRotated("c")).isEmpty();
     }
 
     @Test

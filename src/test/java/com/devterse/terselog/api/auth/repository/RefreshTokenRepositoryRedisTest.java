@@ -1,11 +1,13 @@
 package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
+import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
 import org.junit.jupiter.api.*;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -23,6 +25,8 @@ class RefreshTokenRepositoryRedisTest {
     static StringRedisTemplate template;
     RefreshTokenRepository repository;
     Long userId;
+    static final Instant START = Instant.ofEpochSecond(1_700_000_000L);
+    final java.util.List<String> usedTokens = new java.util.ArrayList<>();
 
     @BeforeAll
     static void connect() {
@@ -44,11 +48,12 @@ class RefreshTokenRepositoryRedisTest {
 
     @AfterEach
     void cleanUp() {
+        usedTokens.forEach(t -> template.delete("refresh:used:" + t));
         if (userId != null) repository.deleteAllByUserId(userId);
     }
 
     private RefreshTokenOwner owner(Long id) {
-        return new RefreshTokenOwner(id, 2);
+        return new RefreshTokenOwner(id, 2, START);
     }
 
     private String token() {
@@ -62,7 +67,7 @@ class RefreshTokenRepositoryRedisTest {
 
         repository.save(t, owner(userId), Duration.ofMinutes(10));
 
-        assertThat(template.opsForValue().get("refresh:" + t)).isEqualTo(userId + ":2");
+        assertThat(template.opsForValue().get("refresh:" + t)).isEqualTo(userId + ":2:1700000000");
         assertThat(template.opsForSet().isMember("refresh:user:" + userId, t)).isTrue();
         assertThat(template.getExpire("refresh:" + t)).isBetween(1L, 600L);
         assertThat(template.getExpire("refresh:user:" + userId)).isBetween(1L, 600L);
@@ -175,5 +180,42 @@ class RefreshTokenRepositoryRedisTest {
         } finally {
             template.delete("refresh:user:" + other);
         }
+    }
+
+    @Test
+    @DisplayName("2칸 옛 형식 값은 GETDEL로 지워지지만 무효로 처리된다")
+    void deleteAndGetOwner_legacyValueInvalid() {
+        String t = token();
+        template.opsForValue().set("refresh:" + t, userId + ":2", Duration.ofMinutes(1));
+
+        assertThat(repository.deleteAndGetOwner(t)).isEmpty();
+        assertThat(template.hasKey("refresh:" + t)).isFalse();
+    }
+
+    @Test
+    @DisplayName("markRotated/findRotated: 폐기 표시를 저장하고 TTL을 건다. 표시가 없는 토큰은 빈 값이다")
+    void markAndFindRotated() {
+        String t = token();
+        String other = token();
+        usedTokens.add(t);
+        Instant at = Instant.ofEpochMilli(1_700_000_123_456L);
+
+        repository.markRotated(t, new RotatedToken(userId, at), Duration.ofMinutes(5));
+
+        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, at));
+        assertThat(template.getExpire("refresh:used:" + t)).isBetween(1L, 300L);
+        assertThat(repository.findRotated(other)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("deleteAndGetOwner(로그아웃 경로)는 폐기 표시를 남기지 않는다")
+    void deleteAndGetOwner_leavesNoUsedMark() {
+        String t = token();
+        repository.save(t, owner(userId), Duration.ofMinutes(10));
+
+        repository.deleteAndGetOwner(t);
+
+        assertThat(repository.findRotated(t)).isEmpty();
+        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
     }
 }

@@ -9,6 +9,7 @@ import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.service.AuthService;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.common.dto.ResponseDto;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,23 +21,25 @@ import static com.devterse.terselog.api.auth.constants.AuthCode.*;
 @Tag(name = "인증", description = "로그인, 토큰 갱신, 로그아웃")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/v1/auth")
+@RequestMapping(AuthConstants.AUTH_BASE_PATH)
 public class AuthController {
 
     private final AuthService authService;
 
     //로그인
     @PostMapping("/login")
-    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 아이디로 연속해서 정해진 횟수를 넘게 시도하면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정).")
+    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 IP에서 같은 아이디로 정해진 횟수를 넘게 시도하거나, 같은 IP의 전체 실패가 정해진 횟수를 넘으면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정).")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody AuthRequest request, HttpServletResponse response) {
-        AuthResponse authResponse = authService.login(request, response);
+    public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody AuthRequest request,
+                                                           HttpServletRequest httpRequest, HttpServletResponse response) {
+        // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
+        AuthResponse authResponse = authService.login(request, httpRequest.getRemoteAddr(), response);
         return ResponseEntity.ok(ResponseDto.of(LOGIN_SUCCESS, authResponse));
     }
 
     //Refresh Token을 사용해 Access Token 갱신
     @PostMapping("/refresh")
-    @Operation(summary = "Access Token 갱신", description = "Refresh Token 쿠키로 새 토큰을 발급하고 기존 Refresh Token은 폐기한다(로테이션). 비밀번호가 바뀌었으면 401.")
+    @Operation(summary = "Access Token 갱신", description = "Refresh Token 쿠키로 새 토큰을 발급하고 기존 Refresh Token은 폐기한다(로테이션). 비밀번호가 바뀌었거나 최초 로그인 후 최대 유지 기간이 지났으면 401. 폐기된 토큰이 다시 쓰이면 그 회원의 모든 세션(Access Token 포함)을 무효화하고 401(a015). 401이면 Refresh 쿠키를 지우는 Set-Cookie를 함께 보낸다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> refreshToken(
             @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,

@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.mock.env.MockEnvironment;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -109,5 +110,31 @@ class ProdEnvironmentValidatorTest {
                 ProdEnvironmentValidator.LOCAL_EXAMPLE_JWT_SECRET + "x");
 
         assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"*", "https://*", "http://*", "*:*", "https://*:*", "https://*.com", "https://*example.com",
+            "https://example.*", "https://*.*", " https://* "})
+    @DisplayName("isTooBroadOriginPattern: 호스트가 와일드카드뿐이거나 고정 라벨이 2개 미만인 패턴은 너무 넓다")
+    void tooBroadOriginPattern_rejected(String pattern) {
+        assertThat(ProdEnvironmentValidator.isTooBroadOriginPattern(pattern)).as(pattern).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://*.example.com", "http://localhost:*", "https://[::1]:8080", "https://blog.example.com",
+            "https://a.com", "localhost", ""})
+    @DisplayName("isTooBroadOriginPattern: 서브도메인 와일드카드·포트 와일드카드·와일드카드 없는 패턴·빈 값은 허용한다")
+    void tooBroadOriginPattern_allowed(String pattern) {
+        assertThat(ProdEnvironmentValidator.isTooBroadOriginPattern(pattern)).as(pattern).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://*", "https://a.com,https://*.com", "https://*.*"})
+    @DisplayName("넓은 호스트 와일드카드 패턴이 하나라도 있으면 기동 검증이 실패한다")
+    void corsTooBroad_fails(String patterns) {
+        MockEnvironment env = fullEnv().withProperty(SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY, patterns);
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_CORS_ALLOWED_ORIGIN_PATTERNS");
     }
 }
