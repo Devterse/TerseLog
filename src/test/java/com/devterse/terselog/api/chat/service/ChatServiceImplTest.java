@@ -11,7 +11,6 @@ import com.devterse.terselog.api.chat.dto.response.ChatMessageResponse;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
 import com.devterse.terselog.api.chat.repository.ChatMessageRepository;
 import com.devterse.terselog.api.chat.repository.ChatRoomRepository;
-import com.devterse.terselog.api.common.generator.IdGenerator;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;

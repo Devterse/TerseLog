@@ -17,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-import static com.devterse.terselog.api.auth.constants.AuthCode.ACCESS_DENIED;
+import static com.devterse.terselog.api.common.security.SecurityCode.ACCESS_DENIED;
 import static com.devterse.terselog.api.auth.constants.AuthCode.TOKEN_INVALID;
 
 /** Security 필터 단계의 인증 실패(401)·접근 거부(403)를 ResponseDto JSON으로 응답한다 */

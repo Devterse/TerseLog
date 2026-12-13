@@ -3,6 +3,7 @@ package com.devterse.terselog.api.config;
 import com.devterse.terselog.api.auth.security.WebSocketAuthInterceptor;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
 import com.devterse.terselog.api.chat.exception.StompErrorHandler;
+import com.devterse.terselog.api.chat.security.ChatChannelInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -16,14 +17,17 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final WebSocketAuthInterceptor webSocketAuthInterceptor;
+    private final ChatChannelInterceptor chatChannelInterceptor;
     private final StompErrorHandler stompErrorHandler;
     // HTTP CORS(SecurityConfig)와 같은 설정값을 쓴다. 비어 있으면 같은 Origin만 허용한다
     private final String[] allowedOriginPatterns;
 
     public WebSocketConfig(WebSocketAuthInterceptor webSocketAuthInterceptor,
+                           ChatChannelInterceptor chatChannelInterceptor,
                            StompErrorHandler stompErrorHandler,
                            @Value("${" + SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY + ":}") String[] allowedOriginPatterns) {
         this.webSocketAuthInterceptor = webSocketAuthInterceptor;
+        this.chatChannelInterceptor = chatChannelInterceptor;
         this.stompErrorHandler = stompErrorHandler;
         this.allowedOriginPatterns = allowedOriginPatterns;
     }
@@ -42,9 +46,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.setErrorHandler(stompErrorHandler);
     }
 
+    /**
+     * 인증 → 채팅 규칙 순서로 확인한다. 순서를 바꾸지 않는다: 채팅 인터셉터는 인증 인터셉터가 확인·설정한 세션 사용자를 믿고 쓴다
+     * (인증 인터셉터는 CONNECT로 인증되지 않은 세션 사용자를 지우고, 만료·무효화된 세션을 a012로 먼저 거부한다).
+     */
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(webSocketAuthInterceptor);
+        registration.interceptors(webSocketAuthInterceptor, chatChannelInterceptor);
     }
 
     @Override

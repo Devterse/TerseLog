@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.user.dto.request;
 
+import com.devterse.terselog.api.auth.dto.request.ChangePassword;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;

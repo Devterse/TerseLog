@@ -4,7 +4,7 @@ import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.jwt.JwtConfig;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;

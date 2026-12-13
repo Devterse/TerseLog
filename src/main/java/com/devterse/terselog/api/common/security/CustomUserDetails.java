@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.auth.model;
+package com.devterse.terselog.api.common.security;
 
 import lombok.Builder;
 import lombok.Getter;

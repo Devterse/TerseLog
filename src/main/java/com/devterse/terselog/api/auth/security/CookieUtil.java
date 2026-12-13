@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.common.util;
+package com.devterse.terselog.api.auth.security;
 
 import org.springframework.http.ResponseCookie;
 

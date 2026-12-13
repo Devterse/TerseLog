@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
+import com.devterse.terselog.api.comment.service.CommentPostDeletionListener;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
@@ -48,7 +49,7 @@ import static org.mockito.BDDMockito.given;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentPostDeletionListener.class, CommentServiceImpl.class})
 class PostEditConcurrencyDbTest {
 
     static final int LIKERS = 8;

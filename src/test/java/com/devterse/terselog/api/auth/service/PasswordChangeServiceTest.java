@@ -1,0 +1,271 @@
+package com.devterse.terselog.api.auth.service;
+
+import com.devterse.terselog.api.common.security.SecurityCode;
+import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
+import com.devterse.terselog.api.user.constants.Role;
+import com.devterse.terselog.api.user.constants.UserCode;
+import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.exception.UserException;
+import com.devterse.terselog.api.user.repository.UserRepository;
+import com.devterse.terselog.support.TestAuth;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+// 비밀번호 변경(PasswordChangeService). UserServiceImpl에서 auth로 옮기면서 테스트도 함께 옮겼다
+@ExtendWith(MockitoExtension.class)
+class PasswordChangeServiceTest {
+
+    @Mock UserRepository userRepository;
+    @Mock PasswordEncoder passwordEncoder;
+    @Mock AttemptLimitRepository loginAttemptRepository;
+    @Mock SessionRevocationService sessionRevocationService;
+    @InjectMocks PasswordChangeService passwordChangeService;
+
+    User user;
+
+    @BeforeEach
+    void setUp() {
+        user = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        ReflectionTestUtils.setField(user, "id", 1L);
+        // 시도 한도 안(기본)으로 둔다. 잠금 시나리오는 각 테스트에서 다시 stub한다
+        org.mockito.Mockito.lenient().when(loginAttemptRepository.attempt(anyString())).thenReturn(AttemptResult.ALLOWED);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void assertDenied(Runnable r) {
+        assertThatThrownBy(r::run).isInstanceOfSatisfying(AuthException.class,
+                e -> assertThat(e.getCodeData()).isEqualTo(SecurityCode.ACCESS_DENIED));
+    }
+
+    @Test
+    @DisplayName("ADMIN이라도 타인의 비밀번호는 변경할 수 없다")
+    void changePassword_adminOther() {
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("new").build()));
+        assertThat(user.getPassword()).isEqualTo("enc");
+    }
+
+    @Test
+    @DisplayName("본인은 비밀번호를 변경할 수 있다")
+    void changePassword_self() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("new")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+
+        passwordChangeService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("new").build());
+
+        assertThat(user.getPassword()).isEqualTo("enc2");
+    }
+
+    @Test
+    @DisplayName("비밀번호 변경 성공 시 해당 회원의 Refresh Token을 모두 삭제한다")
+    void changePassword_revokesRefreshTokens() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("newpassword")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+
+        passwordChangeService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+
+        verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
+    }
+
+    @Test
+    @DisplayName("비밀번호 변경 성공 시 tokenVersion이 1 증가한다")
+    void changePassword_increasesTokenVersion() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("newpassword")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+        int before = user.getTokenVersion();
+
+        passwordChangeService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+
+        assertThat(user.getTokenVersion()).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("현재 비밀번호가 틀리면 tokenVersion이 증가하지 않는다")
+    void changePassword_wrongCurrent_noVersionIncrease() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+        int before = user.getTokenVersion();
+
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                .isInstanceOf(UserException.class);
+
+        assertThat(user.getTokenVersion()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("타인이 비밀번호를 변경하려 하면 tokenVersion이 증가하지 않는다")
+    void changePassword_forbidden_noVersionIncrease() {
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+
+        assertThat(user.getTokenVersion()).isZero();
+    }
+
+    @Test
+    @DisplayName("현재 비밀번호가 틀리면 Refresh Token을 삭제하지 않는다")
+    void changePassword_wrongCurrent_noRevoke() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
+        assertThat(user.getPassword()).isEqualTo("enc");
+        verifyNoInteractions(sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("타인(ADMIN 포함)이 비밀번호를 변경하려 하면 Refresh Token을 삭제하지 않는다")
+    void changePassword_forbidden_noRevoke() {
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+        verifyNoInteractions(sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("비밀번호 변경은 비교 전에 시도를 먼저 세고, 성공하면 같은 키로 초기화한다")
+    void changePassword_countsBeforeCompare_resetsOnSuccess() {
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("newpassword")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        passwordChangeService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+
+        // then
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(loginAttemptRepository, passwordEncoder);
+        order.verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(1L));
+        order.verify(passwordEncoder).matches("old", "enc");
+        order.verify(loginAttemptRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
+    }
+
+    @Test
+    @DisplayName("현재 비밀번호가 틀리면 초기화하지 않아 시도 횟수가 유지된다")
+    void changePassword_wrongCurrent_noReset() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
+
+        verify(loginAttemptRepository, never()).reset(any());
+    }
+
+    @Test
+    @DisplayName("한도를 처음 넘는 시도(LOCKED_NOW)는 비교 없이 429(u013)이고 모든 세션을 무효화한다. 비밀번호·tokenVersion은 그대로다")
+    void changePassword_lockedNow_revokesSessions() {
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
+        TestAuth.login(1L, Role.USER);
+
+        // when, then
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class, e -> {
+                    assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED);
+                    assertThat(e.getCodeData().getCode()).isEqualTo("u013");
+                    assertThat(e.getCodeData().getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+                });
+        verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
+        verifyNoInteractions(passwordEncoder);
+        verify(loginAttemptRepository, never()).reset(any());
+        assertThat(user.getPassword()).isEqualTo("enc");
+        assertThat(user.getTokenVersion()).isZero();
+        // 일괄 삭제는 SessionRevocationService.revokeAllSessions가 자기 트랜잭션 커밋 후에 하므로 이 서비스는 따로 등록하지 않는다
+        verify(sessionRevocationService, never()).deleteRefreshTokensAfterCommit(any());
+    }
+
+    @Test
+    @DisplayName("이미 잠긴 뒤의 시도(LOCKED)는 429(u013)이고 세션 무효화를 반복하지 않는다")
+    void changePassword_locked_noRevoke() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
+
+        verifyNoInteractions(sessionRevocationService, passwordEncoder);
+        verify(loginAttemptRepository, never()).reset(any());
+        assertThat(user.getTokenVersion()).isZero();
+    }
+
+    @Test
+    @DisplayName("한도 안(ALLOWED)의 틀린 비밀번호는 세션을 무효화하지 않는다")
+    void changePassword_allowed_noSessionRevoke() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                .isInstanceOf(UserException.class);
+
+        verifyNoInteractions(sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("타인이 변경하려 하면 시도 횟수를 세지 않는다")
+    void changePassword_forbidden_noAttemptCount() {
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> passwordChangeService.changePassword(1L,
+                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+
+        verifyNoInteractions(loginAttemptRepository);
+    }
+}

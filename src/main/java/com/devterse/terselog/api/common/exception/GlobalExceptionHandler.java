@@ -13,21 +13,22 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.jpa.JpaSystemException;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
 import java.util.List;
 
-import static com.devterse.terselog.api.auth.constants.AuthCode.LOGIN_FAILURE;
 import static com.devterse.terselog.api.common.constant.ResponseCode.*;
-import static com.devterse.terselog.api.image.constants.ImageCode.IMAGE_TOO_LARGE;
 
+/**
+ * 모든 도메인에 공통인 예외 처리. 도메인 응답 코드는 알지 않는다(계층표: common은 다른 패키지를 의존하지 않음).
+ * 도메인 코드가 필요한 프레임워크 예외는 그 도메인의 처리기가 우선순위를 높여 먼저 처리한다
+ * (로그인 실패 → {@code AuthExceptionHandler}, 업로드 크기 초과 → {@code ImageExceptionHandler}).
+ */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -65,13 +66,6 @@ public class GlobalExceptionHandler {
         return toResponse(BAD_REQUEST);
     }
 
-    //업로드 파일이 spring.servlet.multipart.max-file-size(또는 max-request-size)를 넘음
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ResponseDto<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
-        log.warn("[{}] {}", IMAGE_TOO_LARGE.getCode(), ex.getMessage());
-        return toResponse(IMAGE_TOO_LARGE);
-    }
-
     //multipart 요청이 아니거나 형식이 깨진 업로드 요청. 고정 문구와 원인 예외 클래스명만 남긴다
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<ResponseDto<Void>> handleMultipart(MultipartException ex) {
@@ -94,12 +88,6 @@ public class GlobalExceptionHandler {
             return handleDataConflict(ex);
         }
         return handleException(ex);
-    }
-
-    //로그인 실패
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<ResponseDto<Void>> handleBadCredentials(BadCredentialsException ex) {
-        return toResponse(LOGIN_FAILURE);
     }
 
     //그 외 예외

@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.dao.CannotAcquireLockException;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.orm.jpa.JpaSystemException;
 import java.sql.SQLException;
@@ -71,11 +70,6 @@ class GlobalExceptionHandlerTest {
         public void deadlock() {
             throw new CannotAcquireLockException("could not execute statement",
                     new SQLException("Deadlock found when trying to get lock", "40001", 1213));
-        }
-
-        @PostMapping("/too-large")
-        public void tooLarge() {
-            throw new MaxUploadSizeExceededException(5 * 1024 * 1024);
         }
 
         @PostMapping("/not-multipart")
@@ -174,14 +168,6 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("1003"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Deadlock"))));
-    }
-
-    @Test
-    @DisplayName("업로드 크기 초과면 413, 코드 i012이다")
-    void maxUploadSize_413() throws Exception {
-        mockMvc.perform(post("/too-large"))
-                .andExpect(status().isPayloadTooLarge())
-                .andExpect(jsonPath("$.code").value("i012"));
     }
 
     @Test

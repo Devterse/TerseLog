@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.user.service;
 
-import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.common.dto.PagingDto;
@@ -37,8 +36,6 @@ class UserListDbTest {
     @Autowired UserService userService;
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
-    @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
-    @MockitoBean AttemptLimitRepository loginAttemptRepository;
 
     private User newUser() {
         String s = UUID.randomUUID().toString().substring(0, 8);

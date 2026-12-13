@@ -3,7 +3,6 @@ package com.devterse.terselog.api.post.service;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.repository.BoardRepository;
-import com.devterse.terselog.api.comment.repository.CommentRepository;
 import com.devterse.terselog.api.post.constants.PostCode;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.entity.Post;
@@ -17,6 +16,7 @@ import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
+import com.devterse.terselog.api.post.event.PostDeletingEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
@@ -45,9 +46,9 @@ class PostServiceImplTest {
     @Mock PostRepository postRepository;
     @Mock BoardRepository boardRepository;
     @Mock UserRepository userRepository;
-    @Mock CommentRepository commentRepository;
     @Mock PostViewRepository postViewRepository;
     @Mock PostLikeRepository postLikeRepository;
+    @Mock ApplicationEventPublisher eventPublisher;
     @InjectMocks PostServiceImpl postService;
 
     Post post;
@@ -128,9 +129,10 @@ class PostServiceImplTest {
 
         postService.delete(100L);
 
-        InOrder order = inOrder(commentRepository, postLikeRepository, postRepository);
-        order.verify(commentRepository).deleteRepliesByPostId(100L);
-        order.verify(commentRepository).deleteAllByPostId(100L);
+        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 좋아요 → 게시글 순서
+        InOrder order = inOrder(postRepository, eventPublisher, postLikeRepository);
+        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(eventPublisher).publishEvent(new PostDeletingEvent(100L));
         order.verify(postLikeRepository).deleteAllByPostId(100L);
         order.verify(postRepository).delete(post);
     }
@@ -143,9 +145,10 @@ class PostServiceImplTest {
 
         postService.delete(100L);
 
-        InOrder order = inOrder(commentRepository, postLikeRepository, postRepository);
-        order.verify(commentRepository).deleteRepliesByPostId(100L);
-        order.verify(commentRepository).deleteAllByPostId(100L);
+        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 좋아요 → 게시글 순서
+        InOrder order = inOrder(postRepository, eventPublisher, postLikeRepository);
+        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(eventPublisher).publishEvent(new PostDeletingEvent(100L));
         order.verify(postLikeRepository).deleteAllByPostId(100L);
         order.verify(postRepository).delete(post);
     }
@@ -160,8 +163,7 @@ class PostServiceImplTest {
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_DELETE_FORBIDDEN));
         verify(postRepository, never()).delete(any());
-        verify(commentRepository, never()).deleteRepliesByPostId(any());
-        verify(commentRepository, never()).deleteAllByPostId(any());
+        verify(eventPublisher, never()).publishEvent(any());
         verify(postLikeRepository, never()).deleteAllByPostId(any());
     }
 

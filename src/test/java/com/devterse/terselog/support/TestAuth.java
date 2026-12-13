@@ -1,6 +1,6 @@
 package com.devterse.terselog.support;
 
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.user.constants.Role;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;

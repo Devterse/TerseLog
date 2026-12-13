@@ -2,8 +2,8 @@ package com.devterse.terselog.api.chat.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
-import com.devterse.terselog.api.auth.security.SecurityUtil;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
 import com.devterse.terselog.api.chat.dto.request.ChatRoomCreate;

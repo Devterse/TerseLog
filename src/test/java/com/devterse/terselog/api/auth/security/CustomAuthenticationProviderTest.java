@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.auth.security;
 
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.user.exception.UserException;
 import org.junit.jupiter.api.BeforeEach;

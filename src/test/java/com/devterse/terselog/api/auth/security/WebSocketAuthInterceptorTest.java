@@ -1,13 +1,14 @@
 package com.devterse.terselog.api.auth.security;
 
-import com.devterse.terselog.api.auth.constants.AuthCode;
+import com.devterse.terselog.api.common.security.SecurityCode;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.chat.constants.ChatCode;
 import com.devterse.terselog.api.chat.exception.ChatException;
+import com.devterse.terselog.api.chat.security.ChatChannelInterceptor;
 import com.devterse.terselog.api.chat.service.ChatService;
 import com.devterse.terselog.api.user.exception.UserException;
 import io.jsonwebtoken.ExpiredJwtException;
@@ -27,6 +28,7 @@ import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -44,6 +46,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
+/**
+ * STOMP 인바운드 확인을 WebSocketConfig와 같은 순서(인증 {@link WebSocketAuthInterceptor} → 채팅 규칙 {@link ChatChannelInterceptor})로
+ * 이어 실행해, 클라이언트가 받는 결과(통과·a012·ch003)를 함께 검증한다. 등록 순서 자체는 ChatMessageValidationWiringTest가 확인한다.
+ */
 @ExtendWith(MockitoExtension.class)
 class WebSocketAuthInterceptorTest {
 
@@ -53,11 +59,18 @@ class WebSocketAuthInterceptorTest {
     @Mock ChatService chatService;
     @Mock JwtUtil jwtUtil;
     @Mock MessageChannel channel;
-    WebSocketAuthInterceptor interceptor;
+    ChannelInterceptor interceptor;
 
     @BeforeEach
     void setUp() {
-        interceptor = new WebSocketAuthInterceptor(customUserDetailsService, chatService, jwtUtil);
+        WebSocketAuthInterceptor auth = new WebSocketAuthInterceptor(customUserDetailsService, jwtUtil);
+        ChatChannelInterceptor chat = new ChatChannelInterceptor(chatService);
+        interceptor = new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(Message<?> message, MessageChannel channel) {
+                return chat.preSend(auth.preSend(message, channel), channel);
+            }
+        };
     }
 
     private CustomUserDetails details(long userId, int version) {
@@ -102,13 +115,26 @@ class WebSocketAuthInterceptorTest {
 
     private static void assertUnauthorized(Throwable e) {
         assertThat(e).isInstanceOfSatisfying(AuthException.class, ex -> {
-            assertThat(ex.getCodeData()).isEqualTo(AuthCode.UNAUTHORIZED_ACCESS);
+            assertThat(ex.getCodeData()).isEqualTo(SecurityCode.UNAUTHORIZED_ACCESS);
             assertThat(ex.getCodeData().getCode()).isEqualTo("a012");
             assertThat(ex.getCodeData().getHttpStatus().value()).isEqualTo(401);
         });
     }
 
     // ---------------------------------------------------------------- SUBSCRIBE
+
+    @ParameterizedTest
+    @CsvSource({"SUBSCRIBE,/sub/chat/room/5", "SUBSCRIBE,/user/queue/errors", "SEND,/pub/chat/message"})
+    @DisplayName("CONNECT로 인증되지 않은 세션에 Principal만 있으면(핸드셰이크 사용자 등) 믿지 않고 ch003으로 거부한다")
+    void principalWithoutConnect_denied(StompCommand command, String destination) {
+        // given: 세션 속성(userId)은 없고 Principal만 있다
+        Message<byte[]> msg = build(command, destination, new HashMap<>(), 1L);
+
+        // when, then
+        assertThatThrownBy(() -> interceptor.preSend(msg, channel))
+                .satisfies(WebSocketAuthInterceptorTest::assertChatDenied);
+        verifyNoInteractions(chatService, customUserDetailsService);
+    }
 
     @Test
     @DisplayName("방 멤버가 구독하면 통과한다")

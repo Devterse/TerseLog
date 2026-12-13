@@ -1,12 +1,12 @@
 package com.devterse.terselog.api.user.service;
 
-import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.chat.entity.ChatMember;
 import com.devterse.terselog.api.chat.entity.ChatRoom;
+import com.devterse.terselog.api.chat.service.ChatMemberWithdrawalListener;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
@@ -14,6 +14,7 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.exception.UserException;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -42,7 +43,8 @@ import static org.mockito.BDDMockito.given;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class,
+        ChatMemberWithdrawalListener.class})
 class UserWithdrawalDbTest {
 
     @Autowired EntityManager em;
@@ -51,7 +53,6 @@ class UserWithdrawalDbTest {
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
     @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
-    @MockitoBean AttemptLimitRepository loginAttemptRepository;
 
     String suffix;
     User user;
@@ -112,6 +113,17 @@ class UserWithdrawalDbTest {
         ChatMember left = em.find(ChatMember.class, member.getId());
         assertThat(left.getIsActive()).isFalse();
         assertThat(left.getLeftAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("탈퇴 이벤트가 auth 리스너에 같은 트랜잭션 안에서 전달된다(커밋 후 Refresh Token 일괄 삭제 등록)")
+    void withdraw_notifiesSessionRevocation() {
+        // when
+        TestAuth.login(user.getId(), Role.USER);
+        userService.deleteUser(user.getId());
+
+        // then
+        org.mockito.Mockito.verify(sessionRevocationService).onUserWithdrawn(new UserWithdrawnEvent(user.getId()));
     }
 
     @Test

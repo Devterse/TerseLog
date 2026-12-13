@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
+import com.devterse.terselog.api.comment.service.CommentPostDeletionListener;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.entity.Comment;
@@ -37,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentPostDeletionListener.class})
 class PostLikeDbTest {
 
     @Autowired EntityManager em;
@@ -141,12 +142,14 @@ class PostLikeDbTest {
     }
 
     @Test
-    @DisplayName("좋아요와 댓글이 있는 게시글도 FK 오류 없이 삭제된다")
+    @DisplayName("좋아요와 댓글·대댓글이 있는 게시글도 FK 오류 없이 삭제되고, 댓글은 comment의 삭제 리스너가 함께 지운다")
     void delete_postWithLikesAndComments() {
         // given
         TestAuth.login(other.getId(), Role.USER);
         postService.like(post.getId());
-        em.persist(Comment.builder().post(em.find(Post.class, post.getId())).content("댓글입니다 열글자이상").user(em.find(User.class, other.getId())).build());
+        Comment parent = Comment.builder().post(em.find(Post.class, post.getId())).content("댓글입니다 열글자이상").user(em.find(User.class, other.getId())).build();
+        em.persist(parent);
+        em.persist(Comment.builder().post(em.find(Post.class, post.getId())).parent(parent).content("대댓글입니다 열글자이상").user(em.find(User.class, other.getId())).build());
         em.flush();
         em.clear();   // 운영처럼 댓글이 영속성 컨텍스트에 없는 상태에서 삭제한다(Hibernate 7은 flush 때 삭제된 게시글을 참조하는 관리 중 댓글을 거부한다)
 
@@ -159,6 +162,8 @@ class PostLikeDbTest {
         // then
         assertThat(em.find(Post.class, post.getId())).isNull();
         assertThat(likeRows()).isZero();
+        assertThat(em.createQuery("select count(c) from Comment c where c.post.id = :id", Long.class)
+                .setParameter("id", post.getId()).getSingleResult()).isZero();
     }
 
     @Test
