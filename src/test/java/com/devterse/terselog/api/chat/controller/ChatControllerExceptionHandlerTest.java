@@ -107,4 +107,40 @@ class ChatControllerExceptionHandlerTest {
         assertThat(res.getStatus()).isEqualTo(409);
         assertThat(output.getAll()).doesNotContain("secret-input-xyz").contains("exception=");
     }
+
+    @Test
+    @DisplayName("데드락·락 실패(PessimisticLockingFailure)는 1003, 409를 응답한다")
+    void handleDataConflict_pessimistic() {
+        ResponseDto<Void> res = controller.handleDataConflict(new org.springframework.dao.CannotAcquireLockException("lock secret-input-xyz"));
+
+        assertThat(res.isSuccess()).isFalse();
+        assertThat(res.getCode()).isEqualTo(ResponseCode.DATA_CONFLICT.getCode());
+        assertThat(res.getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("원인이 MariaDB 1020인 JpaSystemException은 1003, 409를 응답한다")
+    void handleJpaSystem_1020() {
+        var ex = new org.springframework.orm.jpa.JpaSystemException(new RuntimeException("jpa",
+                new java.sql.SQLException("Record has changed since last read", "HY000", 1020)));
+
+        ResponseDto<Void> res = controller.handleJpaSystemException(ex);
+
+        assertThat(res.getCode()).isEqualTo(ResponseCode.DATA_CONFLICT.getCode());
+        assertThat(res.getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("다른 코드의 JpaSystemException은 2000, 500을 응답하고 로그 줄에 메시지 원문이 없다")
+    void handleJpaSystem_other(org.springframework.boot.test.system.CapturedOutput output) {
+        var ex = new org.springframework.orm.jpa.JpaSystemException(new RuntimeException("jpa",
+                new java.sql.SQLException("secret-input-xyz", "HY000", 1213)));
+
+        ResponseDto<Void> res = controller.handleJpaSystemException(ex);
+
+        assertThat(res.getCode()).isEqualTo(ResponseCode.INTERNAL_ERROR.getCode());
+        assertThat(res.getStatus()).isEqualTo(500);
+        String line = java.util.Arrays.stream(output.getAll().split("\\R")).filter(l -> l.contains("처리되지 않은 예외")).findFirst().orElse("");
+        assertThat(line).contains("[2000] 처리되지 않은 예외: org.springframework.orm.jpa.JpaSystemException").doesNotContain("secret-input-xyz");
+    }
 }

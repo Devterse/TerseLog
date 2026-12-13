@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 호출부는 {@link #revokeAllSessionsOrDeleteRefresh} 하나를 쓴다. 이 메서드는 무효화를 TransactionTemplate(REQUIRES_NEW)으로
  * 실행해, 호출한 쪽 트랜잭션이 예외로 롤백되어도 tokenVersion 증가가 커밋되게 한다(같은 클래스 안의 자기 호출이라
  * {@code @Transactional} 프록시 대신 TransactionTemplate을 쓴다). {@link #revokeAllSessions}의 {@code @Transactional}은
- * 이 클래스 밖(테스트 등)에서 직접 부를 때의 경계다.
+ * 이 클래스 밖(SessionRevocationDbTest 등)에서 프록시로 직접 부를 때의 경계이고, 클래스 안의 호출에는 적용되지 않는다.
  */
 @Slf4j
 @Service
@@ -40,13 +40,16 @@ public class SessionRevocationService {
      * tokenVersion을 올려 기존 Access Token을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다.
      * 일괄 삭제 전에 /refresh로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
      * 회원이 없거나 탈퇴했으면 아무것도 하지 않는다.
+     *
+     * @return 무효화했으면 true, 회원이 없거나 탈퇴해 아무것도 하지 않았으면 false
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void revokeAllSessions(Long userId) {
-        userRepository.findByIdAndDeletedFalse(userId).ifPresent(user -> {
+    public boolean revokeAllSessions(Long userId) {
+        return userRepository.findByIdAndDeletedFalse(userId).map(user -> {
             user.increaseTokenVersion();
             deleteRefreshTokensAfterCommit(userId);
-        });
+            return true;
+        }).orElse(false);
     }
 
     /**
@@ -55,8 +58,9 @@ public class SessionRevocationService {
      */
     public void revokeAllSessionsOrDeleteRefresh(Long userId) {
         try {
-            requiresNew.executeWithoutResult(status -> revokeAllSessions(userId));
-            log.warn("회원의 모든 세션 무효화: userId={}", userId);
+            if (Boolean.TRUE.equals(requiresNew.execute(status -> revokeAllSessions(userId)))) {
+                log.warn("회원의 모든 세션 무효화: userId={}", userId);
+            }
         } catch (RuntimeException e) {
             log.error("세션 무효화 실패, Refresh Token만 삭제: userId={}", userId, e);
             try {

@@ -8,6 +8,7 @@ import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +24,7 @@ public class BoardServiceImpl implements BoardService {
     @Override
     @Transactional(readOnly = true)
     public List<BoardResponse> findAll() {
-        return boardRepository.findAll().stream().map(BoardResponse::new).toList();
+        return boardRepository.findAll(Sort.by("id")).stream().map(BoardResponse::new).toList();
     }
 
     @Override

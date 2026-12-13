@@ -37,7 +37,9 @@ public class ChatRedisSubscriber implements MessageListener {
 
             messagingTemplate.convertAndSend(webSocketPath, dto);
         } catch (Exception e) {
-            log.error(e.getMessage(), e);
+            // 로그 줄은 고정 문구 + 클래스명. 진단을 위해 예외 객체를 넘기므로 스택에는 예외 메시지가 남는다
+            // (이 경로의 입력은 서버가 직렬화해 발행한 값이라 사용자 입력이 그대로 담길 위험이 낮다고 보고 스택을 유지한다)
+            log.error("채팅 메시지 전달 실패: {}", e.getClass().getName(), e);
         }
     }
 }

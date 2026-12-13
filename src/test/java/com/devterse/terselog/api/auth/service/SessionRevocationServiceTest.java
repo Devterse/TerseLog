@@ -62,8 +62,9 @@ class SessionRevocationServiceTest {
     void revoke_increasesVersion_deletesAfterCommit() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
 
-        service.revokeAllSessions(1L);
+        boolean revoked = service.revokeAllSessions(1L);
 
+        assertThat(revoked).isTrue();
         assertThat(user.getTokenVersion()).isEqualTo(1);
         verifyNoInteractions(refreshTokenRepository);   // 커밋 전에는 삭제하지 않는다
         commit();
@@ -86,8 +87,9 @@ class SessionRevocationServiceTest {
     void revoke_missingUser_noop() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
 
-        service.revokeAllSessions(1L);
+        boolean revoked = service.revokeAllSessions(1L);
 
+        assertThat(revoked).isFalse();
         assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
         commit();
         verifyNoInteractions(refreshTokenRepository);
@@ -150,5 +152,17 @@ class SessionRevocationServiceTest {
         assertThatCode(() -> service.revokeAllSessionsOrDeleteRefresh(1L)).doesNotThrowAnyException();
 
         verify(refreshTokenRepository).deleteAllByUserId(1L);
+    }
+
+    @Test
+    @DisplayName("revokeAllSessionsOrDeleteRefresh는 없는 회원이면 무효화하지 않고 Refresh Token도 지우지 않는다")
+    void revokeOrDelete_missingUser_noDelete() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+
+        assertThatCode(() -> service.revokeAllSessionsOrDeleteRefresh(1L)).doesNotThrowAnyException();
+
+        commit();
+        verifyNoInteractions(refreshTokenRepository);
+        assertThat(user.getTokenVersion()).isZero();
     }
 }

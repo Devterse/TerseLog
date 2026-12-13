@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class ChatRedisSubscriberTest {
 
     // Boot 기본 ObjectMapper와 같은 방식(Jackson 3 JsonMapper: java.time 기본 지원, 모듈 자동 탐색, 알 수 없는 속성 무시)
@@ -113,5 +114,20 @@ class ChatRedisSubscriberTest {
         subscriber.onMessage(message, null);
 
         verify(template, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    @DisplayName("전달 실패 로그 줄에는 고정 문구와 예외 클래스명만 있고 메시지 원문은 없다")
+    void onMessage_failureLog_noBody(org.springframework.boot.test.system.CapturedOutput output) {
+        SimpMessagingTemplate template = mock(SimpMessagingTemplate.class);
+        ChatRedisSubscriber subscriber = new ChatRedisSubscriber(template, bootLikeMapper);
+        Message message = mock(Message.class);
+        when(message.getChannel()).thenReturn("chat:room:5".getBytes(StandardCharsets.UTF_8));
+        when(message.getBody()).thenReturn("{\"content\":\"secret-chat-body\" bad".getBytes(StandardCharsets.UTF_8));
+
+        subscriber.onMessage(message, null);
+
+        String line = java.util.Arrays.stream(output.getAll().split("\\R")).filter(l -> l.contains("채팅 메시지 전달 실패")).findFirst().orElse("");
+        assertThat(line).contains("채팅 메시지 전달 실패: tools.jackson").doesNotContain("secret-chat-body");
     }
 }

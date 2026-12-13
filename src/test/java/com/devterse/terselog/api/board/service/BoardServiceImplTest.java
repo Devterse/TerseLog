@@ -14,6 +14,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import org.springframework.data.domain.Sort;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,5 +73,16 @@ class BoardServiceImplTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_NOT_FOUND));
         verify(postRepository, never()).existsByBoardId(any());
         verify(boardRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("findAll은 id 오름차순 Sort로 조회한다")
+    void findAll_sortedById() {
+        given(boardRepository.findAll(Sort.by("id"))).willReturn(List.of(board));
+
+        var result = boardService.findAll();
+
+        assertThat(result).hasSize(1);
+        verify(boardRepository).findAll(Sort.by("id"));
     }
 }
