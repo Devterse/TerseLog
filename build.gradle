@@ -55,6 +55,8 @@ dependencies {
     // Boot 4부터 테스트 슬라이스(@DataJpaTest, @AutoConfigureMockMvc) 자동 구성이 모듈별 starter로 나뉘었다
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    // 패키지 의존 방향·순환을 테스트로 검사한다(ArchitectureTest, CLAUDE.md "패키지 구조 규칙")
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:2.1.0'
     // API 문서(Swagger UI). 3.2.0이 Spring Boot 4.1 대응 버전이다(3.2.1부터는 Boot 4.2 기준)
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
