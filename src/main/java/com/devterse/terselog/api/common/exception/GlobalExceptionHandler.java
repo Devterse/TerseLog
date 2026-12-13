@@ -82,10 +82,11 @@ public class GlobalExceptionHandler {
         return toResponse(BAD_REQUEST);
     }
 
-    //동시 요청 충돌 (unique 중복 등 DB 제약 위반, @Version 낙관적 락 실패, 데드락·락 대기 시간 초과). DB 상세는 응답에 노출하지 않는다
+    //동시 요청 충돌 (unique 중복 등 DB 제약 위반, @Version 낙관적 락 실패, 데드락·락 대기 시간 초과). DB 상세는 응답에 노출하지 않는다.
+    //DB 오류 메시지에는 입력값("Duplicate entry '이메일'" 등)이 담기므로 로그에는 예외 클래스명·제약 이름·SQL 오류 코드만 남긴다
     @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
     public ResponseEntity<ResponseDto<Void>> handleDataConflict(DataAccessException ex) {
-        log.warn("[{}] {}", DATA_CONFLICT.getCode(), ex.getMostSpecificCause().getMessage());
+        log.warn("[{}] 데이터 충돌: {}", DATA_CONFLICT.getCode(), DataConflictLogs.describe(ex));
         return toResponse(DATA_CONFLICT);
     }
 

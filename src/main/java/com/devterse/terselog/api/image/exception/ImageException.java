@@ -26,4 +26,20 @@ public class ImageException extends CustomException {
     public static ImageException uploadFailed() {
         return new ImageException(IMAGE_UPLOAD_FAILED);
     }
+
+    public static ImageException invalid() {
+        return new ImageException(IMAGE_INVALID);
+    }
+
+    public static ImageException tooManyPixels() {
+        return new ImageException(IMAGE_TOO_MANY_PIXELS);
+    }
+
+    public static ImageException dailyLimitExceeded() {
+        return new ImageException(IMAGE_DAILY_LIMIT_EXCEEDED);
+    }
+
+    public static ImageException processingBusy() {
+        return new ImageException(IMAGE_PROCESSING_BUSY);
+    }
 }

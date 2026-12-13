@@ -15,10 +15,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LoginAttemptRepositoryRedisTest {
 
     static final int MAX = 5;
+    static final int IP_MAX = 3;
     static JedisConnectionFactory factory;
     static StringRedisTemplate template;
     LoginAttemptRepository repository;
     String key;
+    String ip;
 
     @BeforeAll
     static void connect() {
@@ -34,13 +36,15 @@ class LoginAttemptRepositoryRedisTest {
 
     @BeforeEach
     void setUp() {
-        repository = new LoginAttemptRepository(template, MAX, Duration.ofMinutes(15));
+        repository = new LoginAttemptRepository(template, MAX, Duration.ofMinutes(15), IP_MAX);
         key = "login:fail:name:test-" + UUID.randomUUID();
+        ip = "test-ip-" + UUID.randomUUID();
     }
 
     @AfterEach
     void cleanUp() {
         if (key != null) template.delete(key);
+        if (ip != null) template.delete(LoginAttemptRepository.ipKey(ip));
     }
 
     @Test
@@ -124,5 +128,103 @@ class LoginAttemptRepositoryRedisTest {
         }
 
         assertThat(allowed.get()).isEqualTo(MAX);
+    }
+
+    @Test
+    @DisplayName("attempt는 한도를 처음 넘는 시도만 LOCKED_NOW, 이후는 LOCKED다")
+    void attempt_lockedNowOnlyOnce() {
+        for (int i = 1; i <= MAX; i++) {
+            assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.ALLOWED);
+        }
+        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED_NOW);
+        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED);
+        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED);
+    }
+
+    @Test
+    @DisplayName("IP 키는 ipMaxFailures번째까지 허용하고 그 다음부터 잠근다")
+    void tryIpAttempt_boundary() {
+        for (int i = 1; i <= IP_MAX; i++) {
+            assertThat(repository.tryIpAttempt(ip)).as("%d번째", i).isTrue();
+        }
+        assertThat(repository.tryIpAttempt(ip)).isFalse();
+    }
+
+    @Test
+    @DisplayName("한 IP가 잠겨도 다른 IP와 같은 회원 키 단위는 영향이 없다")
+    void ipLock_doesNotAffectOtherIp() {
+        String other = "test-ip-" + UUID.randomUUID();
+        String userKeyA = LoginAttemptRepository.key(987654321L, "alice", ip);
+        String userKeyB = LoginAttemptRepository.key(987654321L, "alice", other);
+        try {
+            for (int i = 0; i <= IP_MAX; i++) repository.tryIpAttempt(ip);
+            for (int i = 0; i <= MAX; i++) repository.tryAttempt(userKeyA);
+
+            assertThat(repository.tryIpAttempt(ip)).isFalse();
+            assertThat(repository.tryAttempt(userKeyA)).isFalse();
+            assertThat(repository.tryIpAttempt(other)).isTrue();
+            assertThat(repository.tryAttempt(userKeyB)).isTrue();
+        } finally {
+            template.delete(java.util.List.of(userKeyA, userKeyB, LoginAttemptRepository.ipKey(other)));
+        }
+    }
+
+    @Test
+    @DisplayName("undoIpAttempt는 IP 시도를 1 되돌려 성공 로그인이 한도를 소모하지 않게 한다")
+    void undoIpAttempt_decrements() {
+        for (int i = 0; i < IP_MAX; i++) repository.tryIpAttempt(ip);
+
+        repository.undoIpAttempt(ip);
+
+        assertThat(template.opsForValue().get(LoginAttemptRepository.ipKey(ip))).isEqualTo(String.valueOf(IP_MAX - 1));
+        assertThat(repository.tryIpAttempt(ip)).isTrue();
+    }
+
+    @Test
+    @DisplayName("undoIpAttempt는 키가 없을 때 -1 키를 새로 만들지 않는다")
+    void undoIpAttempt_missingKey_createsNothing() {
+        repository.undoIpAttempt(ip);
+
+        assertThat(template.hasKey(LoginAttemptRepository.ipKey(ip))).isFalse();
+    }
+
+    @Test
+    @DisplayName("IP 키는 고정 창이라 이후 시도가 TTL을 다시 걸지 않고, 회원 키는 시도마다 다시 건다")
+    void ipKey_fixedWindow_userKey_sliding() {
+        String ipKey = LoginAttemptRepository.ipKey(ip);
+        repository.tryIpAttempt(ip);
+        assertThat(template.getExpire(ipKey, TimeUnit.SECONDS)).isBetween(890L, 900L);
+        template.expire(ipKey, Duration.ofSeconds(100));
+
+        repository.tryIpAttempt(ip);
+
+        assertThat(template.getExpire(ipKey, TimeUnit.SECONDS)).isBetween(1L, 100L);
+
+        repository.tryAttempt(key);
+        template.expire(key, Duration.ofSeconds(100));
+        repository.tryAttempt(key);
+        assertThat(template.getExpire(key, TimeUnit.SECONDS)).isGreaterThan(800L);
+    }
+
+    @Test
+    @DisplayName("TTL이 없는 IP 키(비정상 상태)에는 TTL을 건다")
+    void ipKey_setsTtlOnPersistentKey() {
+        String ipKey = LoginAttemptRepository.ipKey(ip);
+        template.opsForValue().set(ipKey, "1");
+
+        repository.tryIpAttempt(ip);
+
+        assertThat(template.getExpire(ipKey, TimeUnit.SECONDS)).isBetween(1L, 900L);
+    }
+
+    @Test
+    @DisplayName("IP 한도를 넘은 뒤 undoIpAttempt를 해도 한도 안으로 돌아가는 건 한 시도분뿐이다")
+    void undoIpAttempt_oneAttemptOnly() {
+        for (int i = 0; i <= IP_MAX; i++) repository.tryIpAttempt(ip);   // 한도 초과(count = IP_MAX + 1)
+        assertThat(repository.tryIpAttempt(ip)).isFalse();               // count = IP_MAX + 2
+
+        repository.undoIpAttempt(ip);                                    // count = IP_MAX + 1
+
+        assertThat(repository.tryIpAttempt(ip)).isFalse();
     }
 }

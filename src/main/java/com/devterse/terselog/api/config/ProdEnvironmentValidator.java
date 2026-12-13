@@ -23,8 +23,10 @@ import java.util.Map;
 public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, EnvironmentAware {
 
     private static final String UNRESOLVED_PLACEHOLDER_PREFIX = "${";
-    // credentials 허용 CORS에서 모든 Origin을 허용하게 되는 패턴
-    private static final String WILDCARD_ORIGIN_PATTERN = "*";
+    private static final String WILDCARD = "*";
+    private static final String SCHEME_SEPARATOR = "://";
+    // 와일드카드 라벨(맨 왼쪽) 오른쪽에 필요한 고정 라벨 수. *.example.com(example, com)은 허용하고 *, *.com은 거부한다
+    private static final int MIN_FIXED_LABELS_WITH_WILDCARD = 2;
     // .env.example에 공개된 로컬 개발용 JWT secret. 운영에서 쓰면 누구나 토큰을 위조할 수 있다
     static final String LOCAL_EXAMPLE_JWT_SECRET = "dGVyc2Vsb2ctbG9jYWwtZGV2LW9ubHktand0LXNlY3JldC1kby1ub3QtdXNlLWluLXByb2Q=";
 
@@ -68,9 +70,43 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
 
     private static void validateCorsOriginPatterns(Binder binder) {
         String[] patterns = binder.bind(SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY, String[].class).orElse(new String[0]);
-        if (Arrays.stream(patterns).anyMatch(pattern -> WILDCARD_ORIGIN_PATTERN.equals(pattern.trim()))) {
-            throw new IllegalStateException("APP_CORS_ALLOWED_ORIGIN_PATTERNS에 '*'는 사용할 수 없습니다");
+        if (Arrays.stream(patterns).anyMatch(ProdEnvironmentValidator::isTooBroadOriginPattern)) {
+            throw new IllegalStateException("APP_CORS_ALLOWED_ORIGIN_PATTERNS의 호스트 와일드카드는 'https://*.example.com'처럼 맨 왼쪽 라벨에만, 오른쪽에 고정 라벨 2개 이상과 함께 쓸 수 있습니다");
         }
+    }
+
+    /**
+     * credentials 허용 CORS에서 사실상 모든(또는 아무나 등록할 수 있는) Origin을 허용하게 되는 패턴인지.
+     * 호스트의 와일드카드는 맨 왼쪽 라벨에만 허용하고, 그 오른쪽 라벨은 모두 와일드카드 없는(비어 있지 않은) 고정 라벨이 2개 이상이어야 한다.
+     * 오른쪽이나 가운데 라벨의 와일드카드는 등록 가능 도메인 자체를 바꿀 수 있어(남이 등록한 도메인과 일치) 거부한다.
+     * 거부: {@code *}, {@code https://*}, {@code *:*}, {@code https://*:*}, {@code https://*.com}, {@code https://*example.com},
+     * {@code https://example.*}, {@code https://www.example.*}, {@code https://app.*.com}.
+     * 허용: {@code https://*.example.com}, {@code https://*.app.example.com}, {@code http://localhost:*}(포트만 와일드카드).
+     * 한계: {@code https://*.co.kr}처럼 공개 접미사 아래 와일드카드는 구분하지 않는다.
+     */
+    static boolean isTooBroadOriginPattern(String pattern) {
+        String host = pattern.trim();
+        int schemeEnd = host.indexOf(SCHEME_SEPARATOR);
+        if (schemeEnd >= 0) {
+            host = host.substring(schemeEnd + SCHEME_SEPARATOR.length());
+        }
+        // IPv6 리터럴([::1])은 와일드카드가 없으므로 포트 제거 대상에서 뺀다
+        if (!host.startsWith("[")) {
+            int portStart = host.indexOf(':');
+            if (portStart >= 0) {
+                host = host.substring(0, portStart);
+            }
+        }
+        if (!host.contains(WILDCARD)) {
+            return false;
+        }
+        // limit -1: 끝의 빈 라벨(example.com.)도 남겨 빈 라벨로 거부한다
+        String[] labels = host.split("\\.", -1);
+        long fixedLabelsRight = Arrays.stream(labels, 1, labels.length)
+                .filter(label -> !label.isEmpty() && !label.contains(WILDCARD))
+                .count();
+        // 맨 왼쪽을 뺀 모든 라벨이 고정 라벨이어야 하고, 그 수가 최소 개수 이상이어야 한다
+        return fixedLabelsRight != labels.length - 1 || fixedLabelsRight < MIN_FIXED_LABELS_WITH_WILDCARD;
     }
 
     private static boolean isMissing(String value) {

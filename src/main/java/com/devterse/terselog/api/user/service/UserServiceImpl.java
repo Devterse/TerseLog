@@ -1,10 +1,10 @@
 package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
-import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
+import com.devterse.terselog.api.auth.repository.LoginAttemptRepository.AttemptResult;
 import com.devterse.terselog.api.auth.security.SecurityUtil;
+import com.devterse.terselog.api.auth.service.SessionRevocationService;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.dto.request.ChangePassword;
@@ -21,8 +21,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -36,8 +34,8 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final ChatMemberRepository chatMemberRepository;
     private final PasswordEncoder passwordEncoder;
-    private final RefreshTokenRepository refreshTokenRepository;
     private final LoginAttemptRepository loginAttemptRepository;
+    private final SessionRevocationService sessionRevocationService;
 
     //사용자 가입
     @Override
@@ -88,7 +86,7 @@ public class UserServiceImpl implements UserService {
         User user = findUser(id);
         user.withdraw();
         chatMemberRepository.deactivateAllByUserId(id, LocalDateTime.now());
-        deleteRefreshTokensAfterCommit(id);
+        sessionRevocationService.deleteRefreshTokensAfterCommit(id);
     }
 
     //사용자 수정 (본인 또는 관리자)
@@ -123,9 +121,15 @@ public class UserServiceImpl implements UserService {
 
         // 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하지 못하게, 비교 전에 시도를 먼저 센다(로그인 잠금과 같은 한도·기간).
         // 실패는 여기서 이미 셌으므로 따로 기록하지 않고, 확인에 성공하면 초기화한다.
-        // 한계: 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하면 본인도 그동안 비밀번호를 바꿀 수 없다(로그인 잠금 DoS와 같은 성격, 미해결)
+        // 한도를 처음 넘으면 그 회원의 모든 세션을 끊는다. 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하는 것을 막기 위해서다
+        // (탈취자도 쫓겨나고, 본인은 다시 로그인한 뒤 잠금이 풀리면 바꿀 수 있다).
+        // 이 요청은 429 예외로 롤백되므로 세션 무효화는 별도 트랜잭션(REQUIRES_NEW)으로 먼저 커밋한다.
         String attemptKey = LoginAttemptRepository.passwordChangeKey(id);
-        if (!loginAttemptRepository.tryAttempt(attemptKey)) {
+        AttemptResult attempt = loginAttemptRepository.attempt(attemptKey);
+        if (attempt != AttemptResult.ALLOWED) {
+            if (attempt == AttemptResult.LOCKED_NOW) {
+                revokeAllSessions(id);
+            }
             throw UserException.passwordChangeLocked();
         }
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
@@ -139,31 +143,23 @@ public class UserServiceImpl implements UserService {
         // 커밋과 일괄 삭제 사이에 /refresh로 새로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
         // editUser와 동시에 실행되면 User의 @Version으로 한쪽이 409가 되어 password·tokenVersion이 덮어써지지 않는다.
         user.increaseTokenVersion();
-        deleteRefreshTokensAfterCommit(id);
+        sessionRevocationService.deleteRefreshTokensAfterCommit(id);
         return UserResponse.of(user);
     }
 
     @Override
-    public UserResponse getCurrentUser(CustomUserDetails userDetails) {
-        if (userDetails == null) {
-            throw AuthException.unauthorizedAccess();
-        }
-        return UserResponse.of(findUser(userDetails.getUserId()));
+    public UserResponse getCurrentUser() {
+        return UserResponse.of(findUser(SecurityUtil.getLoginUserId()));
     }
 
-    //회원의 Refresh Token 일괄 삭제를 커밋 후로 미룬다. 롤백되면 실행하지 않는다.
-    private void deleteRefreshTokensAfterCommit(Long userId) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                // 실패해도 /refresh의 토큰 버전 비교(비밀번호 변경)와 회원 없음 401(탈퇴)로 막히므로 커밋된 요청을 실패시키지 않는다
-                try {
-                    refreshTokenRepository.deleteAllByUserId(userId);
-                } catch (RuntimeException e) {
-                    log.error("Refresh Token 일괄 삭제 실패: userId={}", userId, e);
-                }
-            }
-        });
+    //실패해도(동시 수정 충돌 등) 잠금 응답은 그대로 보낸다. 무효화되지 않은 세션은 다음 잠금 기간에 다시 시도된다
+    private void revokeAllSessions(Long userId) {
+        try {
+            sessionRevocationService.revokeAllSessions(userId);
+            log.warn("비밀번호 변경 시도 한도 초과로 모든 세션 무효화: userId={}", userId);
+        } catch (RuntimeException e) {
+            log.error("비밀번호 변경 잠금의 세션 무효화 실패: userId={}", userId, e);
+        }
     }
 
     private User findUser(Long id) {

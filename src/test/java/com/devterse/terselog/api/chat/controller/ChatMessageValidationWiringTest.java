@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.chat.controller;
 
-import com.devterse.terselog.api.auth.jwt.JwtHandshakeInterceptor;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.auth.security.WebSocketAuthInterceptor;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
@@ -42,8 +41,10 @@ class ChatMessageValidationWiringTest {
     @org.springframework.web.servlet.config.annotation.EnableWebMvc
     @Import(WebSocketConfig.class)
     static class TestConfig {
-        @Bean JwtHandshakeInterceptor jwtHandshakeInterceptor() { return mock(JwtHandshakeInterceptor.class); }
         @Bean WebSocketAuthInterceptor webSocketAuthInterceptor() { return mock(WebSocketAuthInterceptor.class); }
+        @Bean com.devterse.terselog.api.chat.exception.StompErrorHandler stompErrorHandler() {
+            return new com.devterse.terselog.api.chat.exception.StompErrorHandler(tools.jackson.databind.json.JsonMapper.builder().build());
+        }
         @Bean ChatService chatService() { return mock(ChatService.class); }
         @Bean ChatController chatController(ChatService chatService) { return new ChatController(chatService); }
     }

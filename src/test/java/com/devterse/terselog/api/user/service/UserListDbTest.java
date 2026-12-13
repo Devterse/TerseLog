@@ -37,6 +37,7 @@ class UserListDbTest {
     @Autowired UserService userService;
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
+    @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
     @MockitoBean LoginAttemptRepository loginAttemptRepository;
 
     private User newUser() {

@@ -53,6 +53,15 @@ class GlobalExceptionHandlerTest {
                     new RuntimeException("Duplicate entry 'x' for key 'UK_secret_constraint' SQL [insert into tb_user]"));
         }
 
+        @PostMapping("/conflict-input")
+        public void conflictInput() {
+            SQLException sql = new SQLException("Duplicate entry 'secret@example.com' for key 'uk_user_email'", "23000", 1062);
+            throw new DataIntegrityViolationException("could not execute statement [Duplicate entry 'secret@example.com'] [insert into tb_user]",
+                    new org.hibernate.exception.ConstraintViolationException("could not execute statement", sql,
+                            "insert into tb_user (email) values ('secret@example.com')",
+                            org.hibernate.exception.ConstraintViolationException.ConstraintKind.UNIQUE, "uk_user_email"));
+        }
+
         @PostMapping("/optimistic")
         public void optimistic() {
             throw new ObjectOptimisticLockingFailureException("com.devterse.terselog.api.user.entity.User", 1L);
@@ -114,6 +123,16 @@ class GlobalExceptionHandlerTest {
                 .andExpect(content().string(not(containsString("UK_secret_constraint"))))
                 .andExpect(content().string(not(containsString("Duplicate"))))
                 .andExpect(content().string(not(containsString("insert into"))));
+    }
+
+    @Test
+    @DisplayName("제약 위반 로그에는 예외 클래스명·제약 이름·SQL 오류 코드만 남고 입력값·SQL은 남지 않는다")
+    void dataIntegrityViolation_logHasNoInput(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/conflict-input")).andExpect(status().isConflict());
+
+        org.assertj.core.api.Assertions.assertThat(output.getAll())
+                .contains("uk_user_email", "1062")
+                .doesNotContain("secret@example.com", "insert into", "Duplicate entry");
     }
 
     @Test

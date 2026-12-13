@@ -20,6 +20,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 class ChatControllerExceptionHandlerTest {
 
     ChatController controller = new ChatController(mock(ChatService.class));
@@ -92,5 +93,18 @@ class ChatControllerExceptionHandlerTest {
         assertThat(res.toString()).doesNotContain("db password leaked");
         assertThat(res.getMessage()).doesNotContain("db password leaked");
         assertThat(res.getData()).isNull();
+    }
+
+    @Test
+    @DisplayName("DB 충돌은 DATA_CONFLICT(1003, 409)를 응답하고 로그에 입력값이 담긴 원문을 남기지 않는다")
+    void handleDataConflict_logsNoRawMessage(org.springframework.boot.test.system.CapturedOutput output) {
+        var ex = new org.springframework.dao.DataIntegrityViolationException("Duplicate entry 'secret-input-xyz' for key 'uk_x'");
+
+        ResponseDto<Void> res = controller.handleDataConflict(ex);
+
+        assertThat(res.isSuccess()).isFalse();
+        assertThat(res.getCode()).isEqualTo(ResponseCode.DATA_CONFLICT.getCode());
+        assertThat(res.getStatus()).isEqualTo(409);
+        assertThat(output.getAll()).doesNotContain("secret-input-xyz").contains("exception=");
     }
 }

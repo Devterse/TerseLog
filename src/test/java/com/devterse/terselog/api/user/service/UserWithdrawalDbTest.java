@@ -50,6 +50,7 @@ class UserWithdrawalDbTest {
     @Autowired CustomUserDetailsService customUserDetailsService;
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
+    @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
     @MockitoBean LoginAttemptRepository loginAttemptRepository;
 
     String suffix;

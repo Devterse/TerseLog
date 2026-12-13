@@ -1,8 +1,8 @@
 package com.devterse.terselog.api.config;
 
-import com.devterse.terselog.api.auth.jwt.JwtHandshakeInterceptor;
 import com.devterse.terselog.api.auth.security.WebSocketAuthInterceptor;
 import com.devterse.terselog.api.chat.constants.ChatChannelType;
+import com.devterse.terselog.api.chat.exception.StompErrorHandler;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -10,31 +10,36 @@ import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
-import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
-    private final JwtHandshakeInterceptor jwtHandshakeInterceptor;
     private final WebSocketAuthInterceptor webSocketAuthInterceptor;
+    private final StompErrorHandler stompErrorHandler;
     // HTTP CORS(SecurityConfig)와 같은 설정값을 쓴다. 비어 있으면 같은 Origin만 허용한다
     private final String[] allowedOriginPatterns;
 
-    public WebSocketConfig(JwtHandshakeInterceptor jwtHandshakeInterceptor,
-                           WebSocketAuthInterceptor webSocketAuthInterceptor,
+    public WebSocketConfig(WebSocketAuthInterceptor webSocketAuthInterceptor,
+                           StompErrorHandler stompErrorHandler,
                            @Value("${" + SecurityConfig.CORS_ALLOWED_ORIGIN_PATTERNS_KEY + ":}") String[] allowedOriginPatterns) {
-        this.jwtHandshakeInterceptor = jwtHandshakeInterceptor;
         this.webSocketAuthInterceptor = webSocketAuthInterceptor;
+        this.stompErrorHandler = stompErrorHandler;
         this.allowedOriginPatterns = allowedOriginPatterns;
     }
 
+    /**
+     * 핸드셰이크는 토큰 없이 허용하고 Origin만 검사한다. 인증은 STOMP CONNECT 프레임의 Authorization 헤더로
+     * {@link WebSocketAuthInterceptor}가 한다. 브라우저는 핸드셰이크에 헤더를 못 붙이고, 쿼리(?token=)는 SockJS가
+     * 모든 전송 URL에 붙여 프록시 접근 로그에 남기 때문이다.
+     * 인터셉터가 거부하면 {@link StompErrorHandler}가 ERROR 프레임 message 헤더에 오류 코드를 넣는다.
+     */
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/ws-chat")
-                .addInterceptors(jwtHandshakeInterceptor)
                 .setAllowedOriginPatterns(allowedOriginPatterns)
                 .withSockJS();
+        registry.setErrorHandler(stompErrorHandler);
     }
 
     @Override
