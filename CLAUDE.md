@@ -45,6 +45,56 @@ com.devterse.terselog
 도메인 패키지 내부:
 `controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constants / exception`
 
+### 패키지 구조 규칙 (모든 패키지에 적용)
+규칙의 근거는 원칙이고, 계층표는 원칙을 이 프로젝트에 적용한 결과다. 표에 없는 상황은 원칙과 `.claude/analysis-procedure.md`로 판단한다.
+
+**원칙 (왜)**
+| 원칙 | 내용 |
+|---|---|
+| 안정된 쪽으로 의존(SDP) | 많이 기대지는 모듈일수록 다른 모듈을 적게 안다. 그래야 위층 변경이 바닥까지 퍼지지 않는다 |
+| 순환 금지(ADP) | 서로 아는 모듈은 따로 이해·수정·분리할 수 없다 |
+| 단일 책임(SRP) | 한 클래스는 한 도메인의 이유로만 바뀐다 |
+| 개방-폐쇄(OCP) | 기능을 더할 때 기반 모듈을 고치지 않는다 |
+| 코드 구조 6기준 | 간결함, 유지보수 용이, 가독성, 과한 추상화 금지, 과한 분산 금지, 직관성 |
+
+**적용: 계층표 (위에서 아래로만 의존)**
+| 층 | 패키지 | 의존해도 되는 대상 | 이유 |
+|---|---|---|---|
+| 조립 | `config` | 모든 패키지 | 빈 조립·설정의 시작점. 아무도 config를 의존하지 않는다 |
+| 상위 도메인 | `comment` | post, board, user, common | 댓글은 글·작성자에 속한다 |
+| | `post` | board, user, common | 글은 게시판·작성자에 속한다 |
+| | `chat` | user, common | 멤버·보낸 사람이 회원이다 |
+| | `image` | common | 업로드한 사람은 인증 정보로만 안다 |
+| 중간 도메인 | `board` | common | 게시판은 글을 모른다 |
+| 인증 | `auth` | user, common | 로그인·토큰은 회원을 알아야 한다 |
+| 기반 도메인 | `user` | common | 거의 모든 도메인이 기대므로 가장 안정적이어야 한다 |
+| 공통 | `common` | 없음 | 모든 도메인이 쓰는 도구 |
+
+새 도메인을 추가하면 이 표에 층·의존 대상·이유를 넣고 ArchUnit 테스트(`ArchitectureTest`)의 계층 정의도 함께 고친다.
+
+**패턴 (자주 생기는 상황의 정답)**
+| 상황 | 패턴 | 예 |
+|---|---|---|
+| A의 자원을 B 기준으로 보여 줌("내 글") | 컨트롤러는 **자원(A)의 도메인**에 둔다. URL과 패키지 위치는 별개다 | `/users/me/posts` → post 패키지 |
+| A가 바뀌면 B·C도 정리해야 함(탈퇴·삭제) | A는 **도메인 이벤트만 발행**하고, B·C가 리스너로 자기 정리를 한다(같은 트랜잭션의 동기 `@EventListener`) | 탈퇴 → 채팅 퇴장, 토큰 삭제 |
+| A의 흐름이 B의 정책·저장소를 씀 | 그 흐름이 **사실 B의 일인지** 먼저 의심하고, 맞으면 B로 옮긴다 | 비밀번호 변경의 시도 제한·세션 무효화 → auth |
+| 상위가 하위 정보를 함께 보여 줌 | 상위가 하위를 조회해 붙인다(정방향) | 글 응답에 작성자 닉네임 |
+| 하위가 상위 정보를 보여 줘야 함 | 하위가 상위를 부르지 않는다. 상위 도메인에 API를 두거나 상위가 값을 붙인다 | 회원 프로필의 글 수 → post 쪽 API |
+| 여러 도메인이 쓰는 도구·DTO | `common`에 둔다. 한 도메인만 쓰면 그 도메인, 개념의 주인이 있으면 주인 도메인에 둔다 | `SecurityUtil` → common, 작성자 응답 → user |
+| 필터·인터셉터가 도메인 규칙을 확인해야 함 | 인프라는 인증만 하고, 도메인 규칙은 그 도메인 컴포넌트에 둔다 | 채팅방 멤버 확인 → chat |
+| 부모가 자식 존재만 확인 | 인정된 예외로 기록하거나 DB 제약으로 막는다 | 게시판 삭제 전 글 확인 |
+
+**자동 검사와 예외** (이 항목이 자동 검사 규칙의 원본이다. 다른 문서는 여기를 참조한다)
+- `src/test/java/com/devterse/terselog/ArchitectureTest.java`(ArchUnit)가 검사한다. 어기면 테스트와 CI가 실패한다.
+  - **계층 방향**: 계층표에 없는 방향의 의존을 금지한다. 계층표는 순환이 없으므로 새 패키지 순환도 이 규칙에 걸린다.
+  - **패키지 소속**: `api` 아래 모든 클래스는 계층표의 패키지에 속해야 한다. 새 도메인 패키지는 계층표와 `ArchitectureTest`에 먼저 추가한다.
+  - 패키지 순환 전용 규칙은 기존 위반이 0이 되면 동결 없이 추가한다.
+- 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록되어 있다. 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
+- **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
+- 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
+- 임시 예외: 여러 도메인이 쓰는 보안 도구(`SecurityUtil`, `CustomUserDetails`, `AuthException`)는 목표상 `common`에 있어야 하며, 옮기기 전까지 이 셋에 대한 의존은 허용한다(단, `common`에서의 의존은 허용하지 않는다: 바닥 층이 auth를 알면 순환이 검사를 빠져나간다). 옮길 때 주의: `SecurityUtil`이 `user.constants.Role`과 `AuthConstants`를 쓰므로 그대로 옮기면 common → user·auth 위반이 된다(역할 확인 방식을 함께 정리한다).
+- 현재 위반 목록과 분석 방법은 `.claude/analysis-procedure.md` 4장에 있다. 정리 전까지 기존 위반을 새 코드의 선례로 삼지 않는다.
+
 ## 코드 규칙
 
 ### 응답
@@ -66,7 +116,7 @@ com.devterse.terselog
 
 ### 엔티티 / JPA
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
-- `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `incrementViewCount()`). setter는 쓰지 않는다.
+- `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
@@ -80,9 +130,9 @@ com.devterse.terselog
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
-- **스키마는 Flyway로만 바꾼다**(모든 프로필 `ddl-auto=validate`). 엔티티를 바꾸면 `src/main/resources/db/migration/V{n}__설명.sql`을 새로 추가한다. 적용된 파일(V1 포함)은 고치지 않는다(체크섬 실패). 빈 DB는 `V1__baseline.sql`부터 실행하고, Flyway 도입 전 테이블이 있던 DB는 `baseline-on-migrate`로 V1 기준점만 기록한다. `clean`은 막혀 있다(`clean-disabled=true`). 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 때는 DEFAULT를 주거나 채운 뒤 바꾸고, `@Enumerated(STRING)` enum에 상수를 추가하면 ENUM 컬럼 `MODIFY`도 함께 넣는다(Hibernate가 MariaDB ENUM 타입으로 매핑).
+- **스키마는 Flyway로만 바꾼다**(모든 프로필 `ddl-auto=validate`). 엔티티를 바꾸면 `src/main/resources/db/migration/V{n}__설명.sql`을 새로 추가한다. 적용된 파일(V1 포함)은 고치지 않는다(체크섬 실패). 빈 DB는 `V1__baseline.sql`부터 실행하고, Flyway 도입 전 테이블이 있던 DB는 `baseline-on-migrate`로 V1 기준점만 기록한다. `clean`은 막혀 있다(`clean-disabled=true`). 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 때는 DEFAULT를 주거나 채운 뒤 바꾼다.
 - **목록 인덱스**: 목록·페이징 쿼리는 `WHERE` 등치 컬럼 → `ORDER BY` 컬럼(+ 순서 고정용 `id`) 순서의 복합 인덱스를 둔다(`V2__list_indexes.sql`). 새 목록 쿼리·정렬 기준을 추가하면 `EXPLAIN`에 `Using filesort`·`type=ALL`이 없는지 확인하고, 필요하면 새 `V{n}`으로 추가한다(`CREATE INDEX IF NOT EXISTS`, 이름 `idx_{테이블}_{컬럼…}`). V1의 FK 단일 인덱스는 겹쳐도 이름으로 DROP하지 않는다. 원자 UPDATE되는 카운터(`like_cnt`·`comment_cnt`·`view_cnt`) 정렬에는 쓰기 비용 때문에 인덱스를 두지 않는다.
-- Flyway 주의: ENUM 컬럼(`@Enumerated(STRING)`, `user_roles.roles` 포함)에 상수를 추가하면 `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
+- Flyway ENUM·제약 주의: `@Enumerated(STRING)` 필드는 MariaDB ENUM 컬럼으로 매핑되므로, 상수를 추가하면(`user_roles.roles` 포함) `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
 
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
@@ -100,8 +150,7 @@ com.devterse.terselog
 - 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 페이지 응답은 `PageResponse<T>`(`content, page, size, totalElements, totalPages, first, last`, page는 요청 `PagingDto`와 같이 1부터)로 고정한다. 컨트롤러에서 `Page`를 그대로 반환하지 않는다(Spring Data가 PageImpl 직렬화 구조를 보장하지 않음).
-- 수정·삭제 권한은 `SecurityUtil.isOwnerOrAdmin(ownerId)`로 확인한다(예: `post.getUser().getId()`). 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`를 쓴다.
-- 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
+- 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다: `SecurityUtil.isOwnerOrAdmin(ownerId)`(예: `post.getUser().getId()`), 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
 - JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtConfig`(`@ConfigurationProperties`)로만 읽는다.
@@ -133,17 +182,18 @@ com.devterse.terselog
 - 프로필: 기본 = 로컬 개발(p6spy). `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다). `api.`에 Cloudflare 프록시(주황 구름)를 켜면 Caddy의 `trusted_proxies`에 Cloudflare 대역을 넣고 `CF-Connecting-IP`(또는 Cloudflare가 붙인 X-Forwarded-For)를 실제 IP로 쓰도록 설정해야 한다. 안 하면 모든 요청이 Cloudflare IP로 보여 IP 기반 로그인 잠금·조회수 중복 방지가 잘못 동작한다.
 - CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다. prod는 호스트 와일드카드를 **맨 왼쪽 라벨에만** 허용하고, 그 오른쪽은 모두 와일드카드 없는 고정 라벨이 2개 이상이어야 한다. 어기면 기동 시 거부한다(`*`, `https://*`, `*:*`, `https://*.com`, `https://example.*`, `https://www.example.*`, `https://app.*.com` 거부, `https://*.example.com` 허용).
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
-- DB 제약 위반(`DataIntegrityViolationException`)은 409(`1003`)로 응답한다. 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다.
+- 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다.
 
 ## 테스트
-- JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`)를 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
+- JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`)을 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
 - 여러 도메인이 쓰는 테스트 도우미(`RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
 - `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
 - CI 서비스 컨테이너는 command를 못 바꿔 서버 collation이 이미지 기본값이지만, 테이블은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정해 만든다(로컬 compose와 같음). CI DB는 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 잡는다. 현재 코드는 DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
-- 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다.
+- 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다. 예외: ArchUnit 규칙(`ArchitectureTest`)은 엔진이 `@DisplayName`을 지원하지 않아 필드명(영문) + 주석 + `.as("한국어")`로 설명한다.
+- 구조 검사: `ArchitectureTest`(ArchUnit)는 모든 테스트 실행에 포함된다. 동결 기록 관리는 "패키지 구조 규칙 - 자동 검사와 예외"를 따른다.
 - `SecurityUtil`은 static이므로 테스트에서 `SecurityContextHolder`에 `CustomUserDetails` 인증을 세팅하고 `@AfterEach`에서 정리한다.
 
 ## 에이전트 팀 (`.claude/agents/`)
@@ -156,6 +206,7 @@ com.devterse.terselog
 
 - 흐름: `analyst → developer → (tester ∥ reviewer 병렬) → 수정 필요 시 developer로 돌아감(최대 2회)`
 - `/team-flow <요청>`으로 전체 흐름을 한 번에 실행한다(`.claude/skills/team-flow/SKILL.md`).
+- **판단 절차**: 원인 분석, "문제인가" 판단, 리뷰, 구조·의존 판단은 메인 세션과 모든 에이전트가 `.claude/analysis-procedure.md`를 따른다(규칙은 이 문서, 판단 방법은 그 문서). 결론(문제 있음/없음/조건부)을 먼저 말하고, "동작한다·흔하다·고치기 번거롭다"를 문제가 아니라는 근거로 쓰지 않는다.
 - 서브에이전트는 이전 대화를 보지 못하므로, 메인 세션이 요구사항·계획·변경 파일 목록을 프롬프트에 명시해 넘긴다.
 - 작업 트리에 미커밋 변경이 많으므로, reviewer와 tester의 범위는 `git diff` 전체가 아니라 **developer가 보고한 변경 파일**로 한다.
 - 간단한 수정(한두 파일, 원인이 명확한 경우)은 analyst 단계를 생략한다.
