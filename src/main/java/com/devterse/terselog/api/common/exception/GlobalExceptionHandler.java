@@ -22,7 +22,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 
-import java.sql.SQLException;
 import java.util.List;
 
 import static com.devterse.terselog.api.auth.constants.AuthCode.LOGIN_FAILURE;
@@ -32,10 +31,6 @@ import static com.devterse.terselog.api.image.constants.ImageCode.IMAGE_TOO_LARG
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    // MariaDB ER_CHECKREAD("Record has changed since last read"). 11.6+ 기본값인 innodb_snapshot_isolation=ON에서
-    // 트랜잭션이 읽은 뒤 다른 트랜잭션이 바꾼 행을 UPDATE하면 @Version 비교보다 먼저 이 오류가 난다
-    private static final int MARIADB_RECORD_CHANGED_ERROR = 1020;
 
     //비즈니스 예외 (의도된 예외이므로 스택트레이스 없이 기록)
     @ExceptionHandler(CustomException.class)
@@ -53,10 +48,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(VALIDATION_ERROR.getHttpStatus()).body(ResponseDto.of(VALIDATION_ERROR, errors));
     }
 
-    //요청 값 형식 오류 (타입 불일치)
+    //요청 값 형식 오류 (타입 불일치). 예외 메시지에 입력값이 담기므로 파라미터 이름과 기대 타입만 남긴다
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ResponseDto<Void>> handleBadRequest(MethodArgumentTypeMismatchException ex) {
-        log.warn(ex.getMessage());
+        Class<?> requiredType = ex.getRequiredType();
+        log.warn("[{}] 요청 값 형식 오류: parameter={}, requiredType={}", BAD_REQUEST.getCode(), ex.getName(),
+                requiredType == null ? null : requiredType.getSimpleName());
         return toResponse(BAD_REQUEST);
     }
 
@@ -75,10 +72,10 @@ public class GlobalExceptionHandler {
         return toResponse(IMAGE_TOO_LARGE);
     }
 
-    //multipart 요청이 아니거나 형식이 깨진 업로드 요청
+    //multipart 요청이 아니거나 형식이 깨진 업로드 요청. 고정 문구와 원인 예외 클래스명만 남긴다
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<ResponseDto<Void>> handleMultipart(MultipartException ex) {
-        log.warn(ex.getMessage());
+        log.warn("[{}] 업로드 요청을 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), ex.getMostSpecificCause().getClass().getSimpleName());
         return toResponse(BAD_REQUEST);
     }
 
@@ -93,7 +90,7 @@ public class GlobalExceptionHandler {
     //Hibernate·Spring이 분류하지 못한 JPA 예외. MariaDB의 동시 수정 충돌만 409로, 나머지는 500으로 응답한다
     @ExceptionHandler(JpaSystemException.class)
     public ResponseEntity<ResponseDto<Void>> handleJpaSystemException(JpaSystemException ex) {
-        if (ex.getMostSpecificCause() instanceof SQLException sqlEx && sqlEx.getErrorCode() == MARIADB_RECORD_CHANGED_ERROR) {
+        if (DataConflictLogs.isRecordChanged(ex)) {
             return handleDataConflict(ex);
         }
         return handleException(ex);
@@ -117,7 +114,9 @@ public class GlobalExceptionHandler {
                     .headers(errorResponse.getHeaders())
                     .body(ResponseDto.of(codeData));
         }
-        log.error(ex.getMessage(), ex);
+        // 로그 줄은 고정 문구 + 클래스명으로 남긴다(예전처럼 메시지를 한 줄 더 찍지 않음). 진단을 위해 예외 객체를 넘기므로
+        // 스택 첫 줄·Caused by에는 예외 메시지가 그대로 남는다(500은 원인 파악이 우선)
+        log.error("[{}] 처리되지 않은 예외: {}", INTERNAL_ERROR.getCode(), ex.getClass().getName(), ex);
         return toResponse(INTERNAL_ERROR);
     }
 

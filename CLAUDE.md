@@ -34,7 +34,7 @@ com.devterse.terselog
 └── api/
     ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
     ├── user/     회원 CRUD, 비밀번호 변경
-    ├── board/    게시판 (등록/수정/삭제는 ADMIN)
+    ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
     ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
@@ -58,10 +58,10 @@ com.devterse.terselog
 - `GlobalExceptionHandler` 처리 방식:
   - `CustomException`은 warn 로그를 남기고 `CodeData`의 상태 코드로 응답한다.
   - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
-  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다.
+  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다. 1020 판별(`JpaSystemException`)은 `DataConflictLogs.isRecordChanged`를 HTTP와 채팅(STOMP)이 함께 쓴다.
   - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`), multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
-  - 그 외 예외는 500으로 응답한다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
+  - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다(채팅도 같음). 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
 
 ### 엔티티 / JPA
@@ -81,6 +81,7 @@ com.devterse.terselog
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
 - **스키마는 Flyway로만 바꾼다**(모든 프로필 `ddl-auto=validate`). 엔티티를 바꾸면 `src/main/resources/db/migration/V{n}__설명.sql`을 새로 추가한다. 적용된 파일(V1 포함)은 고치지 않는다(체크섬 실패). 빈 DB는 `V1__baseline.sql`부터 실행하고, Flyway 도입 전 테이블이 있던 DB는 `baseline-on-migrate`로 V1 기준점만 기록한다. `clean`은 막혀 있다(`clean-disabled=true`). 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 때는 DEFAULT를 주거나 채운 뒤 바꾸고, `@Enumerated(STRING)` enum에 상수를 추가하면 ENUM 컬럼 `MODIFY`도 함께 넣는다(Hibernate가 MariaDB ENUM 타입으로 매핑).
+- **목록 인덱스**: 목록·페이징 쿼리는 `WHERE` 등치 컬럼 → `ORDER BY` 컬럼(+ 순서 고정용 `id`) 순서의 복합 인덱스를 둔다(`V2__list_indexes.sql`). 새 목록 쿼리·정렬 기준을 추가하면 `EXPLAIN`에 `Using filesort`·`type=ALL`이 없는지 확인하고, 필요하면 새 `V{n}`으로 추가한다(`CREATE INDEX IF NOT EXISTS`, 이름 `idx_{테이블}_{컬럼…}`). V1의 FK 단일 인덱스는 겹쳐도 이름으로 DROP하지 않는다. 원자 UPDATE되는 카운터(`like_cnt`·`comment_cnt`·`view_cnt`) 정렬에는 쓰기 비용 때문에 인덱스를 두지 않는다.
 - Flyway 주의: ENUM 컬럼(`@Enumerated(STRING)`, `user_roles.roles` 포함)에 상수를 추가하면 `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
 
 ### 인증 / 권한
@@ -120,7 +121,7 @@ com.devterse.terselog
 - `WebSocketAuthInterceptor`는 CONNECT에서 JWT(서명·만료·탈퇴·tokenVersion)를 검증하고 세션 속성에 `userId`·`tokenVersion`·`tokenExpiresAt`(exp)를 저장한다. 실패하거나 이미 인증된 세션의 재CONNECT면 ERROR 후 연결을 끊는다. SUBSCRIBE·SEND마다 exp가 지났는지와 회원의 현재 `tokenVersion`·탈퇴 여부를 다시 확인해 거부한다(토큰 문제는 모두 `a012`). 한계: 이미 구독 중인 방의 수신은 서버가 세션을 끊지 않아 계속된다.
 - STOMP ERROR 프레임은 `StompErrorHandler`(`WebSocketConfig.setErrorHandler`)가 만든다. 원인이 `CustomException`이면 `message` 헤더에 오류 코드, 본문에 `ResponseDto` JSON(`content-type:application/json`)을 담고, 그 외 예외는 고정 문구("요청을 처리할 수 없습니다")만 보낸다(클래스명·스택 미노출). 클라이언트 규칙: `a012`(토큰 없음·위조·만료·버전 불일치·탈퇴)면 토큰을 갱신해 다시 연결하고(갱신도 401이면 재로그인), `ch003`(방 권한 없음, `/sub` 직접 전송 등)과 그 밖의 코드는 재연결하지 않고 오류를 표시한다.
 - `WebSocketAuthInterceptor`: 클라이언트 명령은 화이트리스트(CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT, ACK, NACK)만 허용하고, MESSAGE 타입은 `/pub/` 목적지만, SUBSCRIBE는 활성 멤버의 `/sub/chat/room/{id}`와 인증 사용자의 `/user/queue/errors`만 허용한다. 브로커(`/sub`)로 직접 보내는 경로를 열지 않는다.
-- 메시지 처리 오류는 `ChatController`의 `@MessageExceptionHandler` + `@SendToUser("/queue/errors", broadcast = false)`로 보낸 사람에게만 `ResponseDto`로 전달한다(클라이언트는 `/user/queue/errors`를 구독). 검증 실패 1001, DB 충돌 1003.
+- 메시지 처리 오류는 `ChatController`의 `@MessageExceptionHandler` + `@SendToUser("/queue/errors", broadcast = false)`로 보낸 사람에게만 `ResponseDto`로 전달한다(클라이언트는 `/user/queue/errors`를 구독). 검증 실패 1001, DB 충돌 1003(HTTP와 같은 기준: 제약 위반·낙관적 락·데드락/락 실패·MariaDB 1020).
 - 방을 만든 사람은 멤버로 등록된다. 채팅 REST API는 `ResponseDto` + `ChatCode`(`ch` 접두사)를 쓴다.
 - Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 `GenericJacksonJsonRedisSerializer`에 넘겨 쓴다(`RedisConfig`, default typing 없음 → `@class` 없음). 자체 매퍼를 만들지 않는다(날짜 형식이 달라진다).
 - 미완성: 채팅방 목록 조회(엔드포인트 없음 — 항상 빈 목록을 주던 임시 API는 제거, `GET /api/v1/rooms`는 405), 개톡/단톡 생성, 나가기, 메시지 목록 조회, 커밋 후 Redis 발행 실패 시 보낸 사람 통지.

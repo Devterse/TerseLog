@@ -93,6 +93,20 @@ class GlobalExceptionHandlerTest {
             throw new JpaSystemException(new RuntimeException("jpa", new SQLException("other", "HY000", 1213)));
         }
 
+        @PostMapping("/boom")
+        public void boom() {
+            throw new IllegalStateException("secret-input-xyz");
+        }
+
+        @org.springframework.web.bind.annotation.GetMapping("/param")
+        public void param(@org.springframework.web.bind.annotation.RequestParam("page") int page) {
+        }
+
+        @PostMapping("/not-multipart-secret")
+        public void notMultipartSecret() {
+            throw new MultipartException("secret-input-xyz", new IllegalArgumentException("secret-input-xyz"));
+        }
+
         @PostMapping("/body")
         public void body(@RequestBody Body body) {
         }
@@ -262,5 +276,52 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.data[0].message").value(com.devterse.terselog.api.common.dto.ValidationError.BINDING_FAILURE_MESSAGE))
                 .andExpect(content().string(not(containsString("java.lang"))))
                 .andExpect(content().string(not(containsString("NumberFormatException"))));
+    }
+
+    // 로그 줄(첫 줄)만 추린다. 스택 트레이스에는 예외 메시지가 나올 수 있어 줄 단위로 검증한다
+    private static String lineContaining(String all, String marker) {
+        return java.util.Arrays.stream(all.split("\\R")).filter(l -> l.contains(marker)).findFirst().orElse("");
+    }
+
+    @Test
+    @DisplayName("500은 코드 2000이고 로그 줄에 고정 문구와 클래스명만 있고 예외 메시지 원문은 없다")
+    void unhandled_500_logLineHasNoMessage(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/boom"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("2000"))
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(content().string(not(containsString("secret-input-xyz"))));
+
+        String line = lineContaining(output.getAll(), "처리되지 않은 예외");
+        org.assertj.core.api.Assertions.assertThat(line)
+                .contains("[2000] 처리되지 않은 예외: java.lang.IllegalStateException")
+                .doesNotContain("secret-input-xyz");
+        org.assertj.core.api.Assertions.assertThat(output.getAll()).contains("IllegalStateException");   // 스택은 남는다
+    }
+
+    @Test
+    @DisplayName("@RequestParam 타입 불일치는 400, 1000이고 로그에 파라미터 이름·기대 타입만 있고 입력값은 없다")
+    void typeMismatch_logHasNoInput(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/param").param("page", "secret-input-xyz"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(content().string(not(containsString("secret-input-xyz"))));
+
+        org.assertj.core.api.Assertions.assertThat(output.getAll())
+                .contains("parameter=page")
+                .doesNotContain("secret-input-xyz");
+    }
+
+    @Test
+    @DisplayName("Multipart 오류 로그에는 원인 클래스명만 있고 메시지 원문은 없다")
+    void multipart_logHasNoMessage(org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        mockMvc.perform(post("/not-multipart-secret"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1000"));
+
+        org.assertj.core.api.Assertions.assertThat(output.getAll())
+                .contains("IllegalArgumentException")
+                .doesNotContain("secret-input-xyz");
     }
 }

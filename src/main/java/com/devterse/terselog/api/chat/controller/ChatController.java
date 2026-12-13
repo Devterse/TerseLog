@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.converter.MessageConversionException;
@@ -27,6 +28,7 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
 import org.springframework.messaging.simp.annotation.SendToUser;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -99,19 +101,28 @@ public class ChatController {
         return ResponseDto.of(BAD_REQUEST);
     }
 
-    //DB 제약 위반, @Version 낙관적 락 실패 (HTTP GlobalExceptionHandler와 같은 의미). DB 상세는 응답에 노출하지 않고, 로그에도 입력값이 담긴 오류 원문 대신 클래스명·제약 이름·SQL 오류 코드만 남긴다
-    @MessageExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
+    //DB 제약 위반, @Version 낙관적 락 실패, 데드락·락 대기 시간 초과 (HTTP GlobalExceptionHandler와 같은 기준). DB 상세는 응답에 노출하지 않고, 로그에도 입력값이 담긴 오류 원문 대신 클래스명·제약 이름·SQL 오류 코드만 남긴다
+    @MessageExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class, PessimisticLockingFailureException.class})
     @SendToUser(destinations = ChatChannelType.ERROR_QUEUE, broadcast = false)
     public ResponseDto<Void> handleDataConflict(DataAccessException ex) {
         log.warn("[{}] 데이터 충돌: {}", DATA_CONFLICT.getCode(), DataConflictLogs.describe(ex));
         return ResponseDto.of(DATA_CONFLICT);
     }
 
+    //분류되지 않은 JPA 예외. MariaDB 동시 수정 충돌(1020)만 1003, 나머지는 500 (HTTP와 같은 기준)
+    @MessageExceptionHandler(JpaSystemException.class)
+    @SendToUser(destinations = ChatChannelType.ERROR_QUEUE, broadcast = false)
+    public ResponseDto<Void> handleJpaSystemException(JpaSystemException ex) {
+        return DataConflictLogs.isRecordChanged(ex) ? handleDataConflict(ex) : handleException(ex);
+    }
+
     //그 외 예외 (상세는 노출하지 않는다)
     @MessageExceptionHandler(Exception.class)
     @SendToUser(destinations = ChatChannelType.ERROR_QUEUE, broadcast = false)
     public ResponseDto<Void> handleException(Exception ex) {
-        log.error(ex.getMessage(), ex);
+        // 로그 줄은 고정 문구 + 클래스명으로 남긴다(예전처럼 메시지를 한 줄 더 찍지 않음). 진단을 위해 예외 객체를 넘기므로
+        // 스택 첫 줄·Caused by에는 예외 메시지가 그대로 남는다(500은 원인 파악이 우선)
+        log.error("[{}] 처리되지 않은 예외: {}", INTERNAL_ERROR.getCode(), ex.getClass().getName(), ex);
         return ResponseDto.of(INTERNAL_ERROR);
     }
 }
