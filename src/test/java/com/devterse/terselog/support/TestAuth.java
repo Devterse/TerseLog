@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.auth.security;
+package com.devterse.terselog.support;
 
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
 import com.devterse.terselog.api.user.constants.Role;

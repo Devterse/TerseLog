@@ -12,9 +12,9 @@ import org.springframework.data.domain.Pageable;
 public interface PostService {
 
     Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable);
-    PostResponse save(Long boardId, PostCreate postCreate);
+    Long save(Long boardId, PostCreate postCreate);
     PostResponse get(Long postId, String clientIp);
-    PostResponse edit(Long postId, PostEdit postEdit);
+    void edit(Long postId, PostEdit postEdit);
     void delete(Long postId);
     PostLikeResponse like(Long postId);
     PostLikeResponse unlike(Long postId);

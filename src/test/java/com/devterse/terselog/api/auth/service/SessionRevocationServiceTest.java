@@ -12,7 +12,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -29,6 +31,7 @@ class SessionRevocationServiceTest {
 
     @Mock UserRepository userRepository;
     @Mock RefreshTokenRepository refreshTokenRepository;
+    @Mock PlatformTransactionManager transactionManager;
     @InjectMocks SessionRevocationService service;
 
     User user;
@@ -110,6 +113,42 @@ class SessionRevocationServiceTest {
         rollback();
         verifyNoInteractions(refreshTokenRepository);
         commit();
+        verify(refreshTokenRepository).deleteAllByUserId(1L);
+    }
+
+    @Test
+    @DisplayName("revokeAllSessionsOrDeleteRefresh는 성공하면 tokenVersion을 올리고 커밋 후 Refresh Token을 지우며 대체 삭제는 하지 않는다")
+    void revokeOrDelete_success() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+
+        service.revokeAllSessionsOrDeleteRefresh(1L);
+
+        assertThat(user.getTokenVersion()).isEqualTo(1);
+        verifyNoInteractions(refreshTokenRepository);
+        commit();
+        verify(refreshTokenRepository, times(1)).deleteAllByUserId(1L);
+    }
+
+    @Test
+    @DisplayName("revokeAllSessionsOrDeleteRefresh는 무효화가 실패하면 예외 없이 Refresh Token만 바로 삭제한다")
+    void revokeOrDelete_revokeFails_deletesRefresh() {
+        given(userRepository.findByIdAndDeletedFalse(1L))
+                .willThrow(new OptimisticLockingFailureException("conflict"));
+
+        assertThatCode(() -> service.revokeAllSessionsOrDeleteRefresh(1L)).doesNotThrowAnyException();
+
+        verify(refreshTokenRepository).deleteAllByUserId(1L);
+        assertThat(user.getTokenVersion()).isZero();
+    }
+
+    @Test
+    @DisplayName("revokeAllSessionsOrDeleteRefresh는 무효화도 대체 삭제도 실패하면 예외를 전파하지 않는다")
+    void revokeOrDelete_bothFail_noException() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willThrow(new RuntimeException("db down"));
+        doThrow(new RuntimeException("redis down")).when(refreshTokenRepository).deleteAllByUserId(1L);
+
+        assertThatCode(() -> service.revokeAllSessionsOrDeleteRefresh(1L)).doesNotThrowAnyException();
+
         verify(refreshTokenRepository).deleteAllByUserId(1L);
     }
 }

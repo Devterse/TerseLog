@@ -2,10 +2,10 @@ package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
-import com.devterse.terselog.api.auth.repository.LoginAttemptRepository.AttemptResult;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
 import com.devterse.terselog.api.auth.service.SessionRevocationService;
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.constants.UserCode;
@@ -50,7 +50,7 @@ class UserServiceImplTest {
     @Mock UserRepository userRepository;
     @Mock ChatMemberRepository chatMemberRepository;
     @Mock PasswordEncoder passwordEncoder;
-    @Mock LoginAttemptRepository loginAttemptRepository;
+    @Mock AttemptLimitRepository loginAttemptRepository;
     @Mock SessionRevocationService sessionRevocationService;
     @InjectMocks UserServiceImpl userService;
 
@@ -400,7 +400,7 @@ class UserServiceImplTest {
     void changePassword_countsBeforeCompare_resetsOnSuccess() {
         // given
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
@@ -410,16 +410,16 @@ class UserServiceImplTest {
 
         // then
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(loginAttemptRepository, passwordEncoder);
-        order.verify(loginAttemptRepository).attempt(LoginAttemptRepository.passwordChangeKey(1L));
+        order.verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(1L));
         order.verify(passwordEncoder).matches("old", "enc");
-        order.verify(loginAttemptRepository).reset(LoginAttemptRepository.passwordChangeKey(1L));
+        order.verify(loginAttemptRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
     }
 
     @Test
     @DisplayName("현재 비밀번호가 틀리면 초기화하지 않아 시도 횟수가 유지된다")
     void changePassword_wrongCurrent_noReset() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.ALLOWED);
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
         TestAuth.login(1L, Role.USER);
 
@@ -436,7 +436,7 @@ class UserServiceImplTest {
     void changePassword_lockedNow_revokesSessions() {
         // given
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
         TestAuth.login(1L, Role.USER);
 
         // when, then
@@ -447,7 +447,7 @@ class UserServiceImplTest {
                     assertThat(e.getCodeData().getCode()).isEqualTo("u013");
                     assertThat(e.getCodeData().getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
                 });
-        verify(sessionRevocationService).revokeAllSessions(1L);
+        verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
         verifyNoInteractions(passwordEncoder);
         verify(loginAttemptRepository, never()).reset(any());
         assertThat(user.getPassword()).isEqualTo("enc");
@@ -460,7 +460,7 @@ class UserServiceImplTest {
     @DisplayName("이미 잠긴 뒤의 시도(LOCKED)는 429(u013)이고 세션 무효화를 반복하지 않는다")
     void changePassword_locked_noRevoke() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED);
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED);
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> userService.changePassword(1L,
@@ -471,22 +471,6 @@ class UserServiceImplTest {
         verifyNoInteractions(sessionRevocationService, passwordEncoder);
         verify(loginAttemptRepository, never()).reset(any());
         assertThat(user.getTokenVersion()).isZero();
-    }
-
-    @Test
-    @DisplayName("세션 무효화가 실패해도(예외) 응답은 429(u013)이다")
-    void changePassword_lockedNow_revokeFails_still429() {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        given(loginAttemptRepository.attempt(LoginAttemptRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
-        org.mockito.Mockito.doThrow(new org.springframework.dao.OptimisticLockingFailureException("conflict"))
-                .when(sessionRevocationService).revokeAllSessions(1L);
-        TestAuth.login(1L, Role.USER);
-
-        assertThatThrownBy(() -> userService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
-                .isInstanceOfSatisfying(UserException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
-        verify(sessionRevocationService).revokeAllSessions(1L);
     }
 
     @Test

@@ -12,7 +12,6 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.user.entity.User;
-import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -60,12 +59,11 @@ public class CommentServiceImpl implements CommentService {
     /*댓글 등록*/
     @Override
     @Transactional
-    public CommentResponse addComment(Long postId, CommentCreate request) {
-        Long userId = SecurityUtil.getLoginUserId();
+    public Long addComment(Long postId, CommentCreate request) {
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
         // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다
         Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
-        User user = userRepository.findById(userId).orElseThrow(UserException::notFound);
+        User user = userRepository.getReferenceById(SecurityUtil.getLoginUserId());   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
 
         Comment parent = null;
         if (request.getParentId() != null) { //대댓글
@@ -84,15 +82,15 @@ public class CommentServiceImpl implements CommentService {
                 .user(user)
                 .parent(parent)
                 .build();
-        CommentResponse response = CommentResponse.of(commentRepository.save(comment));
-        postRepository.incrementCommentCount(postId);   //댓글 수 원자적 증가(영속성 컨텍스트를 비우므로 응답을 먼저 만든다)
-        return response;
+        Long commentId = commentRepository.save(comment).getId();
+        postRepository.incrementCommentCount(postId);   //댓글 수 원자적 증가
+        return commentId;
     }
 
     /*댓글 수정*/
     @Override
     @Transactional
-    public CommentResponse edit(Long postId, Long commentId, CommentEdit commentEdit) {
+    public void edit(Long postId, Long commentId, CommentEdit commentEdit) {
         // 삭제와 같은 순서(게시글 행 -> 댓글 행)로 락을 잡는다. 잡지 않으면 동시 소프트 삭제를 수정의 전체 컬럼 UPDATE가 되돌린다
         postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
@@ -102,13 +100,12 @@ public class CommentServiceImpl implements CommentService {
         }
 
         comment.edit(commentEdit);
-        return CommentResponse.of(comment);
     }
 
     /*댓글 삭제*/
     @Override
     @Transactional
-    public CommentResponse delete(Long postId, Long commentId) {
+    public void delete(Long postId, Long commentId) {
         // 등록과 같은 순서(게시글 행 -> 댓글 행)로 락을 잡아, 대댓글 등록과 부모 댓글 삭제가 엇갈려도 데드락이 나지 않게 한다
         postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
@@ -116,11 +113,11 @@ public class CommentServiceImpl implements CommentService {
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
             throw CommentException.deleteForbidden();
         }
-        // 대댓글 유무는 부모의 대댓글 목록(replies)을 읽지 않고 EXISTS로 확인한다(대댓글이 많아도 비용이 일정하게).
+        // 대댓글 유무는 EXISTS로 확인한다(대댓글이 많아도 비용이 일정하게).
         // 대댓글 등록·삭제는 모두 위 게시글 행 락 뒤에서 실행되므로 확인과 삭제 사이에 대댓글이 바뀌지 않는다
         Comment parent = comment.getParent();
         if (parent != null) {
-            // 대댓글: 직접 지운다. 부모의 replies를 초기화하지 않았으므로 cascade가 삭제를 되살리지 않는다.
+            // 대댓글: 직접 지운다.
             // 부모가 이미 소프트 삭제됐고 마지막 대댓글이었다면 부모도 지운다(EXISTS 쿼리 전에 위 DELETE가 자동 flush된다)
             commentRepository.delete(comment);
             if (parent.isDeleted() && !commentRepository.existsByParentId(parent.getId())) {
@@ -132,9 +129,7 @@ public class CommentServiceImpl implements CommentService {
             comment.softDelete();   //다른 사람의 대댓글이 함께 지워지지 않도록 삭제 표시만 한다
         }
 
-        CommentResponse response = CommentResponse.of(comment);
         postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
-        return response;
     }
 
     /*내가 쓴 댓글(삭제 표시된 댓글 제외)*/

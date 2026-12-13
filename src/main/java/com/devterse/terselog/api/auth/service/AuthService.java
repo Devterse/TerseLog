@@ -4,9 +4,10 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.AuthRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.auth.jwt.JwtConfig;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
-import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
@@ -15,8 +16,8 @@ import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -32,42 +33,17 @@ import java.util.stream.Collectors;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class AuthService {
 
-    public static final String REFRESH_ABSOLUTE_MAX_KEY = "app.jwt.refresh-absolute-max";
-    public static final String REFRESH_REUSE_GRACE_KEY = "app.jwt.refresh-reuse-grace";
-
     private final JwtUtil jwtUtil;
+    private final JwtConfig jwtConfig;
     private final CustomUserDetailsService customUserDetailsService;
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenRepository refreshTokenRepository;
-    private final LoginAttemptRepository loginAttemptRepository;
+    private final AttemptLimitRepository attemptLimitRepository;
     private final UserRepository userRepository;
     private final SessionRevocationService sessionRevocationService;
-    // 최초 로그인부터 로테이션을 이어 가도 세션을 유지할 수 있는 최대 기간
-    private final Duration refreshAbsoluteMax;
-    // 로테이션 직후 이 시간 안의 재사용은 탈취가 아니라 동시 갱신(여러 탭 등)으로 보고 일괄 무효화하지 않는다
-    private final Duration refreshReuseGrace;
-
-    public AuthService(JwtUtil jwtUtil,
-                       CustomUserDetailsService customUserDetailsService,
-                       AuthenticationManager authenticationManager,
-                       RefreshTokenRepository refreshTokenRepository,
-                       LoginAttemptRepository loginAttemptRepository,
-                       UserRepository userRepository,
-                       SessionRevocationService sessionRevocationService,
-                       @Value("${" + REFRESH_ABSOLUTE_MAX_KEY + "}") Duration refreshAbsoluteMax,
-                       @Value("${" + REFRESH_REUSE_GRACE_KEY + "}") Duration refreshReuseGrace) {
-        this.jwtUtil = jwtUtil;
-        this.customUserDetailsService = customUserDetailsService;
-        this.authenticationManager = authenticationManager;
-        this.refreshTokenRepository = refreshTokenRepository;
-        this.loginAttemptRepository = loginAttemptRepository;
-        this.userRepository = userRepository;
-        this.sessionRevocationService = sessionRevocationService;
-        this.refreshAbsoluteMax = refreshAbsoluteMax;
-        this.refreshReuseGrace = refreshReuseGrace;
-    }
 
     /**
      * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급.
@@ -81,15 +57,15 @@ public class AuthService {
     public AuthResponse login(AuthRequest request, String clientIp, HttpServletResponse response) {
         String username = request.getUsername();
         // 여러 아이디를 돌아가며 대입하는 것을 막는 IP 전체 한도. 잠기면 회원 키는 세지 않는다
-        if (!loginAttemptRepository.tryIpAttempt(clientIp)) {
+        if (!attemptLimitRepository.tryIpAttempt(clientIp)) {
             throw AuthException.loginLocked();
         }
         // 있는 회원은 id로 센다(아이디 변형으로 잠금 우회 방지). 비밀번호 비교 전에 먼저 세서 동시 요청도 한도를 넘지 못한다
         Long userId = userRepository.findByUsername(username).map(User::getId).orElse(null);
-        String attemptKey = LoginAttemptRepository.key(userId, username, clientIp);
-        if (!loginAttemptRepository.tryAttempt(attemptKey)) {
+        String attemptKey = AttemptLimitRepository.key(userId, username, clientIp);
+        if (!attemptLimitRepository.tryAttempt(attemptKey)) {
             // 비밀번호를 비교하지 않았으므로 IP 합계에서 되돌린다(잠긴 계정 재시도로 같은 IP의 다른 사용자까지 잠기지 않게)
-            loginAttemptRepository.undoIpAttempt(clientIp);
+            attemptLimitRepository.undoIpAttempt(clientIp);
             throw AuthException.loginLocked();
         }
 
@@ -97,8 +73,8 @@ public class AuthService {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(username, request.getPassword()));
 
-        loginAttemptRepository.reset(attemptKey);
-        loginAttemptRepository.undoIpAttempt(clientIp);
+        attemptLimitRepository.reset(attemptKey);
+        attemptLimitRepository.undoIpAttempt(clientIp);
         return issueTokens((CustomUserDetails) authentication.getPrincipal(), Instant.now(), response);
     }
 
@@ -138,11 +114,13 @@ public class AuthService {
                 throw AuthException.refreshTokenInvalid();
             }
             // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
-            if (Instant.now().isBefore(rotated.get().rotatedAt().plus(refreshReuseGrace))) {
+            if (Instant.now().isBefore(rotated.get().rotatedAt().plus(jwtConfig.getRefreshReuseGrace()))) {
                 return Optional.empty();
             }
             // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
-            revokeAllSessions(rotated.get().userId());
+            Long userId = rotated.get().userId();
+            log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
+            sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
             throw AuthException.refreshTokenReused();
         }
         RefreshTokenOwner owner = found.get();
@@ -172,7 +150,7 @@ public class AuthService {
         if (user.getTokenVersion() != owner.tokenVersion()) {
             throw AuthException.refreshTokenInvalid();
         }
-        if (!now.isBefore(owner.sessionStartedAt().plus(refreshAbsoluteMax))) {
+        if (!now.isBefore(owner.sessionStartedAt().plus(jwtConfig.getRefreshAbsoluteMax()))) {
             throw AuthException.refreshTokenInvalid();
         }
         return user;
@@ -199,17 +177,6 @@ public class AuthService {
         addRefreshCookieDeletion(response);
     }
 
-    // 무효화에 실패해도(동시 수정 충돌 등) 재사용 응답(401)은 그대로 보내고, Refresh Token만이라도 바로 지운다
-    private void revokeAllSessions(Long userId) {
-        try {
-            sessionRevocationService.revokeAllSessions(userId);
-            log.warn("폐기된 Refresh Token 재사용 탐지, 회원의 모든 세션 무효화: userId={}", userId);
-        } catch (RuntimeException e) {
-            log.error("Refresh Token 재사용의 세션 무효화 실패, Refresh Token만 삭제: userId={}", userId, e);
-            refreshTokenRepository.deleteAllByUserId(userId);
-        }
-    }
-
     private AuthResponse issueTokens(CustomUserDetails user, Instant sessionStartedAt, HttpServletResponse response) {
         // roles 클레임은 접두사 없는 Role 이름(USER, ADMIN)으로 담는다
         Set<String> roles = user.getAuthorities().stream()
@@ -218,7 +185,7 @@ public class AuthService {
         String accessToken = jwtUtil.createAccessToken(user.getUserId(), user.getUsername(), roles, user.getTokenVersion());
 
         // 절대 만료를 넘지 않게 Refresh TTL을 줄인다(세션 시작 + 최대 기간에 토큰·쿠키가 함께 만료된다)
-        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(refreshAbsoluteMax));
+        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtConfig.getRefreshAbsoluteMax()));
         Duration refreshTtl = min(jwtUtil.getRefreshTtl(), untilAbsoluteExpiry);
         if (refreshTtl.isNegative() || refreshTtl.isZero()) {
             throw AuthException.refreshTokenInvalid();
@@ -228,7 +195,7 @@ public class AuthService {
                 new RefreshTokenOwner(user.getUserId(), user.getTokenVersion(), sessionStartedAt), refreshTtl);
 
         ResponseCookie cookie = CookieUtil.createCookie(AuthConstants.REFRESH_TOKEN, refreshToken,
-                AuthConstants.AUTH_BASE_PATH, refreshTtl.toSeconds(), true, true);
+                AuthConstants.AUTH_BASE_PATH, refreshTtl.toSeconds());
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
         addLegacyCookieDeletion(response);
 

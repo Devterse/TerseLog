@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
@@ -174,7 +174,7 @@ class PostEditConcurrencyDbTest {
     void commentEditWithSoftDelete() throws Exception {
         // given: 작성자(0번)의 부모 댓글 + 다른 회원의 대댓글(부모는 삭제 시 소프트 삭제)
         TestAuth.login(userIds.get(0), Role.USER);
-        Long parentId = commentService.addComment(postId, CommentCreate.builder().content("부모 댓글 내용입니다 열글자").build()).getId();
+        Long parentId = commentService.addComment(postId, CommentCreate.builder().content("부모 댓글 내용입니다 열글자").build());
         TestAuth.login(userIds.get(1), Role.USER);
         commentService.addComment(postId, CommentCreate.builder().content("대댓글 내용입니다 열글자이상").parentId(parentId).build());
         SecurityContextHolder.clearContext();

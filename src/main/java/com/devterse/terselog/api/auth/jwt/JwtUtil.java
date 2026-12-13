@@ -3,9 +3,9 @@ package com.devterse.terselog.api.auth.jwt;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -15,10 +15,16 @@ import java.util.Set;
 import java.util.UUID;
 
 @Component
-@RequiredArgsConstructor
 public class JwtUtil {
 
     private final JwtConfig jwtConfig;
+    // 파서는 불변·스레드 안전이므로 한 번 만들어 재사용한다
+    private final JwtParser parser;
+
+    public JwtUtil(JwtConfig jwtConfig) {
+        this.jwtConfig = jwtConfig;
+        this.parser = Jwts.parser().verifyWith(jwtConfig.getSecretKey()).build();
+    }
 
     /** Access Token에서 인증에 쓰는 클레임 */
     public record AccessTokenClaims(Long userId, int tokenVersion) {
@@ -36,7 +42,7 @@ public class JwtUtil {
                 .claim(AuthConstants.ROLES, roles)
                 .claim(AuthConstants.TOKEN_VERSION, tokenVersion)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusMillis(jwtConfig.getAccessExpiredMs())))
+                .expiration(Date.from(now.plus(jwtConfig.getAccessTtl())))
                 .signWith(jwtConfig.getSecretKey())
                 .compact();
     }
@@ -46,7 +52,7 @@ public class JwtUtil {
     }
 
     public Duration getRefreshTtl() {
-        return Duration.ofMillis(jwtConfig.getRefreshExpiredMs());
+        return jwtConfig.getRefreshTtl();
     }
 
     /**
@@ -71,11 +77,7 @@ public class JwtUtil {
     }
 
     private Claims parseClaims(String token) throws JwtException {
-        return Jwts.parser()
-                .verifyWith(jwtConfig.getSecretKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        return parser.parseSignedClaims(token).getPayload();
     }
 
     private AccessTokenClaims toAccessTokenClaims(Claims claims) {

@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.service.CommentService;

@@ -6,20 +6,30 @@ import lombok.Getter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import javax.crypto.SecretKey;
+import java.time.Duration;
+import java.util.Objects;
 
+/**
+ * JWT·Refresh Token 설정({@code app.jwt.*}). secret은 환경변수 {@code JWT_SECRET}으로 주입한다(application.properties).
+ * 값이 빠지면 기동 시 바로 실패한다.
+ */
 @Getter
-@ConfigurationProperties(prefix = "jwt")
+@ConfigurationProperties(prefix = "app.jwt")
 public class JwtConfig {
     private final SecretKey secretKey;
-    private final long accessExpiredMs;
-    private final long refreshExpiredMs;
+    private final Duration accessTtl;
+    private final Duration refreshTtl;
+    // 최초 로그인부터 로테이션을 이어 가도 세션을 유지할 수 있는 최대 기간
+    private final Duration refreshAbsoluteMax;
+    // 로테이션 직후 이 시간 안의 재사용은 탈취가 아니라 동시 갱신(여러 탭 등)으로 보고 일괄 무효화하지 않는다
+    private final Duration refreshReuseGrace;
 
-    public JwtConfig(String secret, long accessExpiredMs, long refreshExpiredMs) {
-        byte[] keyBytes = Decoders.BASE64.decode(secret);   //Base64 문자열을 디코딩하여 byte 배열로 변환
-        this.secretKey = Keys.hmacShaKeyFor(keyBytes);    // HMAC-SHA 알고리즘을 위한 키 생성
-        this.accessExpiredMs = accessExpiredMs;
-        this.refreshExpiredMs = refreshExpiredMs;
+    public JwtConfig(String secret, Duration accessTtl, Duration refreshTtl,
+                     Duration refreshAbsoluteMax, Duration refreshReuseGrace) {
+        this.secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(Objects.requireNonNull(secret, "app.jwt.secret")));
+        this.accessTtl = Objects.requireNonNull(accessTtl, "app.jwt.access-ttl");
+        this.refreshTtl = Objects.requireNonNull(refreshTtl, "app.jwt.refresh-ttl");
+        this.refreshAbsoluteMax = Objects.requireNonNull(refreshAbsoluteMax, "app.jwt.refresh-absolute-max");
+        this.refreshReuseGrace = Objects.requireNonNull(refreshReuseGrace, "app.jwt.refresh-reuse-grace");
     }
 }
-
-

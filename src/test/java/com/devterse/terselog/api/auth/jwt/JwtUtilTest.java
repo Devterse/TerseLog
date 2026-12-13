@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.jwt;
 
+import com.devterse.terselog.support.JwtTestSupport;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.MalformedJwtException;

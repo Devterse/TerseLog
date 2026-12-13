@@ -21,7 +21,7 @@ class ProdEnvironmentValidatorTest {
                 .withProperty("spring.datasource.username", "user")
                 .withProperty("spring.datasource.password", SECRET_VALUE)
                 .withProperty("spring.data.redis.host", "redis")
-                .withProperty("jwt.secret", SECRET_VALUE);
+                .withProperty("app.jwt.secret", SECRET_VALUE);
     }
 
     private void validate(MockEnvironment env) {
@@ -57,7 +57,7 @@ class ProdEnvironmentValidatorTest {
     void blankOrUnresolved() {
         MockEnvironment env = fullEnv()
                 .withProperty("spring.datasource.password", "${SPRING_DATASOURCE_PASSWORD_RAW}")
-                .withProperty("jwt.secret", "   ");
+                .withProperty("app.jwt.secret", "   ");
 
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SPRING_DATASOURCE_PASSWORD")
@@ -96,7 +96,7 @@ class ProdEnvironmentValidatorTest {
     @DisplayName(".env.example의 JWT 예시값은 앞뒤 공백이 있어도 prod에서 실패하고 값은 메시지에 없다")
     void exampleJwtSecret_fails(String padding) {
         String example = ProdEnvironmentValidator.LOCAL_EXAMPLE_JWT_SECRET;
-        MockEnvironment env = fullEnv().withProperty("jwt.secret", padding + example + padding);
+        MockEnvironment env = fullEnv().withProperty("app.jwt.secret", padding + example + padding);
 
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(".env.example")
@@ -106,7 +106,7 @@ class ProdEnvironmentValidatorTest {
     @Test
     @DisplayName("JWT 예시값과 다른 값이면 통과한다")
     void otherJwtSecret_passes() {
-        MockEnvironment env = fullEnv().withProperty("jwt.secret",
+        MockEnvironment env = fullEnv().withProperty("app.jwt.secret",
                 ProdEnvironmentValidator.LOCAL_EXAMPLE_JWT_SECRET + "x");
 
         assertThatCode(() -> validate(env)).doesNotThrowAnyException();

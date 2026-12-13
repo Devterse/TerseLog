@@ -3,6 +3,8 @@ package com.devterse.terselog.api.comment.repository;
 import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.comment.dto.response.QMyCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
+import com.querydsl.core.types.OrderSpecifier;
+import com.querydsl.core.types.Predicate;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import lombok.RequiredArgsConstructor;
@@ -29,31 +31,23 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
 
     @Override
     public Page<Comment> findParentComments(Long postId, Pageable pageable) {
-        List<Comment> comments = jpaQueryFactory
-                .selectFrom(comment)
-                .join(comment.user, user).fetchJoin()
-                .where(comment.post.id.eq(postId)
-                        .and(comment.parent.isNull()))   //부모 댓글만 조회
-                .orderBy(comment.createAt.desc(), comment.id.desc())   //최신순 정렬(같은 시각이면 id로 순서 고정)
-                .offset(pageable.getOffset())
-                .limit(pageable.getPageSize())
-                .fetch();
-
-        JPAQuery<Long> count = jpaQueryFactory
-                .select(comment.count())
-                .from(comment)
-                .where(comment.post.id.eq(postId).and(comment.parent.isNull()));
-
-        return PageableExecutionUtils.getPage(comments, pageable, count::fetchOne);
+        return commentPage(comment.post.id.eq(postId).and(comment.parent.isNull()), pageable,   //부모 댓글만 조회
+                comment.createAt.desc(), comment.id.desc());   //최신순 정렬(같은 시각이면 id로 순서 고정)
     }
 
     @Override
     public Page<Comment> findRepliesByParentId(Long parentId, Pageable pageable) {
-        List<Comment> replies = jpaQueryFactory
+        return commentPage(comment.parent.id.eq(parentId), pageable,
+                comment.createAt.asc(), comment.id.asc());   //대댓글은 대화 흐름대로 오래된 순
+    }
+
+    // 댓글 목록 조회 공통: 조건·정렬만 다르고 작성자 fetch join·페이징·count 쿼리는 같다
+    private Page<Comment> commentPage(Predicate condition, Pageable pageable, OrderSpecifier<?>... orders) {
+        List<Comment> comments = jpaQueryFactory
                 .selectFrom(comment)
                 .join(comment.user, user).fetchJoin()
-                .where(comment.parent.id.eq(parentId))
-                .orderBy(comment.createAt.asc(), comment.id.asc())   //대댓글은 대화 흐름대로 오래된 순
+                .where(condition)
+                .orderBy(orders)
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();
@@ -61,9 +55,9 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
         JPAQuery<Long> count = jpaQueryFactory
                 .select(comment.count())
                 .from(comment)
-                .where(comment.parent.id.eq(parentId));
+                .where(condition);
 
-        return PageableExecutionUtils.getPage(replies, pageable, count::fetchOne);
+        return PageableExecutionUtils.getPage(comments, pageable, count::fetchOne);
     }
 
     @Override

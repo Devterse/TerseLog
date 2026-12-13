@@ -2,7 +2,6 @@ package com.devterse.terselog.api.user.entity;
 
 import com.devterse.terselog.api.common.entity.BaseEntity;
 import com.devterse.terselog.api.user.constants.Role;
-import com.devterse.terselog.api.user.dto.request.UserEdit;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -86,11 +85,10 @@ public class User extends BaseEntity {
         this.roles = roles;
     }
 
-    //사용자 정보 수정 메서드
-    public void edit(UserEdit userEdit) {
-        this.username = userEdit.getUsername();
-        this.email = userEdit.getEmail();
-        this.nickname = userEdit.getNickname();
+    public void edit(String username, String email, String nickname) {
+        this.username = username;
+        this.email = email;
+        this.nickname = nickname;
     }
 
     public void changePassword(String password) {

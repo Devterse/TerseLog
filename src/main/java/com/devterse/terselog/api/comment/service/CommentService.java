@@ -13,11 +13,11 @@ public interface CommentService {
 
     Page<CommentResponse> getReplies(Long postId, Long parentId, Pageable pageable);
 
-    CommentResponse addComment(Long postId, CommentCreate comment);
+    Long addComment(Long postId, CommentCreate comment);
 
-    CommentResponse edit(Long postId, Long commentId, CommentEdit request);
+    void edit(Long postId, Long commentId, CommentEdit request);
 
-    CommentResponse delete(Long postId, Long commentId);
+    void delete(Long postId, Long commentId);
 
     Page<MyCommentResponse> getMyComments(Pageable pageable);
 }

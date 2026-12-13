@@ -19,10 +19,6 @@ public class ImageException extends CustomException {
         return new ImageException(IMAGE_UNSUPPORTED_TYPE);
     }
 
-    public static ImageException tooLarge() {
-        return new ImageException(IMAGE_TOO_LARGE);
-    }
-
     public static ImageException uploadFailed() {
         return new ImageException(IMAGE_UPLOAD_FAILED);
     }

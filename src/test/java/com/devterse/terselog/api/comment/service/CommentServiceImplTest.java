@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.comment.service;
 
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.constants.CommentCode;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
@@ -85,7 +85,7 @@ class CommentServiceImplTest {
 
     private void stubAdd() {
         User u = comment.getUser();
-        given(userRepository.findById(1L)).willReturn(Optional.of(u));
+        given(userRepository.getReferenceById(1L)).willReturn(u);
         given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(commentRepository.save(any(Comment.class))).willAnswer(i -> i.getArgument(0));
         TestAuth.login(1L, Role.USER);
@@ -139,7 +139,7 @@ class CommentServiceImplTest {
     @Test
     @DisplayName("삭제 표시된 부모의 대댓글에 답글을 달면 COMMENT_NOT_FOUND이고 저장·카운트 증가가 없다")
     void addComment_replyToReplyOfDeletedParent() {
-        given(userRepository.findById(1L)).willReturn(Optional.of(comment.getUser()));
+        given(userRepository.getReferenceById(1L)).willReturn(comment.getUser());
         TestAuth.login(1L, Role.USER);
         comment.softDelete();
         Comment reply = newComment(comment, 1001L, comment.getUser());
@@ -171,7 +171,7 @@ class CommentServiceImplTest {
     @DisplayName("부모 댓글이 없으면 COMMENT_NOT_FOUND이고 저장되지 않는다")
     void addComment_parentNotFound() {
         User u = comment.getUser();
-        given(userRepository.findById(1L)).willReturn(Optional.of(u));
+        given(userRepository.getReferenceById(1L)).willReturn(u);
         given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
         given(commentRepository.findCommentById(7777L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
@@ -281,19 +281,13 @@ class CommentServiceImplTest {
     @DisplayName("ADMIN이 대댓글 2개가 달린 댓글을 삭제하면 삭제 표시만 하고 대댓글은 남기며 댓글 수는 1 감소한다")
     void delete_adminWithReplies() {
         stubFind();
-        User other = newOtherUser();
-        comment.getReplies().add(newComment(comment, 1001L, other));
-        comment.getReplies().add(newComment(comment, 1002L, other));
         given(commentRepository.existsByParentId(1000L)).willReturn(true);
         TestAuth.login(99L, Role.ADMIN);
 
-        CommentResponse response = commentService.delete(100L, 1000L);
+        commentService.delete(100L, 1000L);
 
         assertThat(comment.isDeleted()).isTrue();
-        assertThat(comment.getReplies()).hasSize(2);
-        assertThat(response.isDeleted()).isTrue();
-        assertThat(response.getContent()).isEqualTo(Comment.DELETED_CONTENT);
-        assertThat(response.getUser()).isNull();
+        assertThat(comment.getContent()).isEmpty();
         verify(commentRepository, never()).delete(any());
         verify(postRepository).decrementCommentCount(100L, 1);
     }
@@ -302,7 +296,6 @@ class CommentServiceImplTest {
     @DisplayName("대댓글을 삭제하면 대댓글만 직접 지우고 부모는 남는다")
     void delete_reply() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
-        comment.getReplies().add(reply);
         given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
         TestAuth.login(1L, Role.USER);
 
@@ -332,7 +325,6 @@ class CommentServiceImplTest {
     @DisplayName("삭제 표시된 부모의 마지막 대댓글을 삭제하면 부모도 지운다")
     void delete_lastReplyOfDeletedParent() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
-        comment.getReplies().add(reply);
         comment.softDelete();
         given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
         TestAuth.login(1L, Role.USER);

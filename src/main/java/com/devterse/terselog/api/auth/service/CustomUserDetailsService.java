@@ -37,7 +37,7 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     /**
-     * Access Token 인증(JWT 필터, WebSocket 핸드셰이크)용. 토큰의 버전이 회원의 현재 버전과 다르면
+     * Access Token 인증(JWT 필터, STOMP CONNECT)용. 토큰의 버전이 회원의 현재 버전과 다르면
      * (비밀번호 변경 등으로 무효화된 토큰) 거부한다.
      */
     public CustomUserDetails loadUserByAccessToken(JwtUtil.AccessTokenClaims claims) {

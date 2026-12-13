@@ -46,7 +46,7 @@
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/` | 회원가입 | 공개 |
+| POST | `/` | 회원가입 (`data`는 새 회원 id) | 공개 |
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |
@@ -61,7 +61,7 @@
 |---|---|---|---|
 | GET | `/` | 게시판 목록 | 공개 |
 | GET | `/{boardId}` | 게시판 조회 | 공개 |
-| POST | `/` | 게시판 등록 | ADMIN |
+| POST | `/` | 게시판 등록 (`data`는 새 게시판 id) | ADMIN |
 | PUT | `/{boardId}` | 게시판 수정 | ADMIN |
 | DELETE | `/{boardId}` | 게시판 삭제 (게시글이 있으면 409) | ADMIN |
 
@@ -70,7 +70,7 @@
 |---|---|---|---|
 | GET | `/board/{boardId}` | 게시글 목록 (검색·정렬·페이징, 본문 대신 앞 100자 미리보기) | 공개 |
 | GET | `/{postId}` | 게시글 조회 | 공개 |
-| POST | `/board/{boardId}` | 게시글 등록 | 로그인 |
+| POST | `/board/{boardId}` | 게시글 등록 (`data`는 새 게시글 id) | 로그인 |
 | PUT | `/{postId}` | 게시글 수정 | 작성자·ADMIN |
 | DELETE | `/{postId}` | 게시글 삭제 (댓글·좋아요 함께 삭제) | 작성자·ADMIN |
 | POST | `/{postId}/likes` | 좋아요 (`liked`, `likeCnt` 반환) | 로그인 |
@@ -91,7 +91,7 @@
 |---|---|---|---|
 | GET | `/` | 댓글 목록 (대댓글 수 포함) | 공개 |
 | GET | `/{commentId}/replies` | 대댓글 목록(오래된 순) | 공개 |
-| POST | `/` | 댓글·대댓글 등록 | 로그인 |
+| POST | `/` | 댓글·대댓글 등록 (`data`는 새 댓글 id) | 로그인 |
 | PUT | `/{commentId}` | 댓글 수정 | 작성자·ADMIN |
 | DELETE | `/{commentId}` | 댓글 삭제 (대댓글이 있으면 삭제 표시만) | 작성자·ADMIN |
 
