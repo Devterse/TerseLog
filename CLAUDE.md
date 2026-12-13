@@ -36,7 +36,7 @@ com.devterse.terselog
     ├── user/     회원 CRUD, 비밀번호 변경
     ├── board/    게시판 (등록/수정/삭제는 ADMIN)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
-    ├── comment/  댓글·대댓글(parent/replies 자기참조)
+    ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
     ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
     ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
@@ -49,6 +49,7 @@ com.devterse.terselog
 
 ### 응답
 - 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data)` 또는 `ResponseDto.of(XxxCode.YYY)`를 쓴다.
+- 등록 API(회원가입·게시판·게시글·댓글)는 201에 새 id를 `data`로 준다. 서비스의 수정·삭제는 `void`를 반환한다(컨트롤러가 쓰지 않는 응답 DTO를 만들지 않음).
 - 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`).
 
 ### 예외
@@ -66,15 +67,16 @@ com.devterse.terselog
 ### 엔티티 / JPA
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `incrementViewCount()`). setter는 쓰지 않는다.
-- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
+- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
-- 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고(부모의 replies 목록을 읽지 않음), 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
+- 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)은 트랜잭션 처음에 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 - 게시글 목록(게시판 목록·내 글)은 엔티티 대신 `QPostSummaryResponse` 프로젝션으로 읽고, 본문은 DB에서 `PostSummaryResponse.CONTENT_HEAD_LENGTH`(300자)만 잘라 미리보기(100자)를 만든다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
+- 등록·좋아요에서 로그인 회원 엔티티가 필요하면 `userRepository.getReferenceById(SecurityUtil.getLoginUserId())`로 참조만 쓴다(JWT 필터가 존재·탈퇴·tokenVersion을 이미 확인).
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
@@ -84,13 +86,13 @@ com.devterse.terselog
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
 - 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
-- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`, 전환용으로 `Path=/` 삭제 쿠키도 함께 보냄)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessions`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게). 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie(새 Path와 옛 `/` 모두)를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
+- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`, 전환용으로 `Path=/` 삭제 쿠키도 함께 보냄)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게). 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie(새 Path와 옛 `/` 모두)를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
-- 로그인 잠금(`LoginAttemptRepository`): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지). 키는 클라이언트 IP를 포함한다: 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다. 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다. 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다. IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다. TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다. 로그인 요청(`AuthRequest`)은 길이 상한만 검증한다. 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
+- 로그인 잠금(`AttemptLimitRepository`, 비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지). 키는 클라이언트 IP를 포함한다: 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다. 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다. 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다. IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다. TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다. 로그인 요청(`AuthRequest`)은 길이 상한만 검증한다. 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
 - 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON(HTTP·STOMP 모두)은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
-- 비밀번호 변경의 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessions`(REQUIRES_NEW 별도 빈)가 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다. 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
+- 비밀번호 변경의 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
 - Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
 - 회원 목록(`GET /api/v1/users`)은 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
@@ -101,6 +103,7 @@ com.devterse.terselog
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다.
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
+- JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtConfig`(`@ConfigurationProperties`)로만 읽는다.
 - 상수는 `AuthConstants`에 둔다.
 
 ### 이미지
@@ -134,6 +137,7 @@ com.devterse.terselog
 ## 테스트
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`)를 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
+- 여러 도메인이 쓰는 테스트 도우미(`RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
 - `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
 - CI 서비스 컨테이너는 command를 못 바꿔 서버 collation이 이미지 기본값이지만, 테이블은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정해 만든다(로컬 compose와 같음). CI DB는 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 잡는다. 현재 코드는 DB 시간대에 의존하지 않는다.

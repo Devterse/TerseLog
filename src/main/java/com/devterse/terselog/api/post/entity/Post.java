@@ -23,7 +23,6 @@ public class Post extends BaseEntity {
 
     @Column(nullable = false, length = TITLE_MAX_LENGTH)
     private String title;
-    //    @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 

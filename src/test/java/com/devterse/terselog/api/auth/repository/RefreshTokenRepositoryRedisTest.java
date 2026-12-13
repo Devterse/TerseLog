@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.auth.repository;
 
+import com.devterse.terselog.support.RedisTestSupport;
+
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
 import org.junit.jupiter.api.*;

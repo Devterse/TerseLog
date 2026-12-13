@@ -10,7 +10,6 @@ import com.devterse.terselog.api.board.service.BoardService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,7 +18,6 @@ import java.util.List;
 
 import static com.devterse.terselog.api.board.constants.BoardCode.*;
 
-@Slf4j
 @Tag(name = "게시판", description = "게시판 조회는 공개, 등록·수정·삭제는 ADMIN")
 @RestController
 @RequiredArgsConstructor
@@ -47,10 +45,10 @@ public class BoardController {
 
     /*게시판 등록*/
     @PostMapping
-    @Operation(summary = "게시판 등록", description = "ADMIN 전용. 이름이 중복이면 409.")
-    public ResponseEntity<ResponseDto<Void>> save(@Valid @RequestBody BoardCreate boardCreate) {
-        boardService.save(boardCreate);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(BOARD_CREATED));
+    @Operation(summary = "게시판 등록", description = "ADMIN 전용. 이름이 중복이면 409. data는 새 게시판 id.")
+    public ResponseEntity<ResponseDto<Long>> save(@Valid @RequestBody BoardCreate boardCreate) {
+        Long boardId = boardService.save(boardCreate);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(BOARD_CREATED, boardId));
     }
 
     //게시판 수정

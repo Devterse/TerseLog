@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.image.repository;
 
-import com.devterse.terselog.api.auth.repository.RedisTestSupport;
+import com.devterse.terselog.support.RedisTestSupport;
 import org.junit.jupiter.api.*;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;

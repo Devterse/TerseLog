@@ -2,7 +2,7 @@ package com.devterse.terselog.api.image.service;
 
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.image.constants.ImageCode;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
 import com.devterse.terselog.api.image.exception.ImageException;

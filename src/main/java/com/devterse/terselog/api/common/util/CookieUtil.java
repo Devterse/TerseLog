@@ -7,11 +7,11 @@ public final class CookieUtil {
     private CookieUtil() {
     }
 
-    //쿠키 생성. path 아래 요청에만 전달된다
-    public static ResponseCookie createCookie(String name, String value, String path, long maxAge, boolean httpOnly, boolean secure) {
+    //쿠키 생성(HttpOnly·Secure·SameSite=Strict). path 아래 요청에만 전달된다
+    public static ResponseCookie createCookie(String name, String value, String path, long maxAge) {
         return ResponseCookie.from(name, value)
-                .httpOnly(httpOnly)
-                .secure(secure)
+                .httpOnly(true)
+                .secure(true)
                 .path(path)
                 .maxAge(maxAge)
                 .sameSite("Strict")

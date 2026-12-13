@@ -10,7 +10,7 @@ public interface BoardService {
 
     List<BoardResponse> findAll();
     BoardResponse get(Long boardId);
-    BoardResponse save(BoardCreate boardCreate);
-    BoardResponse edit(Long boardId, BoardEdit boardEdit);
-    BoardResponse delete(Long boardId);
+    Long save(BoardCreate boardCreate);
+    void edit(Long boardId, BoardEdit boardEdit);
+    void delete(Long boardId);
 }

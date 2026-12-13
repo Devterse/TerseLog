@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.comment.service;
 
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
@@ -68,7 +68,7 @@ class CommentListDbTest {
     private Long add(User writer, Long parentId) {
         TestAuth.login(writer.getId(), Role.USER);
         return commentService.addComment(post.getId(),
-                CommentCreate.builder().content("내용입니다 열글자 이상").parentId(parentId).build()).getId();
+                CommentCreate.builder().content("내용입니다 열글자 이상").parentId(parentId).build());
     }
 
     @Test

@@ -31,10 +31,12 @@ class BoardControllerTest {
     @Test
     @DisplayName("게시판 등록 성공 시 HTTP 201과 b001 코드를 반환한다")
     void create_returns201() throws Exception {
+        org.mockito.BDDMockito.given(service.save(org.mockito.ArgumentMatchers.any())).willReturn(77L);
         mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"n\",\"description\":\"d\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
-                .andExpect(jsonPath("$.code").value("b001"));
+                .andExpect(jsonPath("$.code").value("b001"))
+                .andExpect(jsonPath("$.data").value(77));
     }
 
     @Test

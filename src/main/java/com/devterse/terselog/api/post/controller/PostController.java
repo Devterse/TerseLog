@@ -17,7 +17,6 @@ import com.devterse.terselog.api.post.service.PostService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,7 +24,6 @@ import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.post.constants.PostCode.*;
 
-@Slf4j
 @Tag(name = "게시글", description = "게시글 CRUD, 검색·정렬·페이징")
 @RestController
 @RequiredArgsConstructor
@@ -51,10 +49,10 @@ public class PostController {
     }
 
     @PostMapping("/board/{boardId}")
-    @Operation(summary = "게시글 등록")
-    public ResponseEntity<ResponseDto<Void>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
-        postService.save(boardId, postCreate);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(POST_CREATED));
+    @Operation(summary = "게시글 등록", description = "data는 새 게시글 id.")
+    public ResponseEntity<ResponseDto<Long>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
+        Long postId = postService.save(boardId, postCreate);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(POST_CREATED, postId));
     }
 
     @PutMapping("/{postId}")

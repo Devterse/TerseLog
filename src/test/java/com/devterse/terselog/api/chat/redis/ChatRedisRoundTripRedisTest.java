@@ -3,6 +3,8 @@ package com.devterse.terselog.api.chat.redis;
 import com.devterse.terselog.api.chat.constants.MessageStatus;
 import com.devterse.terselog.api.chat.constants.MessageType;
 import com.devterse.terselog.api.chat.dto.response.ChatMessageResponse;
+import com.devterse.terselog.support.RedisTestSupport;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,7 +29,13 @@ import static org.mockito.Mockito.verify;
  * 전체 컨텍스트와 로컬 Redis가 필요하다. 웹소켓 전송 계층(SimpMessagingTemplate)만 목으로 바꿔 수신 결과를 잡는다.
  */
 @SpringBootTest
-class ChatRedisRoundTripDbTest {
+class ChatRedisRoundTripRedisTest {
+
+    @BeforeAll
+    static void requireRedis() {
+        // Redis가 없으면 컨텍스트를 띄우기 전에 건너뛴다(CI에서는 실패)
+        RedisTestSupport.connectOrSkip().destroy();
+    }
 
     @Autowired RedisTemplate<String, Object> redisTemplate;
     @Autowired ObjectMapper objectMapper;

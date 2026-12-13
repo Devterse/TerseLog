@@ -41,9 +41,9 @@ public class UserController {
     @PostMapping
     @Operation(summary = "회원가입")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<Void>> join(@Valid @RequestBody UserJoin request) {
-        userService.join(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(USER_CREATED));
+    public ResponseEntity<ResponseDto<Long>> join(@Valid @RequestBody UserJoin request) {
+        Long userId = userService.join(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(USER_CREATED, userId));
     }
 
     //사용자 조회

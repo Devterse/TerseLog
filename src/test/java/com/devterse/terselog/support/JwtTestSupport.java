@@ -1,38 +1,41 @@
-package com.devterse.terselog.api.auth.jwt;
+package com.devterse.terselog.support;
 
+import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
 import javax.crypto.SecretKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Date;
 
 /** JWT 테스트용 헬퍼. 테스트 전용 임의 키를 사용한다. */
-final class JwtTestSupport {
+public final class JwtTestSupport {
 
     private JwtTestSupport() {
     }
 
-    static final SecretKey KEY = Jwts.SIG.HS256.key().build();
+    public static final SecretKey KEY = Jwts.SIG.HS256.key().build();
 
-    static JwtUtil jwtUtil() {
+    public static JwtUtil jwtUtil() {
         String secret = Base64.getEncoder().encodeToString(KEY.getEncoded());
-        return new JwtUtil(new JwtConfig(secret, 60_000L, 120_000L));
+        return new JwtUtil(new JwtConfig(secret, Duration.ofSeconds(60), Duration.ofSeconds(120), Duration.ofDays(30), Duration.ofSeconds(10)));
     }
 
     /** userId 클레임 없이 subject만 있는 토큰 (구버전 토큰 가정) */
-    static String tokenWithoutUserId(String username) {
+    public static String tokenWithoutUserId(String username) {
         return Jwts.builder().subject(username).expiration(new Date(System.currentTimeMillis() + 60_000L))
                 .signWith(KEY).compact();
     }
 
     /** tokenVersion 클레임 없이 userId만 있는 토큰 (버전 도입 이전 토큰 가정) */
-    static String tokenWithoutVersion(Long userId, String username) {
+    public static String tokenWithoutVersion(Long userId, String username) {
         return Jwts.builder().subject(username).claim("userId", userId)
                 .expiration(new Date(System.currentTimeMillis() + 60_000L)).signWith(KEY).compact();
     }
 
-    static String expiredToken(Long userId, String username) {
+    public static String expiredToken(Long userId, String username) {
         return Jwts.builder().subject(username).claim("userId", userId)
                 .expiration(new Date(System.currentTimeMillis() - 1_000L)).signWith(KEY).compact();
     }

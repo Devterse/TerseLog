@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.jwt;
 
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.support.JwtTestSupport;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;

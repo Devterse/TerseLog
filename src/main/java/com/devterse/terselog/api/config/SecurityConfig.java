@@ -2,9 +2,8 @@ package com.devterse.terselog.api.config;
 
 import com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
-import com.devterse.terselog.api.auth.security.CustomAccessDeniedHandler;
-import com.devterse.terselog.api.auth.security.CustomAuthenticationEntryPoint;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
+import com.devterse.terselog.api.auth.security.SecurityErrorHandler;
 import com.devterse.terselog.api.image.storage.LocalImageStorage;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -44,8 +43,7 @@ public class SecurityConfig {
 
     private final CustomUserDetailsService customUserDetailsService;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
-    private final CustomAccessDeniedHandler customAccessDeniedHandler;
+    private final SecurityErrorHandler securityErrorHandler;
 
     /**
      * BCrypt는 72바이트 초과 입력을 받지 않는다(6.2 이하는 조용히 잘랐다).
@@ -120,8 +118,8 @@ public class SecurityConfig {
                 .anyRequest().authenticated()
             )
             .exceptionHandling(exceptions -> exceptions
-                .authenticationEntryPoint(customAuthenticationEntryPoint)
-                .accessDeniedHandler(customAccessDeniedHandler)
+                .authenticationEntryPoint(securityErrorHandler)
+                .accessDeniedHandler(securityErrorHandler)
             )
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

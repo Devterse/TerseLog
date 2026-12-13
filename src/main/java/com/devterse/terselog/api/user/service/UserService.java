@@ -10,11 +10,11 @@ import org.springframework.data.domain.Pageable;
 
 public interface UserService {
 
-    UserResponse join(UserJoin request);
+    Long join(UserJoin request);
     UserResponse getUserById(Long id);
     Page<UserResponse> getAllUsers(Pageable pageable);
     void deleteUser(Long id);
-    UserResponse editUser(Long id, UserEdit request);
-    UserResponse changePassword(Long id, ChangePassword request);
+    void editUser(Long id, UserEdit request);
+    void changePassword(Long id, ChangePassword request);
     UserResponse getCurrentUser();
 }

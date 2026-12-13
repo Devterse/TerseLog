@@ -38,10 +38,12 @@ class PostControllerTest {
     @Test
     @DisplayName("게시글 등록 성공 시 HTTP 201과 p001 코드를 반환한다")
     void create_returns201() throws Exception {
+        org.mockito.BDDMockito.given(service.save(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.any())).willReturn(77L);
         mockMvc.perform(post("/api/v1/posts/board/1").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"t\",\"content\":\"c\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
-                .andExpect(jsonPath("$.code").value("p001"));
+                .andExpect(jsonPath("$.code").value("p001"))
+                .andExpect(jsonPath("$.data").value(77));
     }
 
     @Test

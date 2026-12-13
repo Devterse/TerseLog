@@ -1,8 +1,8 @@
 package com.devterse.terselog.api.user.service;
 
-import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
-import com.devterse.terselog.api.auth.security.TestAuth;
+import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.chat.entity.ChatMember;
@@ -51,7 +51,7 @@ class UserWithdrawalDbTest {
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
     @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
-    @MockitoBean LoginAttemptRepository loginAttemptRepository;
+    @MockitoBean AttemptLimitRepository loginAttemptRepository;
 
     String suffix;
     User user;
@@ -144,11 +144,11 @@ class UserWithdrawalDbTest {
         given(passwordEncoder.encode("password1")).willReturn("enc");
 
         // when
-        var joined = userService.join(UserJoin.builder().username(username).email(email).nickname(nickname).password("password1").build());
+        Long joinedId = userService.join(UserJoin.builder().username(username).email(email).nickname(nickname).password("password1").build());
         em.flush();
 
         // then
-        assertThat(joined.getId()).isNotEqualTo(user.getId());
-        assertThat(joined.getNickname()).isEqualTo(nickname);
+        assertThat(joinedId).isNotEqualTo(user.getId());
+        assertThat(em.find(User.class, joinedId).getNickname()).isEqualTo(nickname);
     }
 }

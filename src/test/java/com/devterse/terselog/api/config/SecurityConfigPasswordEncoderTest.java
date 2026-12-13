@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SecurityConfigPasswordEncoderTest {
 
     // passwordEncoder()는 필드를 쓰지 않으므로 의존성 없이 생성한다
-    private final PasswordEncoder encoder = new SecurityConfig(null, null, null, null).passwordEncoder();
+    private final PasswordEncoder encoder = new SecurityConfig(null, null, null).passwordEncoder();
 
     private static String bytes(int n) {
         return "a".repeat(n);

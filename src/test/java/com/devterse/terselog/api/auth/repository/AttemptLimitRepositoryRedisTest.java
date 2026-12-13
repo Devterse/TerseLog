@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.auth.repository;
 
+import com.devterse.terselog.support.RedisTestSupport;
+
 import org.junit.jupiter.api.*;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -12,13 +14,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 실제 로컬 Redis 통합 테스트(Lua 스크립트 검증). Redis가 없으면 건너뛴다(CI에서는 실패, RedisTestSupport). */
-class LoginAttemptRepositoryRedisTest {
+class AttemptLimitRepositoryRedisTest {
 
     static final int MAX = 5;
     static final int IP_MAX = 3;
     static JedisConnectionFactory factory;
     static StringRedisTemplate template;
-    LoginAttemptRepository repository;
+    AttemptLimitRepository repository;
     String key;
     String ip;
 
@@ -36,7 +38,7 @@ class LoginAttemptRepositoryRedisTest {
 
     @BeforeEach
     void setUp() {
-        repository = new LoginAttemptRepository(template, MAX, Duration.ofMinutes(15), IP_MAX);
+        repository = new AttemptLimitRepository(template, MAX, Duration.ofMinutes(15), IP_MAX);
         key = "login:fail:name:test-" + UUID.randomUUID();
         ip = "test-ip-" + UUID.randomUUID();
     }
@@ -44,7 +46,7 @@ class LoginAttemptRepositoryRedisTest {
     @AfterEach
     void cleanUp() {
         if (key != null) template.delete(key);
-        if (ip != null) template.delete(LoginAttemptRepository.ipKey(ip));
+        if (ip != null) template.delete(AttemptLimitRepository.ipKey(ip));
     }
 
     @Test
@@ -134,11 +136,11 @@ class LoginAttemptRepositoryRedisTest {
     @DisplayName("attempt는 한도를 처음 넘는 시도만 LOCKED_NOW, 이후는 LOCKED다")
     void attempt_lockedNowOnlyOnce() {
         for (int i = 1; i <= MAX; i++) {
-            assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.ALLOWED);
+            assertThat(repository.attempt(key)).isEqualTo(AttemptLimitRepository.AttemptResult.ALLOWED);
         }
-        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED_NOW);
-        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED);
-        assertThat(repository.attempt(key)).isEqualTo(LoginAttemptRepository.AttemptResult.LOCKED);
+        assertThat(repository.attempt(key)).isEqualTo(AttemptLimitRepository.AttemptResult.LOCKED_NOW);
+        assertThat(repository.attempt(key)).isEqualTo(AttemptLimitRepository.AttemptResult.LOCKED);
+        assertThat(repository.attempt(key)).isEqualTo(AttemptLimitRepository.AttemptResult.LOCKED);
     }
 
     @Test
@@ -154,8 +156,8 @@ class LoginAttemptRepositoryRedisTest {
     @DisplayName("한 IP가 잠겨도 다른 IP와 같은 회원 키 단위는 영향이 없다")
     void ipLock_doesNotAffectOtherIp() {
         String other = "test-ip-" + UUID.randomUUID();
-        String userKeyA = LoginAttemptRepository.key(987654321L, "alice", ip);
-        String userKeyB = LoginAttemptRepository.key(987654321L, "alice", other);
+        String userKeyA = AttemptLimitRepository.key(987654321L, "alice", ip);
+        String userKeyB = AttemptLimitRepository.key(987654321L, "alice", other);
         try {
             for (int i = 0; i <= IP_MAX; i++) repository.tryIpAttempt(ip);
             for (int i = 0; i <= MAX; i++) repository.tryAttempt(userKeyA);
@@ -165,7 +167,7 @@ class LoginAttemptRepositoryRedisTest {
             assertThat(repository.tryIpAttempt(other)).isTrue();
             assertThat(repository.tryAttempt(userKeyB)).isTrue();
         } finally {
-            template.delete(java.util.List.of(userKeyA, userKeyB, LoginAttemptRepository.ipKey(other)));
+            template.delete(java.util.List.of(userKeyA, userKeyB, AttemptLimitRepository.ipKey(other)));
         }
     }
 
@@ -176,7 +178,7 @@ class LoginAttemptRepositoryRedisTest {
 
         repository.undoIpAttempt(ip);
 
-        assertThat(template.opsForValue().get(LoginAttemptRepository.ipKey(ip))).isEqualTo(String.valueOf(IP_MAX - 1));
+        assertThat(template.opsForValue().get(AttemptLimitRepository.ipKey(ip))).isEqualTo(String.valueOf(IP_MAX - 1));
         assertThat(repository.tryIpAttempt(ip)).isTrue();
     }
 
@@ -185,13 +187,13 @@ class LoginAttemptRepositoryRedisTest {
     void undoIpAttempt_missingKey_createsNothing() {
         repository.undoIpAttempt(ip);
 
-        assertThat(template.hasKey(LoginAttemptRepository.ipKey(ip))).isFalse();
+        assertThat(template.hasKey(AttemptLimitRepository.ipKey(ip))).isFalse();
     }
 
     @Test
     @DisplayName("IP 키는 고정 창이라 이후 시도가 TTL을 다시 걸지 않고, 회원 키는 시도마다 다시 건다")
     void ipKey_fixedWindow_userKey_sliding() {
-        String ipKey = LoginAttemptRepository.ipKey(ip);
+        String ipKey = AttemptLimitRepository.ipKey(ip);
         repository.tryIpAttempt(ip);
         assertThat(template.getExpire(ipKey, TimeUnit.SECONDS)).isBetween(890L, 900L);
         template.expire(ipKey, Duration.ofSeconds(100));
@@ -209,7 +211,7 @@ class LoginAttemptRepositoryRedisTest {
     @Test
     @DisplayName("TTL이 없는 IP 키(비정상 상태)에는 TTL을 건다")
     void ipKey_setsTtlOnPersistentKey() {
-        String ipKey = LoginAttemptRepository.ipKey(ip);
+        String ipKey = AttemptLimitRepository.ipKey(ip);
         template.opsForValue().set(ipKey, "1");
 
         repository.tryIpAttempt(ip);

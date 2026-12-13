@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 로그인 시도 횟수(무작위 대입 방지용).
+ * 로그인·비밀번호 변경의 비밀번호 확인 시도 횟수(무작위 대입 방지용).
  * <ul>
  *   <li>{@code login:fail:user:{userId}:ip:{ip}} → 있는 회원에 대한 그 IP의 시도 횟수(한도 {@code app.login.max-failures})</li>
  *   <li>{@code login:fail:name:{정규화한 입력}:ip:{ip}} → 없는 회원에 대한 그 IP의 시도 횟수(앞뒤 공백 제거 + 소문자, 같은 한도)</li>
@@ -40,7 +40,7 @@ import java.util.Locale;
  * 그 회원의 모든 세션을 끊는다({@link AttemptResult#LOCKED_NOW}).
  */
 @Repository
-public class LoginAttemptRepository {
+public class AttemptLimitRepository {
 
     public static final String MAX_FAILURES_KEY = "app.login.max-failures";
     public static final String LOCK_DURATION_KEY = "app.login.lock-duration";
@@ -80,7 +80,7 @@ public class LoginAttemptRepository {
     private final Duration lockDuration;
     private final int ipMaxFailures;
 
-    public LoginAttemptRepository(StringRedisTemplate redisTemplate,
+    public AttemptLimitRepository(StringRedisTemplate redisTemplate,
                                   @Value("${" + MAX_FAILURES_KEY + "}") int maxFailures,
                                   @Value("${" + LOCK_DURATION_KEY + "}") Duration lockDuration,
                                   @Value("${" + IP_MAX_FAILURES_KEY + "}") int ipMaxFailures) {

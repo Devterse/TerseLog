@@ -8,13 +8,11 @@ import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BoardServiceImpl implements BoardService {
@@ -37,17 +35,16 @@ public class BoardServiceImpl implements BoardService {
 
     @Override
     @Transactional
-    public BoardResponse save(BoardCreate boardCreate) {
+    public Long save(BoardCreate boardCreate) {
         if(boardRepository.existsByName(boardCreate.getName())) {
             throw BoardException.duplicate();
         }
-        Board board = boardRepository.save(boardCreate.toEntity());
-        return BoardResponse.of(board);
+        return boardRepository.save(boardCreate.toEntity()).getId();
     }
 
     @Override
     @Transactional
-    public BoardResponse edit(Long boardId, BoardEdit boardEdit) {
+    public void edit(Long boardId, BoardEdit boardEdit) {
         Board board = boardRepository.findById(boardId).orElseThrow(BoardException::notFound);
 
         if (boardRepository.existsByNameAndIdNot(boardEdit.getName(), boardId)) {
@@ -55,12 +52,11 @@ public class BoardServiceImpl implements BoardService {
         }
 
         board.edit(boardEdit);
-        return BoardResponse.of(board);
     }
 
     @Override
     @Transactional
-    public BoardResponse delete(Long boardId) {
+    public void delete(Long boardId) {
         Board board = boardRepository.findById(boardId).orElseThrow(BoardException::notFound);
 
         if (postRepository.existsByBoardId(boardId)) {
@@ -68,6 +64,5 @@ public class BoardServiceImpl implements BoardService {
         }
 
         boardRepository.delete(board);
-        return BoardResponse.of(board);
     }
 }

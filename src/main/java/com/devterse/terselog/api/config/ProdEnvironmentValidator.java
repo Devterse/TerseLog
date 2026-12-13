@@ -28,6 +28,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     // 와일드카드 라벨(맨 왼쪽) 오른쪽에 필요한 고정 라벨 수. *.example.com(example, com)은 허용하고 *, *.com은 거부한다
     private static final int MIN_FIXED_LABELS_WITH_WILDCARD = 2;
     // .env.example에 공개된 로컬 개발용 JWT secret. 운영에서 쓰면 누구나 토큰을 위조할 수 있다
+    static final String JWT_SECRET_KEY = "app.jwt.secret";
     static final String LOCAL_EXAMPLE_JWT_SECRET = "dGVyc2Vsb2ctbG9jYWwtZGV2LW9ubHktand0LXNlY3JldC1kby1ub3QtdXNlLWluLXByb2Q=";
 
     // 설정 키 → 주입할 환경변수 이름
@@ -36,7 +37,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
             Map.entry("spring.datasource.username", "SPRING_DATASOURCE_USERNAME"),
             Map.entry("spring.datasource.password", "SPRING_DATASOURCE_PASSWORD"),
             Map.entry("spring.data.redis.host", "SPRING_DATA_REDIS_HOST"),
-            Map.entry("jwt.secret", "JWT_SECRET")
+            Map.entry(JWT_SECRET_KEY, "JWT_SECRET")
     );
 
     private Environment environment;
@@ -62,7 +63,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     }
 
     private static void validateJwtSecret(Binder binder) {
-        String secret = binder.bind("jwt.secret", String.class).orElse("");
+        String secret = binder.bind(JWT_SECRET_KEY, String.class).orElse("");
         if (LOCAL_EXAMPLE_JWT_SECRET.equals(secret.trim())) {
             throw new IllegalStateException("JWT_SECRET에 .env.example의 로컬 예시값은 사용할 수 없습니다");
         }

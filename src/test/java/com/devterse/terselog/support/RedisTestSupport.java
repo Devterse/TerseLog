@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.auth.repository;
+package com.devterse.terselog.support;
 
 import org.junit.jupiter.api.Assumptions;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;

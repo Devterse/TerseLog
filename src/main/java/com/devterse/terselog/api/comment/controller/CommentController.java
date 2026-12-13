@@ -13,7 +13,6 @@ import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.comment.constants.CommentCode.*;
 
-@Slf4j
 @Tag(name = "댓글", description = "댓글·대댓글")
 @RestController
 @RequiredArgsConstructor
@@ -53,10 +51,10 @@ public class CommentController {
 
     //댓글 등록
     @PostMapping
-    @Operation(summary = "댓글·대댓글 등록", description = "parentId를 주면 대댓글. 대댓글의 대댓글은 최상위 댓글에 붙는다.")
-    public ResponseEntity<ResponseDto<Void>> addComment(@PathVariable Long postId, @RequestBody @Valid CommentCreate request) {
-        commentService.addComment(postId, request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(COMMENT_CREATED));
+    @Operation(summary = "댓글·대댓글 등록", description = "parentId를 주면 대댓글. 대댓글의 대댓글은 최상위 댓글에 붙는다. data는 새 댓글 id.")
+    public ResponseEntity<ResponseDto<Long>> addComment(@PathVariable Long postId, @RequestBody @Valid CommentCreate request) {
+        Long commentId = commentService.addComment(postId, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(COMMENT_CREATED, commentId));
     }
 
     //댓글 수정

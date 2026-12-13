@@ -87,17 +87,8 @@ tasks.named('test') {
 bootJar { exclude('local-secrets.properties') }
 jar { exclude('local-secrets.properties') }
 
-// === QueryDsl 빌드 옵션 (선택) ===
-def querydslDir = layout.buildDirectory.dir("generated/querydsl").get().asFile
-
-sourceSets {
-    main.java.srcDirs += [ querydslDir ]
-}
-
-tasks.withType(JavaCompile) {
-    options.generatedSourceOutputDirectory = file(querydslDir)
-}
-
-clean.doLast {
-    file(querydslDir).deleteDir()
+// QueryDSL Q클래스 생성 위치. 생성 소스는 같은 javac 실행에서 컴파일되므로 sourceSets에 다시 넣지 않는다
+// (넣으면 이미 생성된 Q클래스가 소스로도 읽혀 "Attempt to recreate a file" 오류가 날 수 있다). build 아래라 clean이 함께 지운다
+tasks.named('compileJava') {
+    options.generatedSourceOutputDirectory = layout.buildDirectory.dir("generated/querydsl").get().asFile
 }

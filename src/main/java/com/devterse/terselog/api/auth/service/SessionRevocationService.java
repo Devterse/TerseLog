@@ -2,26 +2,39 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.user.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 회원의 세션(Access·Refresh Token)을 끊는다.
- * {@link #revokeAllSessions}는 호출한 쪽 트랜잭션이 예외로 롤백되어도 반영되도록 새 트랜잭션(REQUIRES_NEW)으로 커밋한다.
- * 같은 클래스 안에서 호출하면 프록시가 적용되지 않으므로 별도 빈으로 둔다.
+ * 호출부는 {@link #revokeAllSessionsOrDeleteRefresh} 하나를 쓴다. 이 메서드는 무효화를 TransactionTemplate(REQUIRES_NEW)으로
+ * 실행해, 호출한 쪽 트랜잭션이 예외로 롤백되어도 tokenVersion 증가가 커밋되게 한다(같은 클래스 안의 자기 호출이라
+ * {@code @Transactional} 프록시 대신 TransactionTemplate을 쓴다). {@link #revokeAllSessions}의 {@code @Transactional}은
+ * 이 클래스 밖(테스트 등)에서 직접 부를 때의 경계다.
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class SessionRevocationService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    // revokeAllSessionsOrDeleteRefresh가 같은 클래스의 revokeAllSessions를 새 트랜잭션으로 실행하는 데 쓴다(자기 호출은 프록시를 거치지 않음)
+    private final TransactionTemplate requiresNew;
+
+    public SessionRevocationService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository,
+                                    PlatformTransactionManager transactionManager) {
+        this.userRepository = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.requiresNew = new TransactionTemplate(transactionManager);
+        this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     /**
      * tokenVersion을 올려 기존 Access Token을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다.
@@ -34,6 +47,24 @@ public class SessionRevocationService {
             user.increaseTokenVersion();
             deleteRefreshTokensAfterCommit(userId);
         });
+    }
+
+    /**
+     * {@link #revokeAllSessions}를 실행하고, 실패하면(동시 수정 충돌 등) Refresh Token만이라도 바로 지운다.
+     * 예외를 던지지 않으므로 호출한 쪽은 원래 응답(Refresh 재사용 401, 비밀번호 변경 잠금 429)을 그대로 보낸다.
+     */
+    public void revokeAllSessionsOrDeleteRefresh(Long userId) {
+        try {
+            requiresNew.executeWithoutResult(status -> revokeAllSessions(userId));
+            log.warn("회원의 모든 세션 무효화: userId={}", userId);
+        } catch (RuntimeException e) {
+            log.error("세션 무효화 실패, Refresh Token만 삭제: userId={}", userId, e);
+            try {
+                refreshTokenRepository.deleteAllByUserId(userId);
+            } catch (RuntimeException deleteFailure) {
+                log.error("Refresh Token 일괄 삭제 실패: userId={}", userId, deleteFailure);
+            }
+        }
     }
 
     /**

@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.auth.security;
 
+import com.devterse.terselog.support.TestAuth;
+
 import com.devterse.terselog.api.user.constants.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;

@@ -2,9 +2,10 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.auth.jwt.JwtConfig;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.model.CustomUserDetails;
-import com.devterse.terselog.api.auth.repository.LoginAttemptRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
@@ -50,18 +51,22 @@ class AuthServiceTest {
     static final Duration GRACE = Duration.ofSeconds(10);
 
     @Mock JwtUtil jwtUtil;
+    JwtConfig jwtConfig;
     @Mock CustomUserDetailsService customUserDetailsService;
     @Mock AuthenticationManager authenticationManager;
     @Mock RefreshTokenRepository refreshTokenRepository;
-    @Mock LoginAttemptRepository loginAttemptRepository;
+    @Mock AttemptLimitRepository loginAttemptRepository;
     @Mock UserRepository userRepository;
     @Mock SessionRevocationService sessionRevocationService;
     AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(jwtUtil, customUserDetailsService, authenticationManager,
-                refreshTokenRepository, loginAttemptRepository, userRepository, sessionRevocationService, ABSOLUTE_MAX, GRACE);
+        jwtConfig = new JwtConfig(java.util.Base64.getEncoder().encodeToString(
+                io.jsonwebtoken.Jwts.SIG.HS256.key().build().getEncoded()),
+                Duration.ofMinutes(10), Duration.ofDays(7), ABSOLUTE_MAX, GRACE);
+        authService = new AuthService(jwtUtil, jwtConfig, customUserDetailsService, authenticationManager,
+                refreshTokenRepository, loginAttemptRepository, userRepository, sessionRevocationService);
     }
 
     private User registered(Long id) {
@@ -367,24 +372,9 @@ class AuthServiceTest {
                     assertThat(((AuthException) e).getCodeData().getCode()).isEqualTo("a015");
                 });
 
-        verify(sessionRevocationService).revokeAllSessions(1L);
+        verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
         verify(refreshTokenRepository, never()).save(anyString(), any(), any());
-    }
-
-    @Test
-    @DisplayName("재사용 탐지 중 세션 무효화가 실패해도 a015(401)로 응답하고 Refresh Token만이라도 바로 지운다")
-    void refresh_reuseAfterGrace_revokeFails_fallbackDeletesTokens() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.empty());
-        given(refreshTokenRepository.findRotated("old"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minus(GRACE).minusSeconds(1))));
-        doThrow(new org.springframework.dao.OptimisticLockingFailureException("conflict"))
-                .when(sessionRevocationService).revokeAllSessions(1L);
-
-        assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
-                .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_REUSED));
-
-        verify(refreshTokenRepository).deleteAllByUserId(1L);
     }
 
     @Test
