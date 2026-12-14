@@ -52,7 +52,7 @@ public class BoardServiceImpl implements BoardService {
             throw BoardException.duplicate();
         }
 
-        board.edit(boardEdit.getName(), boardEdit.getDescription());
+        board.edit(boardEdit.getName(), boardEdit.getDescription(), boardEdit.getWritePermission());
     }
 
     @Override

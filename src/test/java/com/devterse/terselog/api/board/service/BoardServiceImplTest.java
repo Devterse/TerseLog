@@ -1,6 +1,8 @@
 package com.devterse.terselog.api.board.service;
 
 import com.devterse.terselog.api.board.constants.BoardCode;
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
+import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
@@ -84,5 +86,21 @@ class BoardServiceImplTest {
 
         assertThat(result).hasSize(1);
         verify(boardRepository).findAll(Sort.by("id"));
+    }
+
+    @Test
+    @DisplayName("게시판 수정은 이름·설명과 함께 글쓰기 권한도 바꾼다")
+    void edit_changesWritePermission() {
+        // given
+        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
+        given(boardRepository.existsByNameAndIdNot("공지", 10L)).willReturn(false);
+
+        // when
+        boardService.edit(10L, BoardEdit.builder().name("공지").description("d2")
+                .writePermission(BoardWritePermission.ADMIN).build());
+
+        // then
+        assertThat(board.getDescription()).isEqualTo("d2");
+        assertThat(board.getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
     }
 }

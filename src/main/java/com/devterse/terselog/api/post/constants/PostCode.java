@@ -12,6 +12,7 @@ public enum PostCode implements CodeData {
     POST_RETRIEVED("p000",HttpStatus.OK,"게시글이 성공적으로 조회되었습니다."),
     POST_CREATED("p001",HttpStatus.CREATED, "게시글이 등록되었습니다."),
     POST_NOT_FOUND("p003", HttpStatus.NOT_FOUND, "등록된 게시글이 없습니다."),
+    POST_WRITE_FORBIDDEN("p012", HttpStatus.FORBIDDEN, "이 게시판에 글을 쓸 권한이 없습니다."),
     POST_UPDATED("p004", HttpStatus.OK, "게시글이 수정되었습니다."),
     POST_DELETED("p006", HttpStatus.OK, "게시글이 삭제되었습니다."),
     POST_UPDATE_FORBIDDEN("p008", HttpStatus.FORBIDDEN, "게시글을 수정할 권한이 없습니다."),

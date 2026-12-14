@@ -34,7 +34,7 @@ com.devterse.terselog
 └── api/
     ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터, WebSocket 인증
     ├── user/     회원 CRUD, 탈퇴(UserWithdrawnEvent 발행)
-    ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순)
+    ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순, 게시판별 글쓰기 권한)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL), 내 글(`/users/me/posts`)
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음), 내 댓글(`/users/me/comments`)
     ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
@@ -121,6 +121,8 @@ com.devterse.terselog
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
+- 게시판 글쓰기 권한: 게시판마다 `writePermission`(`BoardWritePermission`: `MEMBER` 로그인 회원 누구나 / `ADMIN` 관리자만, 컬럼 `tb_board.write_permission`)을 둔다. 등록 때 생략하면 `MEMBER`, 수정 때는 필수(빠뜨려 공지 게시판이 열리지 않게). board는 user의 `Role`을 쓰지 않고 자기 enum을 두며(board → user 의존 없음), 관리자 여부는 post가 `SecurityUtil.isAdmin()`으로 넘겨 `Board.canWrite(admin)`로 확인한다. 게시글 등록과 **다른 게시판으로 옮기는 수정**에서 권한이 없으면 403(`p012`). 같은 게시판에 남는 수정은 다시 보지 않는다(권한이 바뀐 뒤에도 자기 글은 고칠 수 있게).
+- 게시글 조회(`findDetailById`)와 목록은 엔티티 대신 프로젝션(`QPostResponse`, `QPostSummaryResponse`)으로 게시판·작성자 컬럼만 읽는다(작성자 비밀번호 해시·roles 추가 조회 없음). 없는 게시판의 목록은 빈 목록이 아니라 404(`b003`)다.
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
@@ -135,7 +137,7 @@ com.devterse.terselog
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
 - **스키마는 Flyway로만 바꾼다**(모든 프로필 `ddl-auto=validate`). 엔티티를 바꾸면 `src/main/resources/db/migration/V{n}__설명.sql`을 새로 추가한다. 적용된 파일(V1 포함)은 고치지 않는다(체크섬 실패). 빈 DB는 `V1__baseline.sql`부터 실행하고, Flyway 도입 전 테이블이 있던 DB는 `baseline-on-migrate`로 V1 기준점만 기록한다. `clean`은 막혀 있다(`clean-disabled=true`). 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가할 때는 DEFAULT를 주거나 채운 뒤 바꾼다.
 - **목록 인덱스**: 목록·페이징 쿼리는 `WHERE` 등치 컬럼 → `ORDER BY` 컬럼(+ 순서 고정용 `id`) 순서의 복합 인덱스를 둔다(`V2__list_indexes.sql`). 새 목록 쿼리·정렬 기준을 추가하면 `EXPLAIN`에 `Using filesort`·`type=ALL`이 없는지 확인하고, 필요하면 새 `V{n}`으로 추가한다(`CREATE INDEX IF NOT EXISTS`, 이름 `idx_{테이블}_{컬럼…}`). V1의 FK 단일 인덱스는 겹쳐도 이름으로 DROP하지 않는다. 원자 UPDATE되는 카운터(`like_cnt`·`comment_cnt`·`view_cnt`) 정렬에는 쓰기 비용 때문에 인덱스를 두지 않는다.
-- Flyway ENUM·제약 주의: `@Enumerated(STRING)` 필드는 MariaDB ENUM 컬럼으로 매핑되므로, 상수를 추가하면(`user_roles.roles` 포함) `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
+- Flyway ENUM·제약 주의: `@Enumerated(STRING)` 필드는 MariaDB ENUM 컬럼으로 매핑되므로, 상수를 추가하면(`user_roles.roles`, `tb_board.write_permission` 포함) `ALTER TABLE ... MODIFY`를 함께 넣는다(Hibernate validate는 ENUM 값 목록을 비교하지 않아 누락해도 기동·CI가 통과하고, 새 값 저장 때 실패한다). 상수를 지우거나 이름을 바꿀 때는 기존 행을 먼저 정리한다. 기준점(baseline)으로 받은 Flyway 도입 전 DB는 제약 이름이 V1과 다르므로, 이름으로 DROP하는 마이그레이션은 쓰지 않거나 로컬 DB를 새로 만든다. 운영은 `baseline-on-migrate=false`.
 
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).

@@ -4,7 +4,13 @@ import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.repository.BoardRepository;
 import com.devterse.terselog.api.post.constants.PostCode;
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
+import com.devterse.terselog.api.board.constants.BoardCode;
+import com.devterse.terselog.api.board.exception.BoardException;
+import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
+import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
@@ -28,6 +34,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import org.springframework.data.domain.PageRequest;
 
 import java.util.Optional;
 import java.util.Set;
@@ -77,7 +85,6 @@ class PostServiceImplTest {
     @DisplayName("작성자는 게시글을 수정할 수 있다")
     void edit_author() {
         given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
-        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
         TestAuth.login(1L, Role.USER);
 
         postService.edit(100L, editRequest());
@@ -90,7 +97,6 @@ class PostServiceImplTest {
     @DisplayName("ADMIN은 타인의 게시글도 수정할 수 있다")
     void edit_admin() {
         given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
-        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
         TestAuth.login(99L, Role.ADMIN);
 
         postService.edit(100L, editRequest());
@@ -184,14 +190,14 @@ class PostServiceImplTest {
         given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
 
         var response = postService.get(100L, "1.2.3.4");
 
         assertThat(response.getTitle()).isEqualTo("t");
         InOrder order = inOrder(postRepository);
         order.verify(postRepository).incrementViewCount(100L);
-        order.verify(postRepository).findPostById(100L);
+        order.verify(postRepository).findDetailById(100L);
     }
 
     @Test
@@ -200,7 +206,7 @@ class PostServiceImplTest {
         given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
         TestAuth.login(7L, Role.USER);
 
         postService.get(100L, "1.2.3.4");
@@ -215,7 +221,7 @@ class PostServiceImplTest {
         given(postRepository.existsById(100L)).willReturn(true);
         // given
         given(postViewRepository.markViewed(100L, "user:7")).willReturn(false);
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
         given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
         TestAuth.login(7L, Role.USER);
 
@@ -232,7 +238,7 @@ class PostServiceImplTest {
         given(postRepository.existsById(100L)).willReturn(true);
         // given
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
 
         // when
         var response = postService.get(100L, "1.2.3.4");
@@ -348,7 +354,7 @@ class PostServiceImplTest {
     void get_repeatView_doesNotIncrement() {
         given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findPostById(100L)).willReturn(Optional.of(post));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
 
         var response = postService.get(100L, "1.2.3.4");
 
@@ -366,7 +372,7 @@ class PostServiceImplTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
         verify(postViewRepository, never()).markViewed(any(), any());
         verify(postRepository, never()).incrementViewCount(any());
-        verify(postRepository, never()).findPostById(any());
+        verify(postRepository, never()).findDetailById(any());
     }
 
     @Test
@@ -379,7 +385,7 @@ class PostServiceImplTest {
         assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postRepository, never()).findPostById(any());
+        verify(postRepository, never()).findDetailById(any());
     }
 
     @Test
@@ -387,10 +393,127 @@ class PostServiceImplTest {
     void get_notFound_repeatView() {
         given(postRepository.existsById(999L)).willReturn(true);
         given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findPostById(999L)).willReturn(Optional.empty());
+        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
+    }
+
+    private Board adminBoard() {
+        Board adminBoard = Board.builder().name("공지").description("d").writePermission(BoardWritePermission.ADMIN).build();
+        ReflectionTestUtils.setField(adminBoard, "id", 20L);
+        return adminBoard;
+    }
+
+    @Test
+    @DisplayName("관리자 전용 게시판에 일반 회원이 글을 쓰면 POST_WRITE_FORBIDDEN이고 저장하지 않는다")
+    void save_adminBoard_userForbidden() {
+        // given
+        given(boardRepository.findById(20L)).willReturn(Optional.of(adminBoard()));
+        TestAuth.login(1L, Role.USER);
+
+        // when, then
+        assertThatThrownBy(() -> postService.save(20L, PostCreate.builder().title("t").content("c").build()))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_WRITE_FORBIDDEN));
+        verify(postRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("관리자 전용 게시판에 ADMIN은 글을 쓸 수 있다")
+    void save_adminBoard_admin() {
+        // given
+        given(boardRepository.findById(20L)).willReturn(Optional.of(adminBoard()));
+        given(postRepository.save(any(Post.class))).willAnswer(inv -> {
+            Post saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 200L);
+            return saved;
+        });
+        TestAuth.login(99L, Role.ADMIN);
+
+        // when
+        Long id = postService.save(20L, PostCreate.builder().title("t").content("c").build());
+
+        // then
+        assertThat(id).isEqualTo(200L);
+    }
+
+    @Test
+    @DisplayName("회원 게시판(기본값)에는 일반 회원도 글을 쓸 수 있다")
+    void save_memberBoard_user() {
+        // given
+        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
+        given(postRepository.save(any(Post.class))).willAnswer(inv -> inv.getArgument(0));
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        postService.save(10L, PostCreate.builder().title("t").content("c").build());
+
+        // then
+        verify(postRepository).save(any(Post.class));
+    }
+
+    @Test
+    @DisplayName("일반 회원이 글을 관리자 전용 게시판으로 옮기면 POST_WRITE_FORBIDDEN이고 글은 바뀌지 않는다")
+    void edit_moveToAdminBoard_userForbidden() {
+        // given
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(boardRepository.findById(20L)).willReturn(Optional.of(adminBoard()));
+        TestAuth.login(1L, Role.USER);
+
+        // when, then
+        assertThatThrownBy(() -> postService.edit(100L, PostEdit.builder().title("new").content("newc").boardId(20L).build()))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_WRITE_FORBIDDEN));
+        assertThat(post.getTitle()).isEqualTo("t");
+        assertThat(post.getBoard()).isSameAs(board);
+    }
+
+    @Test
+    @DisplayName("다른 게시판으로 옮기면 그 게시판으로 바뀐다")
+    void edit_moveToMemberBoard() {
+        // given
+        Board other = Board.builder().name("자유2").description("d").build();
+        ReflectionTestUtils.setField(other, "id", 30L);
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(boardRepository.findById(30L)).willReturn(Optional.of(other));
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        postService.edit(100L, PostEdit.builder().title("new").content("newc").boardId(30L).build());
+
+        // then
+        assertThat(post.getBoard()).isSameAs(other);
+    }
+
+    @Test
+    @DisplayName("같은 게시판에 남는 수정은 글쓰기 권한을 다시 보지 않는다(관리자 전용으로 바뀐 게시판의 자기 글)")
+    void edit_sameAdminBoard_skipsWriteCheck() {
+        // given
+        Board adminBoard = adminBoard();
+        ReflectionTestUtils.setField(post, "board", adminBoard);
+        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        postService.edit(100L, PostEdit.builder().title("new").content("newc").boardId(20L).build());
+
+        // then
+        assertThat(post.getTitle()).isEqualTo("new");
+        verify(boardRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("없는 게시판의 목록은 빈 목록이 아니라 BOARD_NOT_FOUND이고 목록 쿼리를 실행하지 않는다")
+    void getList_boardNotFound() {
+        // given
+        given(boardRepository.existsById(999L)).willReturn(false);
+
+        // when, then
+        assertThatThrownBy(() -> postService.getList(999L, PostSearch.builder().build(), PageRequest.of(0, 10)))
+                .isInstanceOfSatisfying(BoardException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_NOT_FOUND));
+        verify(postRepository, never()).getList(any(), any(), any());
     }
 }

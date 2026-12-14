@@ -45,6 +45,10 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional(readOnly = true)
     public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
+        // 없는 게시판을 빈 목록(200)으로 답하지 않는다. 클라이언트가 "글 없음"과 "잘못된 게시판"을 구분하게 404로 알린다
+        if (!boardRepository.existsById(boardId)) {
+            throw BoardException.notFound();
+        }
         return postRepository.getList(boardId, searchDto, pageable);
     }
 
@@ -67,14 +71,15 @@ public class PostServiceImpl implements PostService {
         boolean liked = loginUserId
                 .map(userId -> postLikeRepository.existsByPostIdAndUserId(postId, userId))
                 .orElse(false);
-        return PostResponse.of(findPost(postId), liked);   // 증가된 조회수를 포함해 다시 조회
+        // 증가된 조회수를 포함해 다시 조회
+        return postRepository.findDetailById(postId).orElseThrow(PostException::notFound).withLiked(liked);
     }
 
     @Override
     @Transactional
     public Long save(Long boardId, PostCreate postCreate) {
         User user = userRepository.getReferenceById(SecurityUtil.getLoginUserId());   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
-        Board board = findBoard(boardId);
+        Board board = findWritableBoard(boardId);
 
         return postRepository.save(postCreate.toEntity(user, board)).getId();
     }
@@ -90,7 +95,11 @@ public class PostServiceImpl implements PostService {
             throw PostException.updateForbidden();
         }
 
-        post.edit(postEdit, findBoard(postEdit.getBoardId()));
+        // 같은 게시판에 남으면 글쓰기 권한을 다시 보지 않는다(권한이 바뀐 뒤에도 자기 글은 고칠 수 있게).
+        // 다른 게시판으로 옮기면 새로 쓰는 것과 같으므로 대상 게시판의 글쓰기 권한을 확인한다
+        Long boardId = postEdit.getBoardId();
+        Board board = boardId.equals(post.getBoard().getId()) ? post.getBoard() : findWritableBoard(boardId);
+        post.edit(postEdit.getTitle(), postEdit.getContent(), board);
     }
 
     @Override
@@ -149,11 +158,12 @@ public class PostServiceImpl implements PostService {
         return postRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable);
     }
 
-    private Post findPost(Long postId) {
-        return postRepository.findPostById(postId).orElseThrow(PostException::notFound);
-    }
-
-    private Board findBoard(Long boardId) {
-        return boardRepository.findById(boardId).orElseThrow(BoardException::notFound);
+    // 글을 쓸(옮길) 게시판. 없으면 404, 글쓰기 권한(BoardWritePermission)이 없으면 403
+    private Board findWritableBoard(Long boardId) {
+        Board board = boardRepository.findById(boardId).orElseThrow(BoardException::notFound);
+        if (!board.canWrite(SecurityUtil.isAdmin())) {
+            throw PostException.writeForbidden();
+        }
+        return board;
     }
 }
