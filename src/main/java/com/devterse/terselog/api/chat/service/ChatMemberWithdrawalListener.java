@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.chat.service;
 
+import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.chat.repository.ChatMemberRepository;
 import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import lombok.RequiredArgsConstructor;
@@ -8,7 +9,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 
 /**
  * 회원이 탈퇴하면 참여 중인 채팅방에서 모두 나가게 한다.
@@ -23,6 +23,6 @@ public class ChatMemberWithdrawalListener {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onUserWithdrawn(UserWithdrawnEvent event) {
-        chatMemberRepository.deactivateAllByUserId(event.userId(), LocalDateTime.now());
+        chatMemberRepository.deactivateAllByUserId(event.userId(), UtcTime.now());
     }
 }

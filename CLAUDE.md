@@ -117,6 +117,7 @@ com.devterse.terselog
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
 
 ### 엔티티 / JPA
+- **시각은 UTC 기준**: DB(DATETIME)에는 JVM 시간대와 관계없이 UTC 시각을 저장하고(`JpaAuditingConfig`의 UTC `DateTimeProvider`, 직접 기록은 `UtcTime.now()`, `LocalDateTime.now()` 금지), 응답 DTO는 `UtcTime.toInstant()`로 `Instant`를 내려 JSON에 `Z`가 붙게 한다(예: `2026-12-14T10:00:00Z`). 한국 시간 표시는 클라이언트가 한다.
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).

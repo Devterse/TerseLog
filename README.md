@@ -32,7 +32,7 @@
 
 서버를 띄운 뒤 **Swagger UI**(`http://localhost:8080/swagger-ui.html`)에서 API를 바로 호출해 볼 수 있습니다. 로그인 응답의 `accessToken`을 오른쪽 위 **Authorize**에 넣으면 인증이 필요한 API도 실행됩니다. OpenAPI JSON은 `/v3/api-docs`입니다.
 
-게시글·댓글 응답에는 작성일(`createAt`)과 수정일(`updateAt`)이 ISO 형식으로 들어 있습니다.
+게시글·댓글 응답에는 작성일(`createAt`)과 수정일(`updateAt`)이 UTC 기준 ISO 형식(`2026-12-14T10:00:00Z`)으로 들어 있습니다. 화면에서는 브라우저가 사용자 시간대(한국 시간 등)로 바꿔 보여 줍니다.
 
 모든 응답은 `ResponseDto` 형식(`success`, `status`, `code`, `message`, `data`)으로 감싸서 반환합니다. 인증이 필요한 요청은 `Authorization: Bearer {accessToken}` 헤더를 보냅니다.
 

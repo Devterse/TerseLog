@@ -16,7 +16,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,12 +52,12 @@ class ChatRedisRoundTripRedisTest {
                 .senderName("닉네임")
                 .type(MessageType.TALK)
                 .status(MessageStatus.DELIVERED)
-                .createdAt(LocalDateTime.of(2026, 12, 12, 23, 5, 9, 123_000_000))
+                .createdAt(Instant.parse("2026-12-12T23:05:09.123Z"))
                 .build();
     }
 
     @Test
-    @DisplayName("Redis 값 직렬화 결과에는 @class가 없고 createdAt은 ISO 문자열이며, 같은 매퍼로 역직렬화하면 모든 필드가 보존된다")
+    @DisplayName("Redis 값 직렬화 결과에는 @class가 없고 createdAt은 UTC 표시(Z)가 붙은 ISO 문자열이며, 같은 매퍼로 역직렬화하면 모든 필드가 보존된다")
     void serialize_noClassInfo_roundTripPreservesFields() throws Exception {
         // given
         ChatMessageResponse original = message(1L);
@@ -72,7 +72,7 @@ class ChatRedisRoundTripRedisTest {
 
         // then
         assertThat(json).doesNotContain("@class");
-        assertThat(json).contains("\"createdAt\":\"2026-12-12T23:05:09.123");
+        assertThat(json).contains("\"createdAt\":\"2026-12-12T23:05:09.123Z\"");
         assertThat(restored).usingRecursiveComparison().isEqualTo(original);
     }
 

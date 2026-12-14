@@ -28,12 +28,7 @@ public final class SecurityUtil {
 
     /** 로그인했으면 사용자 ID, 비로그인(공개 API의 익명 요청)이면 빈 값 */
     public static Optional<Long> findLoginUserId() {
-        Authentication authentication = getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
-            return Optional.empty();
-        }
-        return Optional.of(userDetails.getUserId());
+        return findLoginUserDetails().map(CustomUserDetails::getUserId);
     }
 
     /** 로그인한 사용자 본인인지(본인만 허용할 때) */
@@ -51,12 +46,19 @@ public final class SecurityUtil {
         return isCurrentUser(ownerId) || isAdmin();
     }
 
+    // 로그인 필수 기능용. 인증 주체가 회원(CustomUserDetails)이 아니면(익명 인증 등) 500이 아니라 a012로 거부한다
     private static CustomUserDetails getLoginUserDetails() {
+        return findLoginUserDetails().orElseThrow(() -> CustomException.of(SecurityCode.UNAUTHORIZED_ACCESS));
+    }
+
+    // 로그인한 회원의 인증 주체. 인증이 없거나, 인증되지 않았거나, 회원 형식이 아니면 빈 값
+    private static Optional<CustomUserDetails> findLoginUserDetails() {
         Authentication authentication = getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
-            throw CustomException.of(SecurityCode.UNAUTHORIZED_ACCESS);
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof CustomUserDetails userDetails)) {
+            return Optional.empty();
         }
-        return (CustomUserDetails) authentication.getPrincipal();
+        return Optional.of(userDetails);
     }
 
     private static boolean isAdmin() {

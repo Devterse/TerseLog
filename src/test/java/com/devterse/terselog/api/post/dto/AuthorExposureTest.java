@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AuthorExposureTest {
 
-    // Spring Boot 기본 설정과 같게 LocalDateTime을 ISO 문자열로 직렬화한다
+    // Spring Boot 기본 설정과 같게 시각을 ISO 문자열로 직렬화한다
     ObjectMapper om = JsonMapper.builder().findAndAddModules()
             .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
@@ -93,7 +93,7 @@ class AuthorExposureTest {
         // then
         assertThat(node.has("content")).isFalse();
         assertThat(node.get("preview").asText()).isEqualTo("c");
-        assertThat(node.get("createAt").asText()).isEqualTo("2026-12-11T10:00:00");
+        assertThat(node.get("createAt").asText()).isEqualTo("2026-12-11T10:00:00Z");   // DB의 UTC 시각에 UTC 표시(Z)를 붙인다
         assertOnlyIdAndNickname(node.get("user"));
     }
 
