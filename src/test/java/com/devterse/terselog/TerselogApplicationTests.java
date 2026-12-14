@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class BlogApplicationTests {
+class TerselogApplicationTests {
 
     @Test
     @DisplayName("스프링 컨텍스트가 MariaDB·Redis와 함께 정상 기동한다")
