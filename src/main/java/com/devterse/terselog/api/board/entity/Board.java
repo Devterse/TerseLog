@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.board.entity;
 
-import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -31,10 +30,10 @@ public class Board extends BaseEntity {
         this.description = description;
     }
 
-    //board 수정 메서드
-    public void edit(BoardEdit boardEdit) {
-        this.name = boardEdit.getName();
-        this.description = boardEdit.getDescription();
+    // 게시판 수정. 엔티티는 요청 DTO를 모르고 값만 받는다
+    public void edit(String name, String description) {
+        this.name = name;
+        this.description = description;
     }
 
 }

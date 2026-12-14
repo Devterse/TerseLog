@@ -37,7 +37,7 @@ public class BoardServiceImpl implements BoardService {
     @Override
     @Transactional
     public Long save(BoardCreate boardCreate) {
-        if(boardRepository.existsByName(boardCreate.getName())) {
+        if (boardRepository.existsByName(boardCreate.getName())) {
             throw BoardException.duplicate();
         }
         return boardRepository.save(boardCreate.toEntity()).getId();
@@ -52,7 +52,7 @@ public class BoardServiceImpl implements BoardService {
             throw BoardException.duplicate();
         }
 
-        board.edit(boardEdit);
+        board.edit(boardEdit.getName(), boardEdit.getDescription());
     }
 
     @Override
