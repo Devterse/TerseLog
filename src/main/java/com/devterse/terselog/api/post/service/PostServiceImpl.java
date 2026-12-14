@@ -152,12 +152,6 @@ public class PostServiceImpl implements PostService {
         return PostLikeResponse.of(false, postRepository.findLikeCountById(postId));
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public Page<PostSummaryResponse> getMyPosts(Pageable pageable) {
-        return postRepository.findByUserId(SecurityUtil.getLoginUserId(), pageable);
-    }
-
     // 글을 쓸(옮길) 게시판. 없으면 404, 글쓰기 권한(BoardWritePermission)이 없으면 403
     private Board findWritableBoard(Long boardId) {
         Board board = boardRepository.findById(boardId).orElseThrow(BoardException::notFound);

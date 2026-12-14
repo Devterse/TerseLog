@@ -1,7 +1,5 @@
 package com.devterse.terselog.api.comment.repository;
 
-import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
-import com.devterse.terselog.api.comment.dto.response.QMyCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Predicate;
@@ -21,7 +19,6 @@ import java.util.stream.Collectors;
 import java.util.Optional;
 
 import static com.devterse.terselog.api.comment.entity.QComment.*;
-import static com.devterse.terselog.api.post.entity.QPost.post;
 import static com.devterse.terselog.api.user.entity.QUser.*;
 
 @RequiredArgsConstructor
@@ -86,27 +83,5 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
         return rows.stream().collect(Collectors.toMap(
                 row -> row.get(comment.parent.id),
                 row -> row.get(comment.count())));
-    }
-
-    @Override
-    public Page<MyCommentResponse> findByUserId(Long userId, Pageable pageable) {
-        // 게시글은 엔티티로 읽지 않고 id·제목만 읽는다(본문 TEXT를 댓글마다 읽지 않게)
-        List<MyCommentResponse> comments = jpaQueryFactory
-                .select(new QMyCommentResponse(comment.id, post.id, post.title, comment.parent.id, comment.content,
-                        comment.createAt, comment.updateAt))
-                .from(comment)
-                .join(comment.post, post)
-                .where(comment.user.id.eq(userId), comment.deleted.isFalse())
-                .orderBy(comment.createAt.desc(), comment.id.desc())
-                .offset(pageable.getOffset())
-                .limit(pageable.getPageSize())
-                .fetch();
-
-        JPAQuery<Long> count = jpaQueryFactory
-                .select(comment.count())
-                .from(comment)
-                .where(comment.user.id.eq(userId), comment.deleted.isFalse());
-
-        return PageableExecutionUtils.getPage(comments, pageable, count::fetchOne);
     }
 }

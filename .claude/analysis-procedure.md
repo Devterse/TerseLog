@@ -160,7 +160,7 @@ done
 정리 기록(같은 날 점검한 위반 10건과 해결):
 | # | 위반 | 해결 |
 |---|---|---|
-| 1·2 | `UserController` → `PostService`·`CommentService`(내 글·내 댓글) | post의 `MyPostController`, comment의 `MyCommentController`로 이동(URL 유지) |
+| 1·2 | `UserController` → `PostService`·`CommentService`(내 글·내 댓글) | post의 `MyPostController`, comment의 `MyCommentController`로 이동(URL 유지). 이후 기능 자체가 삭제됨(2026-12-15) |
 | 3 | `UserServiceImpl` → `ChatMemberRepository` | `UserWithdrawnEvent` → chat `ChatMemberWithdrawalListener` |
 | 4 | `WebSocketAuthInterceptor` → chat | 경로·멤버 규칙을 chat `ChatChannelInterceptor`로 분리(auth는 인증만) |
 | 5 | `PostServiceImpl` → `CommentRepository` | `PostDeletingEvent` → comment `CommentPostDeletionListener`(게시글 행 락 뒤, 좋아요 삭제 앞) |
@@ -181,7 +181,7 @@ done
 **첫 답(틀림)**: "컨트롤러가 서비스를 조합하는 건 흔하다. 빈 순환이 없고 동작한다. 괜찮다."
 틀린 이유: 한쪽 화살표만 봄(P5), 동작을 구조 근거로 씀(P2), 일반론을 맥락에 대 보지 않음(P3), "옮기면 URL이 바뀐다"는 비용으로 옹호함(P4·P8), user 안의 다른 역방향을 스캔하지 않음(P6).
 
-**올바른 분석**
+**올바른 분석** (U1·U2의 내 글·내 댓글 API는 이후 삭제됨, 2026-12-15)
 | # | 위반 간선 | 유형 | 위반 원칙 | 해결(API 변화 없음) |
 |---|---|---|---|---|
 | U1 | `UserController` → `PostService`(내 글) | (a) | SRP, ADP, SDP, 직관성 | post 패키지의 `MyPostController`(`/api/v1/users/me`)로 이동 |
