@@ -61,7 +61,8 @@ public final class SecurityUtil {
         return Optional.of(userDetails);
     }
 
-    private static boolean isAdmin() {
+    /** ADMIN 권한이 있는지. 비로그인이면 false */
+    public static boolean isAdmin() {
         Authentication authentication = getAuthentication();
         return authentication != null && authentication.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals(ADMIN_AUTHORITY));

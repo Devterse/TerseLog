@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.post.dto;
 
 import com.devterse.terselog.api.board.dto.request.BoardCreate;
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
@@ -52,9 +53,9 @@ class SizeValidationTest {
     @Test
     @DisplayName("BoardEdit name·description 255자는 통과, 256자는 각각 위반")
     void boardEdit() {
-        assertThat(fields(BoardEdit.builder().name(s(255)).description(s(255)).build())).isEmpty();
-        assertThat(fields(BoardEdit.builder().name(s(256)).description("d").build())).containsExactly("name");
-        assertThat(fields(BoardEdit.builder().name("n").description(s(256)).build())).containsExactly("description");
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name(s(255)).description(s(255)).build())).isEmpty();
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name(s(256)).description("d").build())).containsExactly("name");
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name("n").description(s(256)).build())).containsExactly("description");
     }
 
     @Test

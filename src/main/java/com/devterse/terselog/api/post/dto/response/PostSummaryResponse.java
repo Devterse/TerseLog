@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.dto.response;
 
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
 import com.devterse.terselog.api.post.entity.Post;
@@ -53,7 +54,7 @@ public class PostSummaryResponse {
      */
     @QueryProjection
     public PostSummaryResponse(Long id, String title, String contentHead, int viewCnt, int commentCnt, int likeCnt,
-                               Long boardId, String boardName, String boardDescription,
+                               Long boardId, String boardName, String boardDescription, BoardWritePermission boardWritePermission,
                                Long userId, String userNickname, boolean userDeleted,
                                LocalDateTime createAt, LocalDateTime updateAt) {
         this.id = id;
@@ -62,7 +63,7 @@ public class PostSummaryResponse {
         this.viewCnt = viewCnt;
         this.commentCnt = commentCnt;
         this.likeCnt = likeCnt;
-        this.board = new BoardResponse(boardId, boardName, boardDescription);
+        this.board = new BoardResponse(boardId, boardName, boardDescription, boardWritePermission);
         this.user = AuthorResponse.of(userId, userNickname, userDeleted);
         this.createAt = UtcTime.toInstant(createAt);
         this.updateAt = UtcTime.toInstant(updateAt);

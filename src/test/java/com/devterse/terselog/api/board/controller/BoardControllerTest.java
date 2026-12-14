@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.board.controller;
 
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.dto.request.BoardCreate;
 import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.board.service.BoardService;
@@ -78,7 +79,7 @@ class BoardControllerTest {
 
         // when
         mockMvc.perform(put("/api/v1/boards/3").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\" 자유 \",\"description\":\"  설명\"}"))
+                        .content("{\"name\":\" 자유 \",\"description\":\"  설명\",\"writePermission\":\"USER\"}"))
                 .andExpect(status().isOk());
 
         // then
@@ -92,6 +93,47 @@ class BoardControllerTest {
     void create_blankAfterStrip_badRequest() throws Exception {
         mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"   \",\"description\":\"d\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("게시판 등록 시 글쓰기 권한을 고르면 그대로 전달되고, 생략하면 엔티티는 USER가 된다")
+    void create_writePermission() throws Exception {
+        // given
+        ArgumentCaptor<BoardCreate> captor = ArgumentCaptor.forClass(BoardCreate.class);
+
+        // when
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"공지\",\"description\":\"d\",\"writePermission\":\"ADMIN\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"자유\",\"description\":\"d\"}"))
+                .andExpect(status().isCreated());
+
+        // then
+        verify(service, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertThat(captor.getAllValues().get(0).toEntity().getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
+        assertThat(captor.getAllValues().get(1).getWritePermission()).isNull();
+        assertThat(captor.getAllValues().get(1).toEntity().getWritePermission()).isEqualTo(BoardWritePermission.USER);
+    }
+
+    @Test
+    @DisplayName("게시판 수정에서 글쓰기 권한을 빠뜨리면 400이고 서비스는 호출되지 않는다(기본값으로 몰래 바뀌지 않게)")
+    void update_missingWritePermission_badRequest() throws Exception {
+        mockMvc.perform(put("/api/v1/boards/3").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"자유\",\"description\":\"설명\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).edit(any(), any());
+    }
+
+    @Test
+    @DisplayName("없는 글쓰기 권한 값은 400이다")
+    void create_unknownWritePermission_badRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"n\",\"description\":\"d\",\"writePermission\":\"OWNER\"}"))
                 .andExpect(status().isBadRequest());
 
         verify(service, never()).save(any());

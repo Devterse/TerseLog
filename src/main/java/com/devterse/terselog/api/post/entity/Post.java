@@ -2,7 +2,6 @@ package com.devterse.terselog.api.post.entity;
 
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.common.entity.BaseEntity;
-import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
@@ -46,10 +45,10 @@ public class Post extends BaseEntity {
         this.user = user;
     }
 
-    //post 수정 메서드
-    public void edit(PostEdit postEdit, Board board) {
-        this.title = postEdit.getTitle();
-        this.content = postEdit.getContent();
+    // 게시글 수정. 엔티티는 요청 DTO를 모르고 값만 받는다
+    public void edit(String title, String content, Board board) {
+        this.title = title;
+        this.content = content;
         this.board = board;
     }
 }

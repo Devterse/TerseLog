@@ -2,9 +2,10 @@ package com.devterse.terselog.api.post.repository;
 
 import com.devterse.terselog.api.post.constants.PostSearchType;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
+import com.devterse.terselog.api.post.dto.response.QPostResponse;
 import com.devterse.terselog.api.post.dto.response.QPostSummaryResponse;
-import com.devterse.terselog.api.post.entity.Post;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.dsl.BooleanExpression;
@@ -28,11 +29,19 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
 
     private final JPAQueryFactory jpaQueryFactory;
 
+    // 게시글 조회. 게시판·작성자는 조인해서 응답에 쓰는 컬럼만 읽는다
+    // (작성자 엔티티를 올리면 비밀번호 해시까지 읽고 roles(EAGER) 조회가 한 번 더 나간다)
     @Override
-    public Optional<Post> findPostById(Long id) {
-        Post result = jpaQueryFactory.selectFrom(post)
-                .join(post.board, board).fetchJoin()
-                .join(post.user, user).fetchJoin()
+    public Optional<PostResponse> findDetailById(Long id) {
+        PostResponse result = jpaQueryFactory
+                .select(new QPostResponse(post.id, post.title, post.content,
+                        post.viewCnt, post.commentCnt, post.likeCnt,
+                        board.id, board.name, board.description, board.writePermission,
+                        user.id, user.nickname, user.deleted,
+                        post.createAt, post.updateAt))
+                .from(post)
+                .join(post.board, board)
+                .join(post.user, user)
                 .where(post.id.eq(id))
                 .fetchOne();
 
@@ -77,7 +86,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
         return new QPostSummaryResponse(post.id, post.title,
                 post.content.substring(0, PostSummaryResponse.CONTENT_HEAD_LENGTH),
                 post.viewCnt, post.commentCnt, post.likeCnt,
-                board.id, board.name, board.description,
+                board.id, board.name, board.description, board.writePermission,
                 user.id, user.nickname, user.deleted,
                 post.createAt, post.updateAt);
     }
