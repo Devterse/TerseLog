@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.chat.entity;
 
+import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.common.entity.BaseEntity;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.*;
@@ -40,6 +41,6 @@ public class ChatMember extends BaseEntity {
         this.chatRoom = chatRoom;
         this.user = user;
         this.isActive = true;
-        this.joinedAt = LocalDateTime.now();
+        this.joinedAt = UtcTime.now();
     }
 }

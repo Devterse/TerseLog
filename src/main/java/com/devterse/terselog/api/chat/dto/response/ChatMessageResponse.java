@@ -1,12 +1,13 @@
 package com.devterse.terselog.api.chat.dto.response;
 
+import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.chat.constants.MessageStatus;
 import com.devterse.terselog.api.chat.constants.MessageType;
 import com.devterse.terselog.api.chat.entity.ChatMessage;
 import lombok.*;
 import lombok.extern.jackson.Jacksonized;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import static com.devterse.terselog.api.chat.constants.MessageStatus.*;
 
@@ -24,7 +25,7 @@ public class ChatMessageResponse {
     private final String senderName;     // 보낸 사람 이름
     private final MessageType type;      // 메시지 타입
     private final MessageStatus status;  // 메시지 상태
-    private final LocalDateTime createdAt;  //메세지 생성 시간
+    private final Instant createdAt;  //메세지 생성 시간
 
     public static ChatMessageResponse from(ChatMessage message) {
         return ChatMessageResponse.builder()
@@ -36,7 +37,7 @@ public class ChatMessageResponse {
                 .senderName(message.getSender().getDisplayName())
                 .type(message.getType())
                 .status(message.getId()!= null ? DELIVERED : SENDING)
-                .createdAt(message.getCreateAt())
+                .createdAt(UtcTime.toInstant(message.getCreateAt()))
                 .build();
     }
 

@@ -15,14 +15,15 @@ import java.util.regex.Pattern;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 
 /**
  * 패키지 구조 규칙(CLAUDE.md "패키지 구조 규칙")을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
- * 계층 규칙이 그것을 잡는다. 패키지 순환 전용 규칙(slices().beFreeOfCycles())은 기존 위반이 0이 되면 동결 없이 추가한다.
- * 순환 위반 문장에는 허용된 의존 목록까지 들어가 동결하면 허용 방향 변경에도 실패하므로 지금은 쓰지 않는다.
+ * 계층 규칙이 그것을 잡는다. 그래도 계층표·계층 정의를 잘못 고쳐 순환이 허용되는 경우를 막기 위해 도메인 패키지 순환 규칙을
+ * 따로 둔다(기존 위반 0건이 된 뒤 추가, 동결하지 않음).
  * <p>
  * 동결 기록(src/test/resources/archunit_store) 관리 규칙은 CLAUDE.md "패키지 구조 규칙 - 자동 검사와 예외"를 따른다.
  * ArchUnit JUnit 5 엔진은 {@code @DisplayName}을 지원하지 않으므로 규칙 이름은 필드명(영문), 주석, {@code .as("한국어")}로 설명한다.
@@ -90,6 +91,17 @@ class ArchitectureTest {
                     .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
                     .as("패키지는 계층표 방향(위에서 아래)으로만 의존한다"))
             .associateViolationLinesVia(IGNORE_CONSTRUCTOR_ARGS_AND_LINE_NUMBERS);
+
+    /**
+     * 도메인 패키지(api 바로 아래) 사이에 순환이 없다(ADP). 계층 규칙과 별도로, 계층표를 잘못 고쳐도 순환은 막는다.
+     * 동결하지 않으므로 순환이 생기면 바로 실패한다. 인정된 예외(board → post 존재 확인)는 계층 규칙과 같은 클래스 쌍만 뺀다.
+     */
+    @ArchTest
+    static final ArchRule domainPackagesAreFreeOfCycles =
+            slices().matching(API + "(*)..")
+                    .should().beFreeOfCycles()
+                    .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
+                    .as("도메인 패키지 사이에 순환 의존이 없다");
 
     private static LayeredArchitecture definedLayers() {
         LayeredArchitecture architecture = layeredArchitecture().consideringOnlyDependenciesInLayers();

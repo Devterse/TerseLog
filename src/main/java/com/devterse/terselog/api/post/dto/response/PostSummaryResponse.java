@@ -1,11 +1,13 @@
 package com.devterse.terselog.api.post.dto.response;
 
+import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.dto.response.AuthorResponse;
 import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
@@ -28,8 +30,8 @@ public class PostSummaryResponse {
     private final int likeCnt;
     private final BoardResponse board;
     private final AuthorResponse user;
-    private final LocalDateTime createAt;
-    private final LocalDateTime updateAt;
+    private final Instant createAt;
+    private final Instant updateAt;
 
     // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 지금은 테스트에서 미리보기 기준값을 만들 때 쓴다
     public PostSummaryResponse(Post post) {
@@ -41,8 +43,8 @@ public class PostSummaryResponse {
         this.likeCnt = post.getLikeCnt();
         this.board = BoardResponse.of(post.getBoard());
         this.user = AuthorResponse.of(post.getUser());
-        this.createAt = post.getCreateAt();
-        this.updateAt = post.getUpdateAt();
+        this.createAt = UtcTime.toInstant(post.getCreateAt());
+        this.updateAt = UtcTime.toInstant(post.getUpdateAt());
     }
 
     /**
@@ -62,8 +64,8 @@ public class PostSummaryResponse {
         this.likeCnt = likeCnt;
         this.board = new BoardResponse(boardId, boardName, boardDescription);
         this.user = AuthorResponse.of(userId, userNickname, userDeleted);
-        this.createAt = createAt;
-        this.updateAt = updateAt;
+        this.createAt = UtcTime.toInstant(createAt);
+        this.updateAt = UtcTime.toInstant(updateAt);
     }
 
     public static PostSummaryResponse of(Post post) {

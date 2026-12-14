@@ -89,7 +89,7 @@ com.devterse.terselog
 - `src/test/java/com/devterse/terselog/ArchitectureTest.java`(ArchUnit)가 검사한다. 어기면 테스트와 CI가 실패한다.
   - **계층 방향**: 계층표에 없는 방향의 의존을 금지한다. 계층표는 순환이 없으므로 새 패키지 순환도 이 규칙에 걸린다.
   - **패키지 소속**: `api` 아래 모든 클래스는 계층표의 패키지에 속해야 한다. 새 도메인 패키지는 계층표와 `ArchitectureTest`에 먼저 추가한다.
-  - 패키지 순환 전용 규칙은 기존 위반이 0이 되면 동결 없이 추가한다.
+  - **패키지 순환**: 도메인 패키지(`api` 바로 아래) 사이의 순환을 따로 금지한다(`domainPackagesAreFreeOfCycles`, 동결 없음). 계층표나 계층 정의를 잘못 고쳐도 순환은 막는다. 인정된 예외는 계층 규칙과 같은 클래스 쌍만 뺀다.
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
@@ -117,6 +117,7 @@ com.devterse.terselog
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
 
 ### 엔티티 / JPA
+- **시각은 UTC 기준**: DB(DATETIME)에는 JVM 시간대와 관계없이 UTC 시각을 저장하고(`JpaAuditingConfig`의 UTC `DateTimeProvider`, 직접 기록은 `UtcTime.now()`, `LocalDateTime.now()` 금지), 응답 DTO는 `UtcTime.toInstant()`로 `Instant`를 내려 JSON에 `Z`가 붙게 한다(예: `2026-12-14T10:00:00Z`). 한국 시간 표시는 클라이언트가 한다.
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).

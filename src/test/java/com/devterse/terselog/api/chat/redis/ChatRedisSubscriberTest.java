@@ -18,7 +18,7 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,7 +38,7 @@ class ChatRedisSubscriberTest {
                 .messageUuid("uuid-1").messageId(7L).chatRoomId(5L)
                 .content("안녕하세요 😀 한글 메시지").senderId(1L).senderName("홍길동")
                 .type(MessageType.TALK).status(MessageStatus.DELIVERED)
-                .createdAt(LocalDateTime.of(2026, 1, 2, 3, 4, 5)).build();
+                .createdAt(Instant.parse("2026-01-02T03:04:05Z")).build();
     }
 
     @Test
@@ -61,7 +61,7 @@ class ChatRedisSubscriberTest {
     }
 
     @Test
-    @DisplayName("회귀: Redis 발행 시 LocalDateTime 직렬화가 실패하지 않고(운영 RedisConfig 구성) 되읽으면 값이 같으며 @class가 없다")
+    @DisplayName("회귀: Redis 발행 시 시각(Instant) 직렬화가 실패하지 않고(운영 RedisConfig 구성) 되읽으면 값이 같으며 @class가 없다")
     void roundTrip_redisSerializerOutput() throws Exception {
         ChatMessageResponse src = sample();
 
