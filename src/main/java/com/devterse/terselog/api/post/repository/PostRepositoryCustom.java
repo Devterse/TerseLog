@@ -13,6 +13,4 @@ public interface PostRepositoryCustom {
     Optional<PostResponse> findDetailById(Long id);
 
     Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable);
-
-    Page<PostSummaryResponse> findByUserId(Long userId, Pageable pageable);
 }

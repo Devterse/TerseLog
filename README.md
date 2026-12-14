@@ -53,8 +53,6 @@
 | PUT | `/{id}` | 회원 수정 | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
 | DELETE | `/{id}` | 회원 탈퇴 (익명화, 글·댓글 유지) | 본인·ADMIN |
-| GET | `/me/posts` | 내 글 목록 (최신순, 페이징) | 로그인 |
-| GET | `/me/comments` | 내 댓글 목록 (최신순, 게시글 제목 포함, 페이징) | 로그인 |
 
 ### 게시판 `/api/v1/boards`
 | Method | Path | 설명 | 권한 |

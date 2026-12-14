@@ -49,4 +49,13 @@ class OpenApiDocsDbTest {
         mockMvc.perform(get("/swagger-ui/index.html"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("삭제된 내 글·내 댓글 엔드포인트는 API 문서에 없다")
+    void apiDocs_noMyPostsOrMyComments() throws Exception {
+        // when, then
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(jsonPath("$.paths", not(hasKey("/api/v1/users/me/posts"))))
+                .andExpect(jsonPath("$.paths", not(hasKey("/api/v1/users/me/comments"))));
+    }
 }

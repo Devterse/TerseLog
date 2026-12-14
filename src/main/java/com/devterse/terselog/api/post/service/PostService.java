@@ -18,6 +18,5 @@ public interface PostService {
     void delete(Long postId);
     PostLikeResponse like(Long postId);
     PostLikeResponse unlike(Long postId);
-    Page<PostSummaryResponse> getMyPosts(Pageable pageable);
 
 }

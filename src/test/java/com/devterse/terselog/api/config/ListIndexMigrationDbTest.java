@@ -21,14 +21,12 @@ class ListIndexMigrationDbTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("V2 목록 인덱스 5개가 이름과 컬럼 순서대로 존재한다")
+    @DisplayName("V2 목록 인덱스 3개가 이름과 컬럼 순서대로 존재한다")
     void listIndexesExist() {
         Map<String, List<String>> expected = Map.of(
                 "idx_post_board_created", List.of("board_id", "create_at", "id"),
-                "idx_post_user_created", List.of("user_id", "create_at", "id"),
-                "idx_comment_post_parent_created", List.of("post_id", "parent_id", "create_at", "id"),
-                "idx_comment_parent_created", List.of("parent_id", "create_at", "id"),
-                "idx_comment_user_deleted_created", List.of("user_id", "deleted", "create_at", "id"));
+                        "idx_comment_post_parent_created", List.of("post_id", "parent_id", "create_at", "id"),
+                "idx_comment_parent_created", List.of("parent_id", "create_at", "id"));
 
         expected.forEach((name, columns) -> {
             List<String> actual = jdbc.queryForList(
@@ -36,5 +34,20 @@ class ListIndexMigrationDbTest {
                             + "AND index_name = ? ORDER BY seq_in_index", String.class, name);
             assertThat(actual).as(name).containsExactlyElementsOf(columns);
         });
+    }
+
+    @Test
+    @DisplayName("V4: 내 글·내 댓글 전용 인덱스는 없고, FK용 idx_post_user·idx_comment_user는 남아 있다")
+    void myListIndexesDropped_fkIndexesKept() {
+        assertThat(indexColumns("idx_post_user_created")).isEmpty();
+        assertThat(indexColumns("idx_comment_user_deleted_created")).isEmpty();
+        assertThat(indexColumns("idx_post_user")).containsExactly("user_id");
+        assertThat(indexColumns("idx_comment_user")).containsExactly("user_id");
+    }
+
+    private List<String> indexColumns(String name) {
+        return jdbc.queryForList(
+                "SELECT column_name FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
+                        + "AND index_name = ? ORDER BY seq_in_index", String.class, name);
     }
 }

@@ -88,7 +88,7 @@ class PostListProjectionDbTest {
     }
 
     @Test
-    @DisplayName("탈퇴한 작성자의 글은 목록과 내 글 목록에서 '탈퇴한 회원'으로 표시된다")
+    @DisplayName("탈퇴한 작성자의 글은 목록에서 '탈퇴한 회원'으로 표시된다")
     void withdrawnAuthor() {
         Post p = save("t", "c");
         em.flush();
@@ -98,8 +98,5 @@ class PostListProjectionDbTest {
         PostSummaryResponse item = listItem(p.getId());
         assertThat(item.getUser().getNickname()).isEqualTo("탈퇴한 회원");
 
-        var mine = postRepository.findByUserId(user.getId(), PageRequest.of(0, 10));
-        assertThat(mine.getTotalElements()).isEqualTo(1);
-        assertThat(mine.getContent().get(0).getUser().getNickname()).isEqualTo("탈퇴한 회원");
     }
 }

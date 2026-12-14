@@ -33,7 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 좋아요(유니크 제약, 원자 UPDATE)와 내 글 목록을 실제 JPA로 확인한다.
+ * 좋아요(유니크 제약, 원자 UPDATE)를 실제 JPA로 확인한다.
  * 로컬 MariaDB(test DB)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다.
  */
 @DataJpaTest
@@ -164,24 +164,6 @@ class PostLikeDbTest {
         assertThat(likeRows()).isZero();
         assertThat(em.createQuery("select count(c) from Comment c where c.post.id = :id", Long.class)
                 .setParameter("id", post.getId()).getSingleResult()).isZero();
-    }
-
-    @Test
-    @DisplayName("내 글 목록은 내가 쓴 글만 최신순으로 준다")
-    void getMyPosts_onlyMine_newestFirst() {
-        // given
-        newPost(author, "second");
-        newPost(other, "others");
-        em.flush();
-        TestAuth.login(author.getId(), Role.USER);
-
-        // when
-        Page<PostSummaryResponse> page = postService.getMyPosts(PageRequest.of(0, 10));
-
-        // then
-        assertThat(page.getTotalElements()).isEqualTo(2);
-        assertThat(page.getContent()).extracting(PostSummaryResponse::getTitle).containsExactly("second", "t");
-        assertThat(page.getContent()).allSatisfy(p -> assertThat(p.getUser().getId()).isEqualTo(author.getId()));
     }
 
     @Test

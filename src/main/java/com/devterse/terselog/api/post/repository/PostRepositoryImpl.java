@@ -6,8 +6,6 @@ import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.dto.response.QPostResponse;
 import com.devterse.terselog.api.post.dto.response.QPostSummaryResponse;
-import com.querydsl.core.types.OrderSpecifier;
-import com.querydsl.core.types.Predicate;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -50,24 +48,15 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
 
     @Override
     public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        return summaryPage(post.board.id.eq(boardId).and(searchCondition(searchDto)), pageable,
-                searchDto.getSortType().toOrder(), post.id.desc());
-    }
+        BooleanExpression condition = post.board.id.eq(boardId).and(searchCondition(searchDto));
 
-    @Override
-    public Page<PostSummaryResponse> findByUserId(Long userId, Pageable pageable) {
-        return summaryPage(post.user.id.eq(userId), pageable, post.createAt.desc(), post.id.desc());
-    }
-
-    // 목록 조회 공통: 조건·정렬만 다르고 프로젝션·조인·페이징·count 쿼리는 같다
-    private Page<PostSummaryResponse> summaryPage(Predicate condition, Pageable pageable, OrderSpecifier<?>... orders) {
         List<PostSummaryResponse> content = jpaQueryFactory
                 .select(summary())
                 .from(post)
                 .join(post.board, board)
                 .join(post.user, user)
                 .where(condition)
-                .orderBy(orders)
+                .orderBy(searchDto.getSortType().toOrder(), post.id.desc())
                 .offset(pageable.getOffset())
                 .limit(pageable.getPageSize())
                 .fetch();

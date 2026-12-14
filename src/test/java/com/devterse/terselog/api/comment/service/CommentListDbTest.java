@@ -4,7 +4,6 @@ import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
-import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.entity.Post;
@@ -29,7 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 댓글 목록의 대댓글 수(replyCount)와 내 댓글 목록을 실제 JPA로 확인한다.
+ * 댓글 목록의 대댓글 수(replyCount)를 실제 JPA로 확인한다.
  * 로컬 MariaDB(test DB)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다.
  */
 @DataJpaTest
@@ -90,30 +89,5 @@ class CommentListDbTest {
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(withReplies, 2L),
                         org.assertj.core.groups.Tuple.tuple(noReplies, 0L));
-    }
-
-    @Test
-    @DisplayName("내 댓글 목록은 내가 쓴 댓글만 게시글 제목과 함께 최신순으로 주고, 삭제 표시된 댓글은 뺀다")
-    void getMyComments() {
-        // given
-        Long softDeleted = add(author, null);
-        add(other, softDeleted);                 // 대댓글이 있어 부모는 삭제 표시만 된다
-        Long reply = add(author, softDeleted);
-        add(other, null);
-        TestAuth.login(author.getId(), Role.USER);
-        commentService.delete(post.getId(), softDeleted);
-        em.flush();
-        em.clear();
-
-        // when
-        Page<MyCommentResponse> page = commentService.getMyComments(PageRequest.of(0, 10));
-
-        // then
-        assertThat(page.getTotalElements()).isEqualTo(1);
-        MyCommentResponse mine = page.getContent().get(0);
-        assertThat(mine.getId()).isEqualTo(reply);
-        assertThat(mine.getPostId()).isEqualTo(post.getId());
-        assertThat(mine.getPostTitle()).isEqualTo("글 제목");
-        assertThat(mine.getParentId()).isEqualTo(softDeleted);
     }
 }
