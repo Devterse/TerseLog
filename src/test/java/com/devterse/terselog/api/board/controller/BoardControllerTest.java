@@ -1,19 +1,26 @@
 package com.devterse.terselog.api.board.controller;
 
+import com.devterse.terselog.api.board.dto.request.BoardCreate;
+import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.board.service.BoardService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,5 +51,49 @@ class BoardControllerTest {
     void create_invalid() throws Exception {
         mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @DisplayName("게시판 등록 요청의 이름·설명은 앞뒤 공백을 지운 값으로 서비스에 전달된다")
+    void create_stripsWhitespace() throws Exception {
+        // given
+        ArgumentCaptor<BoardCreate> captor = ArgumentCaptor.forClass(BoardCreate.class);
+
+        // when
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"  공지 \",\"description\":\" 알림 \"}"))
+                .andExpect(status().isCreated());
+
+        // then
+        verify(service).save(captor.capture());
+        assertThat(captor.getValue().getName()).isEqualTo("공지");
+        assertThat(captor.getValue().getDescription()).isEqualTo("알림");
+    }
+
+    @Test
+    @DisplayName("게시판 수정 요청의 이름·설명도 앞뒤 공백을 지운 값으로 서비스에 전달된다")
+    void update_stripsWhitespace() throws Exception {
+        // given
+        ArgumentCaptor<BoardEdit> captor = ArgumentCaptor.forClass(BoardEdit.class);
+
+        // when
+        mockMvc.perform(put("/api/v1/boards/3").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\" 자유 \",\"description\":\"  설명\"}"))
+                .andExpect(status().isOk());
+
+        // then
+        verify(service).edit(eq(3L), captor.capture());
+        assertThat(captor.getValue().getName()).isEqualTo("자유");
+        assertThat(captor.getValue().getDescription()).isEqualTo("설명");
+    }
+
+    @Test
+    @DisplayName("공백만 있는 이름은 지운 뒤 빈 값이 되어 검증에서 400으로 막히고 서비스는 호출되지 않는다")
+    void create_blankAfterStrip_badRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"   \",\"description\":\"d\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).save(any());
     }
 }

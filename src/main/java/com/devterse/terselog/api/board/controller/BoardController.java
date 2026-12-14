@@ -34,7 +34,7 @@ public class BoardController {
         return ResponseEntity.ok(ResponseDto.of(BOARD_RETRIEVED, list));
     }
 
-    /*게시판 조회*/
+    //게시판 조회
     @GetMapping("/{boardId}")
     @Operation(summary = "게시판 조회")
     @SecurityRequirements
@@ -43,7 +43,7 @@ public class BoardController {
         return ResponseEntity.ok(ResponseDto.of(BOARD_RETRIEVED, boardResponse));
     }
 
-    /*게시판 등록*/
+    //게시판 등록
     @PostMapping
     @Operation(summary = "게시판 등록", description = "ADMIN 전용. 이름이 중복이면 409. data는 새 게시판 id.")
     public ResponseEntity<ResponseDto<Long>> save(@Valid @RequestBody BoardCreate boardCreate) {

@@ -19,8 +19,9 @@ public class BoardCreate {
 
     @Builder
     public BoardCreate(String name, String description) {
-        this.name = name;
-        this.description = description;
+        // 앞뒤 공백만 다른 이름(" 공지"·"공지")이 따로 만들어지지 않게 검증·중복 확인 전에 공백을 지운다
+        this.name = strip(name);
+        this.description = strip(description);
     }
 
     public Board toEntity() {
@@ -28,5 +29,9 @@ public class BoardCreate {
                 .name(name)
                 .description(description)
                 .build();
+    }
+
+    private static String strip(String value) {
+        return value == null ? null : value.strip();
     }
 }
