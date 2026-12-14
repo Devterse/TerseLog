@@ -137,7 +137,7 @@ docker compose ps
 ./gradlew bootRun
 ```
 
-IntelliJ에서는 `BlogApplication`을 그대로 실행하면 됩니다. 작업 디렉터리가 프로젝트 루트여야 `.env`를 읽습니다(기본값).
+IntelliJ에서는 `TerselogApplication`을 그대로 실행하면 됩니다. 작업 디렉터리가 프로젝트 루트여야 `.env`를 읽습니다(기본값).
 
 `.env`의 DB 이름·계정은 컨테이너를 처음 만들 때 적용됩니다. 값을 바꿨다면 `docker compose down -v`로 데이터를 지운 뒤 다시 띄웁니다. `JWT_SECRET`이 없으면 기동 시 `Could not resolve placeholder 'JWT_SECRET'` 오류로 실패합니다.
 
