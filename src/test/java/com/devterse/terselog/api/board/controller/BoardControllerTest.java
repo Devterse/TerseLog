@@ -79,7 +79,7 @@ class BoardControllerTest {
 
         // when
         mockMvc.perform(put("/api/v1/boards/3").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\" 자유 \",\"description\":\"  설명\",\"writePermission\":\"MEMBER\"}"))
+                        .content("{\"name\":\" 자유 \",\"description\":\"  설명\",\"writePermission\":\"USER\"}"))
                 .andExpect(status().isOk());
 
         // then
@@ -99,7 +99,7 @@ class BoardControllerTest {
     }
 
     @Test
-    @DisplayName("게시판 등록 시 글쓰기 권한을 고르면 그대로 전달되고, 생략하면 엔티티는 MEMBER가 된다")
+    @DisplayName("게시판 등록 시 글쓰기 권한을 고르면 그대로 전달되고, 생략하면 엔티티는 USER가 된다")
     void create_writePermission() throws Exception {
         // given
         ArgumentCaptor<BoardCreate> captor = ArgumentCaptor.forClass(BoardCreate.class);
@@ -116,7 +116,7 @@ class BoardControllerTest {
         verify(service, org.mockito.Mockito.times(2)).save(captor.capture());
         assertThat(captor.getAllValues().get(0).toEntity().getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
         assertThat(captor.getAllValues().get(1).getWritePermission()).isNull();
-        assertThat(captor.getAllValues().get(1).toEntity().getWritePermission()).isEqualTo(BoardWritePermission.MEMBER);
+        assertThat(captor.getAllValues().get(1).toEntity().getWritePermission()).isEqualTo(BoardWritePermission.USER);
     }
 
     @Test

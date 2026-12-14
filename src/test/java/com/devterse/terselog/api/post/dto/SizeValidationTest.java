@@ -53,9 +53,9 @@ class SizeValidationTest {
     @Test
     @DisplayName("BoardEdit name·description 255자는 통과, 256자는 각각 위반")
     void boardEdit() {
-        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.MEMBER).name(s(255)).description(s(255)).build())).isEmpty();
-        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.MEMBER).name(s(256)).description("d").build())).containsExactly("name");
-        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.MEMBER).name("n").description(s(256)).build())).containsExactly("description");
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name(s(255)).description(s(255)).build())).isEmpty();
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name(s(256)).description("d").build())).containsExactly("name");
+        assertThat(fields(BoardEdit.builder().writePermission(BoardWritePermission.USER).name("n").description(s(256)).build())).containsExactly("description");
     }
 
     @Test

@@ -18,7 +18,7 @@ public class BoardCreate {
     @Size(max = Board.DESCRIPTION_MAX_LENGTH, message = "설명은 {max}자 이하로 입력해주세요.")
     private final String description;
 
-    // 글쓰기 권한(MEMBER: 로그인 회원 누구나, ADMIN: 관리자만). 생략하면 MEMBER
+    // 글쓰기 권한(USER: USER 이상: 로그인 회원 누구나, ADMIN: 관리자만). 생략하면 USER
     private final BoardWritePermission writePermission;
 
     @Builder

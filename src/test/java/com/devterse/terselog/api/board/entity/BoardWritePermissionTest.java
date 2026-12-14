@@ -9,13 +9,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BoardWritePermissionTest {
 
     @Test
-    @DisplayName("글쓰기 권한을 주지 않고 만든 게시판은 MEMBER(로그인 회원 누구나)다")
+    @DisplayName("글쓰기 권한을 주지 않고 만든 게시판은 USER(로그인 회원 누구나)다")
     void defaultIsMember() {
         // when
         Board board = Board.builder().name("b").description("d").build();
 
         // then
-        assertThat(board.getWritePermission()).isEqualTo(BoardWritePermission.MEMBER);
+        assertThat(board.getWritePermission()).isEqualTo(BoardWritePermission.USER);
         assertThat(board.canWrite(false)).isTrue();
         assertThat(board.canWrite(true)).isTrue();
     }
