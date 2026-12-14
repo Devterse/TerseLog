@@ -1,8 +1,10 @@
 package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
+import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -69,6 +71,15 @@ public class SessionRevocationService {
                 log.error("Refresh Token 일괄 삭제 실패: userId={}", userId, deleteFailure);
             }
         }
+    }
+
+    /**
+     * 회원이 탈퇴하면 커밋 후 Refresh Token을 일괄 삭제한다(Access Token은 탈퇴 시 tokenVersion 증가로 이미 무효).
+     * 탈퇴 트랜잭션 안에서 동기로 실행되므로 롤백되면 삭제하지 않는다.
+     */
+    @EventListener
+    public void onUserWithdrawn(UserWithdrawnEvent event) {
+        deleteRefreshTokensAfterCommit(event.userId());
     }
 
     /**

@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.user.service;
 
-import com.devterse.terselog.api.user.dto.request.ChangePassword;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
@@ -15,6 +14,5 @@ public interface UserService {
     Page<UserResponse> getAllUsers(Pageable pageable);
     void deleteUser(Long id);
     void editUser(Long id, UserEdit request);
-    void changePassword(Long id, ChangePassword request);
     UserResponse getCurrentUser();
 }

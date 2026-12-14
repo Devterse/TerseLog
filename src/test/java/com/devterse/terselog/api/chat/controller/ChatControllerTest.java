@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.chat.controller;
 
 import com.devterse.terselog.support.TestAuth;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
 import com.devterse.terselog.api.chat.dto.request.ChatRoomCreate;
 import com.devterse.terselog.api.chat.exception.ChatException;

@@ -1,8 +1,9 @@
 package com.devterse.terselog.api.chat.controller;
 
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
+import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.security.WebSocketAuthInterceptor;
 import com.devterse.terselog.api.chat.dto.request.ChatMessageRequest;
+import com.devterse.terselog.api.chat.security.ChatChannelInterceptor;
 import com.devterse.terselog.api.chat.service.ChatService;
 import com.devterse.terselog.api.config.WebSocketConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +43,7 @@ class ChatMessageValidationWiringTest {
     @Import(WebSocketConfig.class)
     static class TestConfig {
         @Bean WebSocketAuthInterceptor webSocketAuthInterceptor() { return mock(WebSocketAuthInterceptor.class); }
+        @Bean ChatChannelInterceptor chatChannelInterceptor() { return mock(ChatChannelInterceptor.class); }
         @Bean com.devterse.terselog.api.chat.exception.StompErrorHandler stompErrorHandler() {
             return new com.devterse.terselog.api.chat.exception.StompErrorHandler(tools.jackson.databind.json.JsonMapper.builder().build());
         }
@@ -197,5 +199,19 @@ class ChatMessageValidationWiringTest {
         handler.handleMessage(send("{\"chatRoomId\":5,\"content\":\"hi\"}"));
 
         assertErrorSentToUser(captured, com.devterse.terselog.api.common.constant.ResponseCode.DATA_CONFLICT.getCode());
+    }
+
+    @Test
+    @DisplayName("인바운드 채널 인터셉터는 인증(auth) → 채팅 규칙(chat) 순서로 등록된다")
+    void inboundInterceptors_authBeforeChat() {
+        // when
+        org.springframework.messaging.support.AbstractMessageChannel inbound =
+                ctx.getBean("clientInboundChannel", org.springframework.messaging.support.AbstractMessageChannel.class);
+
+        // then
+        // Spring이 붙이는 내부 인터셉터(UnsentDisconnect·Immutable)는 빼고, 우리 두 인터셉터의 상대 순서만 본다
+        assertThat(inbound.getInterceptors())
+                .filteredOn(i -> i instanceof WebSocketAuthInterceptor || i instanceof ChatChannelInterceptor)
+                .containsExactly(ctx.getBean(WebSocketAuthInterceptor.class), ctx.getBean(ChatChannelInterceptor.class));
     }
 }

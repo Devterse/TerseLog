@@ -195,14 +195,14 @@ java -jar build/libs/*.jar --spring.profiles.active=prod
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
-    ├── user/     회원
+    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터, WebSocket 인증
+    ├── user/     회원 (탈퇴 시 이벤트 발행 → 채팅·토큰 정리는 각 도메인이 처리)
     ├── board/    게시판
     ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
     ├── comment/  댓글·대댓글
     ├── image/    이미지 업로드 (저장소 인터페이스 + 로컬 디스크 구현)
     ├── chat/     채팅방·메시지, Redis Pub/Sub
-    ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity
+    ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
     └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
 ```
 

@@ -102,7 +102,7 @@
 허용 방향과 구조 규칙은 `CLAUDE.md` "패키지 구조 규칙"이 기준이다.
 다른 도메인 패키지 의존이 생기거나 바뀌면, 또는 아래 신호가 하나라도 보이면 **반드시** 실행한다.
 
-- **1차 도구는 ArchUnit**이다: `./gradlew test --tests "com.devterse.terselog.ArchitectureTest"`. 바이트코드 기준이라 import 방식(일반·정적·전체 이름)과 관계없이 모든 의존을 잡는다. 실패 메시지에 클래스·필드·메서드 단위 위반이 나온다. 단, 허용 방향 안의 **위치 문제**(4-6의 8·9번 유형)는 검출하지 않으므로 4-1 신호로 따로 본다.
+- **1차 도구는 ArchUnit**이다: `./gradlew test --tests "com.devterse.terselog.ArchitectureTest"`. 바이트코드 기준이라 import 방식(일반·정적·전체 이름)과 관계없이 모든 의존을 잡는다. 실패 메시지에 클래스·필드·메서드 단위 위반이 나온다. 단, 허용 방향 안의 **위치 문제**(4-6 정리 기록의 8·9번 유형)는 검출하지 않으므로 4-1 신호로 따로 본다.
 - grep 행렬(4-2)은 빠른 보조 도구다. 텍스트 검색이라 **누락이 생길 수 있으므로** grep 결과만으로 "위반 없음"을 판정하지 않는다(2026-12-14: `import static`을 빠뜨려 common → auth·image 위반을 놓쳤고, ArchUnit이 찾았다).
 
 ### 4-1. 의심 신호
@@ -150,21 +150,25 @@ done
 - 해결하려면 과한 추상화가 필요하고 위험이 낮은 경우에만 둔다.
 - 기록 방법은 `CLAUDE.md` "패키지 구조 규칙 - 자동 검사와 예외"를 따른다. 기록되지 않은 위반은 예외가 아니다. 동결 기록에 추가하는 것은 예외 처리가 아니라 금지된 변경이다.
 
-### 4-6. 현재 위반 목록 (2026-12-14 점검, 정리 예정)
-1~7번과 10번은 ArchUnit 동결 기록(계층 규칙, 위반 간선 9개·46줄)에 대응한다. 고치면 동결 기록에서 자동으로 빠지고, 이 표에서도 지운다. 8·9번은 허용 방향 안의 **위치 문제**라 ArchUnit이 검출하지 않으므로 이 표로만 관리한다. 6번 중 `SecurityUtil`·`AuthException`은 임시 예외라 동결 기록에 없다. 기존 위반을 새 코드의 선례로 삼지 않는다.
+### 4-6. 현재 위반 목록 (2026-12-14 정리 완료)
+계층 규칙의 동결 기록은 비어 있고, 허용 방향 안의 위치 문제도 없다. 남은 것은 인정된 예외 하나뿐이다.
 
-| # | 순환·위치 | 위반 간선 | 유형 | 심각도 |
-|---|---|---|---|---|
-| 1 | user ↔ post | `UserController` → `PostService`, `PostSummaryResponse` | (a) | 높음 |
-| 2 | user ↔ comment | `UserController` → `CommentService`, `MyCommentResponse` | (a) | 높음 |
-| 3 | user ↔ chat | `UserServiceImpl` → `ChatMemberRepository` | (b) | 높음 |
-| 4 | auth ↔ chat | `WebSocketAuthInterceptor` → `ChatService`, `ChatChannelType`, `ChatException` | (e) | 높음 |
-| 5 | post ↔ comment | `PostServiceImpl` → `CommentRepository`(글 삭제 시 댓글 일괄 삭제) | (b) | 중간 |
-| 6 | user ↔ auth | `UserServiceImpl` → `SecurityUtil`, `AuthException`, `AttemptLimitRepository`, `SessionRevocationService` | (c)·(b) | 높음 |
-| 7 | board ↔ post | `BoardServiceImpl` → `PostRepository` | (f) | 낮음(예외 후보) |
-| 8 | 위치 | `AuthorResponse`가 post에 있음(comment도 사용, 작성자는 user 개념) | (d) | 중간 |
-| 9 | 위치 | `CookieUtil`(auth만 사용), `IdGenerator`(chat만 사용)가 common에 있음 | (d) | 낮음 |
-| 10 | common ↔ auth, common ↔ image | `GlobalExceptionHandler`(common) → `AuthCode.LOGIN_FAILURE`, `ImageCode.IMAGE_TOO_LARGE`(정적 import). 가장 바닥인 공통 예외 처리가 도메인 응답 코드를 앎 | (e) | 높음 |
+| 간선 | 유형 | 처리 |
+|---|---|---|
+| `BoardServiceImpl` → `PostRepository`(게시판 삭제 전 글 존재 확인) | (f) | 인정된 예외. `ArchitectureTest`의 `ignoreDependency`에 이유와 함께 기록 |
+
+정리 기록(같은 날 점검한 위반 10건과 해결):
+| # | 위반 | 해결 |
+|---|---|---|
+| 1·2 | `UserController` → `PostService`·`CommentService`(내 글·내 댓글) | post의 `MyPostController`, comment의 `MyCommentController`로 이동(URL 유지) |
+| 3 | `UserServiceImpl` → `ChatMemberRepository` | `UserWithdrawnEvent` → chat `ChatMemberWithdrawalListener` |
+| 4 | `WebSocketAuthInterceptor` → chat | 경로·멤버 규칙을 chat `ChatChannelInterceptor`로 분리(auth는 인증만) |
+| 5 | `PostServiceImpl` → `CommentRepository` | `PostDeletingEvent` → comment `CommentPostDeletionListener`(게시글 행 락 뒤, 좋아요 삭제 앞) |
+| 6 | `UserServiceImpl` → auth | 비밀번호 변경을 auth `PasswordChangeService`로 이동, 탈퇴 시 Refresh 삭제는 이벤트 리스너, `SecurityUtil`·`CustomUserDetails`·`SecurityCode`는 `common.security`로 이동 |
+| 7 | `BoardServiceImpl` → `PostRepository` | 인정된 예외로 기록 |
+| 8 | `AuthorResponse`가 post에 있음 | `user.dto.response`로 이동 |
+| 9 | `CookieUtil`·`IdGenerator`가 common에 있음 | `auth.security`, `chat.service`로 이동 |
+| 10 | `GlobalExceptionHandler` → `AuthCode`·`ImageCode` | auth `AuthExceptionHandler`, image `ImageExceptionHandler`로 분리(`@Order(HIGHEST_PRECEDENCE)`) |
 
 ---
 

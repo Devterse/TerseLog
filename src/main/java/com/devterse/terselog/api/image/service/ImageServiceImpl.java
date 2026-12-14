@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.image.service;
 
-import com.devterse.terselog.api.auth.security.SecurityUtil;
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.image.constants.ImageType;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
 import com.devterse.terselog.api.image.exception.ImageException;

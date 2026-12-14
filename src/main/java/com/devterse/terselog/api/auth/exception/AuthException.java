@@ -2,6 +2,7 @@ package com.devterse.terselog.api.auth.exception;
 
 import com.devterse.terselog.api.common.constant.CodeData;
 import com.devterse.terselog.api.common.exception.CustomException;
+import com.devterse.terselog.api.common.security.SecurityCode;
 import lombok.Getter;
 
 import static com.devterse.terselog.api.auth.constants.AuthCode.*;
@@ -18,11 +19,11 @@ public class AuthException extends CustomException {
     }
 
     public static AuthException unauthorizedAccess() {
-        return new AuthException(UNAUTHORIZED_ACCESS);
+        return new AuthException(SecurityCode.UNAUTHORIZED_ACCESS);
     }
 
     public static AuthException accessDenied() {
-        return new AuthException(ACCESS_DENIED);
+        return new AuthException(SecurityCode.ACCESS_DENIED);
     }
 
     public static AuthException loginLocked() {

@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.image.service;
 
-import com.devterse.terselog.api.auth.constants.AuthCode;
-import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.common.security.SecurityCode;
+import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.image.constants.ImageCode;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
@@ -197,8 +197,8 @@ class ImageServiceImplTest {
         SecurityContextHolder.clearContext();
 
         assertThatThrownBy(() -> imageService.upload(file(png(8, 8))))
-                .isInstanceOfSatisfying(AuthException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.UNAUTHORIZED_ACCESS));
+                .isInstanceOfSatisfying(CustomException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(SecurityCode.UNAUTHORIZED_ACCESS));
         verifyNoInteractions(quota, storage);
     }
 

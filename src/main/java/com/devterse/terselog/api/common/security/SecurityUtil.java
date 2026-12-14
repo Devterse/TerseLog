@@ -1,21 +1,27 @@
-package com.devterse.terselog.api.auth.security;
+package com.devterse.terselog.api.common.security;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
-import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
-import com.devterse.terselog.api.user.constants.Role;
+import com.devterse.terselog.api.common.exception.CustomException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.Optional;
 
-/** SecurityContext의 로그인 사용자 조회·권한 확인 */
+/**
+ * SecurityContext의 로그인 사용자 조회·권한 확인. 모든 도메인이 쓰므로 common에 두고 다른 패키지를 의존하지 않는다.
+ * 인증되지 않았으면 {@link SecurityCode#UNAUTHORIZED_ACCESS}(a012)로 거부한다.
+ */
 public final class SecurityUtil {
+
+    /**
+     * ADMIN 권한 이름. 권한은 auth가 {@code AuthConstants.ROLE_PREFIX + Role.name()}으로 만든다
+     * (CustomUserDetailsService). common은 user·auth를 모르므로 값을 여기 두고, 둘이 같은지는 SecurityUtilTest가 확인한다.
+     */
+    public static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 
     private SecurityUtil() {
     }
 
-    /** 로그인한 사용자 ID. 인증되지 않았으면 AuthException */
+    /** 로그인한 사용자 ID. 인증되지 않았으면 a012 */
     public static Long getLoginUserId() {
         return getLoginUserDetails().getUserId();
     }
@@ -35,28 +41,28 @@ public final class SecurityUtil {
         try {
             Long currentUserId = getLoginUserId();
             return currentUserId != null && currentUserId.equals(userId);
-        } catch (AuthException e) {
+        } catch (CustomException e) {
             return false;
         }
     }
 
     /** 리소스의 소유자이거나 ADMIN인지(수정·삭제 권한 검사용) */
     public static boolean isOwnerOrAdmin(Long ownerId) {
-        return isCurrentUser(ownerId) || hasRole(Role.ADMIN);
+        return isCurrentUser(ownerId) || isAdmin();
     }
 
     private static CustomUserDetails getLoginUserDetails() {
         Authentication authentication = getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
-            throw AuthException.unauthorizedAccess();
+            throw CustomException.of(SecurityCode.UNAUTHORIZED_ACCESS);
         }
         return (CustomUserDetails) authentication.getPrincipal();
     }
 
-    private static boolean hasRole(Role role) {
+    private static boolean isAdmin() {
         Authentication authentication = getAuthentication();
         return authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals(AuthConstants.ROLE_PREFIX + role.name()));
+                .anyMatch(a -> a.getAuthority().equals(ADMIN_AUTHORITY));
     }
 
     private static Authentication getAuthentication() {

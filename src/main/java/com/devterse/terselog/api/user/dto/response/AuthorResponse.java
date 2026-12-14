@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.post.dto.response;
+package com.devterse.terselog.api.user.dto.response;
 
 import com.devterse.terselog.api.user.entity.User;
 import lombok.Getter;

@@ -1,10 +1,7 @@
 package com.devterse.terselog;
 
-import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.model.CustomUserDetails;
-import com.devterse.terselog.api.auth.security.SecurityUtil;
-import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.JavaClass;
+import com.devterse.terselog.api.board.service.BoardServiceImpl;
+import com.devterse.terselog.api.post.repository.PostRepository;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -16,7 +13,6 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideOutsideOfPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
@@ -38,13 +34,6 @@ class ArchitectureTest {
     /** 계층표의 패키지(CLAUDE.md "패키지 구조 규칙"). 새 도메인은 여기와 아래 whereLayer 규칙에 함께 추가한다. */
     private static final List<String> LAYERS =
             List.of("config", "comment", "post", "chat", "image", "board", "auth", "user", "common");
-
-    /**
-     * 임시 허용: 여러 도메인이 쓰는 보안 도구. 목표상 common에 있어야 하며, common으로 옮기면 이 예외를 지운다.
-     * common에서의 의존은 허용하지 않는다(바닥 층이 auth를 알면 common을 거치는 순환이 검사를 빠져나간다).
-     */
-    private static final DescribedPredicate<JavaClass> SHARED_SECURITY_TOOLS =
-            belongToAnyOf(SecurityUtil.class, CustomUserDetails.class, AuthException.class);
 
     /**
      * 동결 기록과 현재 위반을 비교할 때 생성자 인자 목록과 줄 번호는 무시한다.
@@ -95,7 +84,10 @@ class ArchitectureTest {
                     .whereLayer("common").mayOnlyBeAccessedByLayers(
                             "config", "comment", "post", "chat", "image", "board", "auth", "user")
 
-                    .ignoreDependency(resideOutsideOfPackage(API + "common.."), SHARED_SECURITY_TOOLS)
+                    // 인정된 예외(CLAUDE.md "자동 검사와 예외", 패턴 "부모가 자식 존재만 확인"): 게시판 삭제 전에 글이 있는지만 확인해
+                    // 409(BOARD_HAS_POSTS)로 막는다. 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면
+                    // 응답이 게시판 코드가 아닌 공통 1003이 된다. 이 클래스·대상 사이의 의존만 허용하고 다른 board → post 의존은 계속 막는다
+                    .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
                     .as("패키지는 계층표 방향(위에서 아래)으로만 의존한다"))
             .associateViolationLinesVia(IGNORE_CONSTRUCTOR_ARGS_AND_LINE_NUMBERS);
 

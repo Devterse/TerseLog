@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.comment.service;
 
-import com.devterse.terselog.api.auth.security.SecurityUtil;
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;

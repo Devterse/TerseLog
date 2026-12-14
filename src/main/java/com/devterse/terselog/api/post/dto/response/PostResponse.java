@@ -2,6 +2,7 @@ package com.devterse.terselog.api.post.dto.response;
 
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.user.dto.response.AuthorResponse;
 import lombok.Getter;
 
 import java.time.LocalDateTime;

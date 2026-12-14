@@ -1,10 +1,9 @@
 package com.devterse.terselog.api.post.service;
 
-import com.devterse.terselog.api.auth.security.SecurityUtil;
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
-import com.devterse.terselog.api.comment.repository.CommentRepository;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
@@ -13,6 +12,7 @@ import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.entity.PostLike;
+import com.devterse.terselog.api.post.event.PostDeletingEvent;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.repository.PostLikeRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
@@ -20,6 +20,7 @@ import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,10 +37,10 @@ public class PostServiceImpl implements PostService {
 
     private final PostRepository postRepository;
     private final BoardRepository boardRepository;
-    private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     private final PostViewRepository postViewRepository;
     private final PostLikeRepository postLikeRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -100,11 +101,11 @@ public class PostServiceImpl implements PostService {
         if (!SecurityUtil.isOwnerOrAdmin(post.getUser().getId())) {
             throw PostException.deleteForbidden();
         }
-        // 댓글을 건별로 로드·삭제하지 않도록 벌크 삭제한다(대댓글 -> 부모 댓글 -> 게시글 순서, FK 제약)
+        // 딸린 행을 벌크 삭제한 뒤 게시글을 지운다(댓글 -> 좋아요 -> 게시글 순서, FK 제약).
+        // 댓글은 comment가 이 이벤트를 받아 같은 트랜잭션에서 지운다(CommentPostDeletionListener, post는 comment를 모른다).
         // 벌크 삭제 전에 이 트랜잭션에서 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다.
         // 올려 두면 삭제된 게시글을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 날 수 있다(벌크 DELETE는 영속성 컨텍스트를 갱신하지 않음)
-        commentRepository.deleteRepliesByPostId(postId);
-        commentRepository.deleteAllByPostId(postId);
+        eventPublisher.publishEvent(new PostDeletingEvent(postId));
         postLikeRepository.deleteAllByPostId(postId);
         postRepository.delete(post);
     }

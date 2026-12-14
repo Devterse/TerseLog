@@ -1,7 +1,5 @@
 package com.devterse.terselog.api.user.controller;
 
-import com.devterse.terselog.api.comment.service.CommentService;
-import com.devterse.terselog.api.post.service.PostService;
 import com.devterse.terselog.api.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,13 +21,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserControllerTest {
 
     @Mock UserService service;
-    @Mock PostService postService;
-    @Mock CommentService commentService;
     MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(service, postService, commentService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(service)).build();
     }
 
     @Test

@@ -32,14 +32,15 @@ docker compose down        # 컨테이너 중지(데이터 유지). down -v는 D
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, JWT 필터, WebSocket 인증
-    ├── user/     회원 CRUD, 비밀번호 변경
+    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터, WebSocket 인증
+    ├── user/     회원 CRUD, 탈퇴(UserWithdrawnEvent 발행)
     ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순)
-    ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
-    ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
+    ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL), 내 글(`/users/me/posts`)
+    ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음), 내 댓글(`/users/me/comments`)
     ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
     ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
-    ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity
+    ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
+    │             security(SecurityUtil, CustomUserDetails, SecurityCode)
     └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
 ```
 도메인 패키지 내부:
@@ -89,10 +90,11 @@ com.devterse.terselog
   - **계층 방향**: 계층표에 없는 방향의 의존을 금지한다. 계층표는 순환이 없으므로 새 패키지 순환도 이 규칙에 걸린다.
   - **패키지 소속**: `api` 아래 모든 클래스는 계층표의 패키지에 속해야 한다. 새 도메인 패키지는 계층표와 `ArchitectureTest`에 먼저 추가한다.
   - 패키지 순환 전용 규칙은 기존 위반이 0이 되면 동결 없이 추가한다.
-- 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록되어 있다. 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
+- 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
-- 임시 예외: 여러 도메인이 쓰는 보안 도구(`SecurityUtil`, `CustomUserDetails`, `AuthException`)는 목표상 `common`에 있어야 하며, 옮기기 전까지 이 셋에 대한 의존은 허용한다(단, `common`에서의 의존은 허용하지 않는다: 바닥 층이 auth를 알면 순환이 검사를 빠져나간다). 옮길 때 주의: `SecurityUtil`이 `user.constants.Role`과 `AuthConstants`를 쓰므로 그대로 옮기면 common → user·auth 위반이 된다(역할 확인 방식을 함께 정리한다).
+- 인정된 예외(`ArchitectureTest`의 `ignoreDependency`): `BoardServiceImpl` → `PostRepository`(게시판 삭제 전 글 존재 확인, 패턴 "부모가 자식 존재만 확인"). 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면 응답이 `BOARD_HAS_POSTS` 대신 공통 1003이 된다. 이 클래스 쌍만 허용하고 다른 board → post 의존은 막는다.
+- 보안 도구(`SecurityUtil`, `CustomUserDetails`, `SecurityCode`)는 `common.security`에 있다. common은 다른 도메인을 모르므로 `SecurityUtil`은 `Role`·`AuthConstants` 대신 `ADMIN_AUTHORITY`("ROLE_ADMIN") 상수를 쓰고, 값이 auth의 권한 형식과 같은지는 `SecurityUtilTest`가 확인한다. `AuthException.unauthorizedAccess()/accessDenied()`는 `SecurityCode`(a012·a013)를 쓴다. auth 밖의 도메인은 `AuthException` 대신 `CustomException.of(SecurityCode.ACCESS_DENIED)`를 쓴다.
 - 현재 위반 목록과 분석 방법은 `.claude/analysis-procedure.md` 4장에 있다. 정리 전까지 기존 위반을 새 코드의 선례로 삼지 않는다.
 
 ## 코드 규칙
@@ -109,7 +111,7 @@ com.devterse.terselog
   - `CustomException`은 warn 로그를 남기고 `CodeData`의 상태 코드로 응답한다.
   - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
   - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다. 1020 판별(`JpaSystemException`)은 `DataConflictLogs.isRecordChanged`를 HTTP와 채팅(STOMP)이 함께 쓴다.
-  - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`), multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
+  - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`, image의 `ImageExceptionHandler`), 로그인 실패(`BadCredentialsException`)는 401(`a001`, auth의 `AuthExceptionHandler`)이다. 두 핸들러는 `@Order(HIGHEST_PRECEDENCE)`로 전역 핸들러보다 먼저 선택된다(common이 도메인 코드를 모르게 하기 위함). multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
   - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다(채팅도 같음). 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
@@ -117,7 +119,7 @@ com.devterse.terselog
 ### 엔티티 / JPA
 - `BaseEntity`(createAt, updateAt)를 상속한다. `@NoArgsConstructor(access = PROTECTED)`와 `@Builder` 생성자를 쓰고, 테이블명은 `tb_` 접두사를 붙인다.
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
-- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다.
+- 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`). 회원은 지우지 않고 탈퇴(익명화) 처리한다(아래 인증/권한). 게시글 삭제 시 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
@@ -143,11 +145,11 @@ com.devterse.terselog
 - 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON(HTTP·STOMP 모두)은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
-- 비밀번호 변경의 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
+- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`)은 auth의 `PasswordController`·`PasswordChangeService`가 맡는다(자격 증명 관리, 응답 코드는 u009·u010·u013 유지). 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
 - Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
 - 회원 목록(`GET /api/v1/users`)은 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
-- 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남고, 채팅 멤버는 `deactivateAllByUserId`로 나가며, Refresh Token은 커밋 후 일괄 삭제한다. 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
+- 회원 탈퇴는 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남는다. user는 `UserWithdrawnEvent`만 발행하고, 같은 트랜잭션의 동기 `@EventListener`가 정리한다: chat의 `ChatMemberWithdrawalListener`(`deactivateAllByUserId`, `MANDATORY`), auth의 `SessionRevocationService.onUserWithdrawn`(Refresh Token 커밋 후 일괄 삭제). 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 페이지 응답은 `PageResponse<T>`(`content, page, size, totalElements, totalPages, first, last`, page는 요청 `PagingDto`와 같이 1부터)로 고정한다. 컨트롤러에서 `Page`를 그대로 반환하지 않는다(Spring Data가 PageImpl 직렬화 구조를 보장하지 않음).
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다: `SecurityUtil.isOwnerOrAdmin(ownerId)`(예: `post.getUser().getId()`), 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다.
@@ -169,7 +171,8 @@ com.devterse.terselog
 - 채널과 경로 규칙(`/pub`, `/sub` prefix 포함)은 `ChatChannelType` enum에서만 관리한다.
 - `WebSocketAuthInterceptor`는 CONNECT에서 JWT(서명·만료·탈퇴·tokenVersion)를 검증하고 세션 속성에 `userId`·`tokenVersion`·`tokenExpiresAt`(exp)를 저장한다. 실패하거나 이미 인증된 세션의 재CONNECT면 ERROR 후 연결을 끊는다. SUBSCRIBE·SEND마다 exp가 지났는지와 회원의 현재 `tokenVersion`·탈퇴 여부를 다시 확인해 거부한다(토큰 문제는 모두 `a012`). 한계: 이미 구독 중인 방의 수신은 서버가 세션을 끊지 않아 계속된다.
 - STOMP ERROR 프레임은 `StompErrorHandler`(`WebSocketConfig.setErrorHandler`)가 만든다. 원인이 `CustomException`이면 `message` 헤더에 오류 코드, 본문에 `ResponseDto` JSON(`content-type:application/json`)을 담고, 그 외 예외는 고정 문구("요청을 처리할 수 없습니다")만 보낸다(클래스명·스택 미노출). 클라이언트 규칙: `a012`(토큰 없음·위조·만료·버전 불일치·탈퇴)면 토큰을 갱신해 다시 연결하고(갱신도 401이면 재로그인), `ch003`(방 권한 없음, `/sub` 직접 전송 등)과 그 밖의 코드는 재연결하지 않고 오류를 표시한다.
-- `WebSocketAuthInterceptor`: 클라이언트 명령은 화이트리스트(CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT, ACK, NACK)만 허용하고, MESSAGE 타입은 `/pub/` 목적지만, SUBSCRIBE는 활성 멤버의 `/sub/chat/room/{id}`와 인증 사용자의 `/user/queue/errors`만 허용한다. 브로커(`/sub`)로 직접 보내는 경로를 열지 않는다.
+- 인바운드 인터셉터는 `WebSocketAuthInterceptor`(auth, 인증만) → `ChatChannelInterceptor`(chat, 경로·멤버 규칙) 순서다(`WebSocketConfig`, 순서 변경 금지, `ChatMessageValidationWiringTest`로 확인). CONNECT 없이 principal만 붙은 세션은 auth가 principal을 지워 chat이 `ch003`으로 거부한다.
+- `ChatChannelInterceptor`: 클라이언트 명령은 화이트리스트(CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT, ACK, NACK)만 허용하고, MESSAGE 타입은 `/pub/` 목적지만, SUBSCRIBE는 활성 멤버의 `/sub/chat/room/{id}`와 인증 사용자의 `/user/queue/errors`만 허용한다. 브로커(`/sub`)로 직접 보내는 경로를 열지 않는다.
 - 메시지 처리 오류는 `ChatController`의 `@MessageExceptionHandler` + `@SendToUser("/queue/errors", broadcast = false)`로 보낸 사람에게만 `ResponseDto`로 전달한다(클라이언트는 `/user/queue/errors`를 구독). 검증 실패 1001, DB 충돌 1003(HTTP와 같은 기준: 제약 위반·낙관적 락·데드락/락 실패·MariaDB 1020).
 - 방을 만든 사람은 멤버로 등록된다. 채팅 REST API는 `ResponseDto` + `ChatCode`(`ch` 접두사)를 쓴다.
 - Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 `GenericJacksonJsonRedisSerializer`에 넘겨 쓴다(`RedisConfig`, default typing 없음 → `@class` 없음). 자체 매퍼를 만들지 않는다(날짜 형식이 달라진다).

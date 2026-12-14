@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.common.generator;
+package com.devterse.terselog.api.chat.service;
 
 import com.aventrix.jnanoid.jnanoid.NanoIdUtils;
 import org.springframework.stereotype.Component;

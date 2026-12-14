@@ -1,13 +1,8 @@
 package com.devterse.terselog.api.user.controller;
 
-import com.devterse.terselog.api.comment.dto.response.MyCommentResponse;
-import com.devterse.terselog.api.comment.service.CommentService;
 import com.devterse.terselog.api.common.dto.PageResponse;
 import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
-import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
-import com.devterse.terselog.api.post.service.PostService;
-import com.devterse.terselog.api.user.dto.request.ChangePassword;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
@@ -23,19 +18,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import static com.devterse.terselog.api.comment.constants.CommentCode.COMMENT_RETRIEVED;
-import static com.devterse.terselog.api.post.constants.PostCode.POST_RETRIEVED;
 import static com.devterse.terselog.api.user.constants.UserCode.*;
 
-@Tag(name = "회원", description = "회원가입, 회원 정보, 비밀번호 변경")
+@Tag(name = "회원", description = "회원가입, 회원 정보, 탈퇴")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/users")
 public class UserController {
 
     private final UserService userService;
-    private final PostService postService;
-    private final CommentService commentService;
 
     //사용자 가입
     @PostMapping
@@ -62,20 +53,6 @@ public class UserController {
         return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, currentUser));
     }
 
-    //내가 쓴 글
-    @GetMapping("/me/posts")
-    @Operation(summary = "내 글 목록", description = "최신순. 페이징(page는 1부터, size 최대 100).")
-    public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getMyPosts(@ParameterObject PagingDto pagingDto) {
-        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, PageResponse.of(postService.getMyPosts(pagingDto.toPageable()))));
-    }
-
-    //내가 쓴 댓글
-    @GetMapping("/me/comments")
-    @Operation(summary = "내 댓글 목록", description = "최신순. 삭제 표시된 댓글은 빠진다. 페이징(page는 1부터, size 최대 100).")
-    public ResponseEntity<ResponseDto<PageResponse<MyCommentResponse>>> getMyComments(@ParameterObject PagingDto pagingDto) {
-        return ResponseEntity.ok(ResponseDto.of(COMMENT_RETRIEVED, PageResponse.of(commentService.getMyComments(pagingDto.toPageable()))));
-    }
-
     //사용자 목록
     @GetMapping
     @Operation(summary = "전체 회원 목록", description = "ADMIN 전용. 탈퇴 회원 제외, 가입순(id). 페이징(page는 1부터, size 최대 100).")
@@ -98,13 +75,5 @@ public class UserController {
     public ResponseEntity<ResponseDto<Void>> updateUser(@PathVariable Long id, @Valid @RequestBody UserEdit request) {
         userService.editUser(id, request);
         return ResponseEntity.ok(ResponseDto.of(USER_UPDATED));
-    }
-
-    // 비밀번호 변경
-    @PatchMapping("/{id}/password")
-    @Operation(summary = "비밀번호 변경", description = "본인만. 변경하면 기존 Access/Refresh Token이 모두 무효가 된다.")
-    public ResponseEntity<ResponseDto<Void>> changePassword(@PathVariable Long id,@Valid @RequestBody ChangePassword request) {
-        userService.changePassword(id, request);
-        return ResponseEntity.ok(ResponseDto.of(USER_PW_UPDATED));
     }
 }
