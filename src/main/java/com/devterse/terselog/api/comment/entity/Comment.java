@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.comment.entity;
 
-import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.common.entity.BaseEntity;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.entity.User;
@@ -51,8 +50,9 @@ public class Comment extends BaseEntity {
         this.user = user;
     }
 
-    public void edit(CommentEdit commentEdit) {
-        this.content = commentEdit.getContent();
+    // 댓글 수정. 엔티티는 요청 DTO를 모르고 값만 받는다
+    public void edit(String content) {
+        this.content = content;
     }
 
     /** 삭제 표시만 하고 본문은 지운다. 대댓글은 그대로 남는다. */

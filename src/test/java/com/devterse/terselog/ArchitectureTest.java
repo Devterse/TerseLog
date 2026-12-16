@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
@@ -102,6 +103,17 @@ class ArchitectureTest {
                     .should().beFreeOfCycles()
                     .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
                     .as("도메인 패키지 사이에 순환 의존이 없다");
+
+    /**
+     * 엔티티는 DTO(요청·응답)를 모른다. 상태 변경 메서드는 DTO 대신 값을 받는다(예: {@code Post.edit(title, content, board)}).
+     * DTO는 API 형식이 바뀔 때 바뀌고 엔티티는 도메인 규칙이 바뀔 때만 바뀌어야 하므로, 웹 계층(DTO) 변경이 엔티티로 번지지 않게 한다.
+     * 반대 방향(DTO가 엔티티를 앎: {@code toEntity()}, 응답 생성자)은 허용한다. 기존 위반 0건이 된 뒤 추가했으며 동결하지 않는다.
+     */
+    @ArchTest
+    static final ArchRule entitiesDoNotDependOnDtos =
+            noClasses().that().resideInAPackage(API + "*.entity..")
+                    .should().dependOnClassesThat().resideInAPackage(API + "*.dto..")
+                    .as("엔티티는 DTO(요청·응답)를 모르고 값만 받는다");
 
     private static LayeredArchitecture definedLayers() {
         LayeredArchitecture architecture = layeredArchitecture().consideringOnlyDependenciesInLayers();

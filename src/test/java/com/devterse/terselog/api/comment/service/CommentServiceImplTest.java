@@ -381,7 +381,7 @@ class CommentServiceImplTest {
         Comment reply = newComment(comment, 1001L, other);
         given(commentRepository.existsByIdAndPostId(1000L, 100L)).willReturn(true);
         given(commentRepository.findRepliesByParentId(1000L, pageable))
-                .willReturn(new PageImpl<>(List.of(reply), pageable, 1));
+                .willReturn(new PageImpl<>(List.of(CommentResponse.of(reply)), pageable, 1));
 
         // when
         Page<CommentResponse> result = commentService.getReplies(100L, 1000L, pageable);

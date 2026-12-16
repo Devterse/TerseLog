@@ -80,7 +80,7 @@
 |---|---|---|
 | `searchType` | `TITLE`, `CONTENT` | 없음 |
 | `keyValue` | 검색어 | 없음 |
-| `sortType` | `RECENT`, `GREAT`(좋아요), `COMMENT`, `HITS`(조회) | `RECENT` |
+| `sortType` | `RECENT`, `LIKES`(좋아요), `COMMENT`, `HITS`(조회) | `RECENT` |
 | `page` | 1부터 시작 | 1 |
 | `size` | 최대 100 | 10 |
 
