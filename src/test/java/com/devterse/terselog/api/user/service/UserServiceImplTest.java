@@ -33,6 +33,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -62,6 +63,11 @@ class UserServiceImplTest {
         TransactionSynchronizationManager.clearSynchronization();
     }
 
+    // 탈퇴·역할 변경은 활성 관리자 id(락 없음) 조회 후 관련 회원을 한 문장으로 잠가 읽는다. 잠금 조회 결과를 스텁한다
+    private void stubLock(User... locked) {
+        given(userRepository.findAllByIdInOrderByIdAsc(anyCollection())).willReturn(java.util.List.of(locked));
+    }
+
     private UserEdit edit() {
         return UserEdit.builder().username("new").email("new@a.com").nickname("newnick").build();
     }
@@ -75,7 +81,7 @@ class UserServiceImplTest {
     @DisplayName("본인이 탈퇴하면 행은 남기고 익명화하고, 채팅방 퇴장·Refresh Token 삭제를 맡길 탈퇴 이벤트를 발행한다")
     void deleteUser_self() {
         // given
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        stubLock(user);
         TestAuth.login(1L, Role.USER);
 
         // when
@@ -112,13 +118,82 @@ class UserServiceImplTest {
     @DisplayName("ADMIN은 타인을 탈퇴 처리할 수 있다")
     void deleteUser_admin() {
         // given
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        stubLock(user, adminActor(99L));
         TestAuth.login(99L, Role.ADMIN);
 
         // when
         userService.deleteUser(1L);
 
         // then
+        assertThat(user.isDeleted()).isTrue();
+        verify(eventPublisher).publishEvent(new UserWithdrawnEvent(1L));
+    }
+
+    private User adminActor(long id) {
+        User actor = User.builder().username("admin" + id).email("a" + id + "@a.com").nickname("adm" + id).password("enc")
+                .roles(Set.of(Role.ADMIN)).build();
+        ReflectionTestUtils.setField(actor, "id", id);
+        return actor;
+    }
+
+    @Test
+    @DisplayName("토큰상 ADMIN인 호출자가 락 뒤 USER로 회수돼 있으면 타인 탈퇴는 403(a013)이고 변경·이벤트가 없다")
+    void deleteUser_actorRevokedAfterLock() {
+        User actor = adminActor(99L);
+        actor.changeRole(Role.USER);
+        stubLock(user, actor);
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> userService.deleteUser(1L));
+        assertThat(user.isDeleted()).isFalse();
+        assertThat(user.getTokenVersion()).isZero();
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("토큰상 ADMIN인 호출자가 락 뒤 탈퇴 상태이면 타인 탈퇴는 403(a013)이다")
+    void deleteUser_actorWithdrawnAfterLock() {
+        User actor = adminActor(99L);
+        actor.withdraw();
+        stubLock(user, actor);
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> userService.deleteUser(1L));
+        assertThat(user.isDeleted()).isFalse();
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("토큰상 ADMIN인 호출자가 잠금 결과에 없으면(행 없음) 타인 탈퇴는 403(a013)이다")
+    void deleteUser_actorMissingFromLock() {
+        stubLock(user);
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> userService.deleteUser(1L));
+        assertThat(user.isDeleted()).isFalse();
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("호출자가 락 뒤 비관리자이고 대상도 없으면 404가 아니라 403(a013)이다(확인 순서)")
+    void deleteUser_actorRevoked_targetMissing_forbiddenFirst() {
+        User actor = adminActor(99L);
+        actor.changeRole(Role.USER);
+        stubLock(actor);
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertDenied(() -> userService.deleteUser(1L));
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("본인 탈퇴는 락 뒤 호출자 재확인을 하지 않는다(DB상 USER여도 진행)")
+    void deleteUser_self_noActorRecheck() {
+        stubLock(user);   // user는 USER 역할
+        TestAuth.login(1L, Role.ADMIN);   // 토큰만 ADMIN이어도 본인 탈퇴는 본인 경로
+
+        userService.deleteUser(1L);
+
         assertThat(user.isDeleted()).isTrue();
         verify(eventPublisher).publishEvent(new UserWithdrawnEvent(1L));
     }
@@ -137,7 +212,7 @@ class UserServiceImplTest {
     @Test
     @DisplayName("회원이 없으면 USER_NOT_FOUND")
     void deleteUser_notFound() {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+        stubLock();
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> userService.deleteUser(1L))
@@ -152,7 +227,7 @@ class UserServiceImplTest {
     @DisplayName("글·댓글이 있어도 탈퇴할 수 있다(작성자는 \"탈퇴한 회원\"으로 보인다)")
     void deleteUser_withActivity() {
         // given
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        stubLock(user);
         TestAuth.login(1L, Role.USER);
 
         // when, then
@@ -238,7 +313,7 @@ class UserServiceImplTest {
     @DisplayName("회원이 없거나 이미 탈퇴해 실패하면 탈퇴 이벤트를 발행하지 않는다")
     void deleteUser_failure_noRevoke() {
         // given
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+        stubLock();
         TestAuth.login(1L, Role.USER);
 
         // when, then

@@ -30,6 +30,9 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     // .env.example에 공개된 로컬 개발용 JWT secret. 운영에서 쓰면 누구나 토큰을 위조할 수 있다
     static final String JWT_SECRET_KEY = "app.jwt.secret";
     static final String LOCAL_EXAMPLE_JWT_SECRET = "dGVyc2Vsb2ctbG9jYWwtZGV2LW9ubHktand0LXNlY3JldC1kby1ub3QtdXNlLWluLXByb2Q=";
+    // .env.example에 공개된 로컬 관리자 예시 비밀번호. 운영 첫 관리자가 이 값이면 누구나 로그인할 수 있다(ADMIN_PASSWORD는 선택 값이라 필수 목록에는 넣지 않는다)
+    static final String ADMIN_PASSWORD_KEY = "app.admin.password";
+    static final String LOCAL_EXAMPLE_ADMIN_PASSWORD = "terselog-local-admin";
 
     // 설정 키 → 주입할 환경변수 이름
     private static final List<Map.Entry<String, String>> REQUIRED_PROPERTIES = List.of(
@@ -59,6 +62,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
             throw new IllegalStateException("prod 필수 환경변수 누락: " + String.join(", ", missing));
         }
         validateJwtSecret(binder);
+        validateAdminPassword(binder);
         validateCorsOriginPatterns(binder);
     }
 
@@ -66,6 +70,13 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         String secret = binder.bind(JWT_SECRET_KEY, String.class).orElse("");
         if (LOCAL_EXAMPLE_JWT_SECRET.equals(secret.trim())) {
             throw new IllegalStateException("JWT_SECRET에 .env.example의 로컬 예시값은 사용할 수 없습니다");
+        }
+    }
+
+    private static void validateAdminPassword(Binder binder) {
+        String password = binder.bind(ADMIN_PASSWORD_KEY, String.class).orElse("");
+        if (LOCAL_EXAMPLE_ADMIN_PASSWORD.equals(password.trim())) {
+            throw new IllegalStateException("ADMIN_PASSWORD에 .env.example의 로컬 예시값은 사용할 수 없습니다");
         }
     }
 

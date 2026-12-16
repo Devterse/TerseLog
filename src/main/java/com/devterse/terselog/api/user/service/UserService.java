@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.user.service;
 
+import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
@@ -15,4 +16,5 @@ public interface UserService {
     void deleteUser(Long id);
     void editUser(Long id, UserEdit request);
     UserResponse getCurrentUser();
+    void changeRole(Long id, Role role);
 }

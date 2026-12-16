@@ -137,4 +137,31 @@ class ProdEnvironmentValidatorTest {
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_CORS_ALLOWED_ORIGIN_PATTERNS");
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\t", "\n"})
+    @DisplayName(".env.example의 관리자 예시 비밀번호는 앞뒤 공백이 있어도 prod에서 실패하고 값은 메시지에 없다")
+    void exampleAdminPassword_fails(String padding) {
+        String example = ProdEnvironmentValidator.LOCAL_EXAMPLE_ADMIN_PASSWORD;
+        MockEnvironment env = fullEnv().withProperty("app.admin.password", padding + example + padding);
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ADMIN_PASSWORD")
+                .hasMessageNotContaining(example);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "terselog-local-admin-x", "Terselog-Local-Admin", "another-strong-password"})
+    @DisplayName("관리자 비밀번호가 비어 있거나 예시값과 다르면 통과한다(대소문자·접미사 차이는 다른 값)")
+    void otherAdminPassword_passes(String password) {
+        MockEnvironment env = fullEnv().withProperty("app.admin.password", password);
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("관리자 비밀번호 설정이 아예 없으면 통과한다(선택 값)")
+    void adminPasswordMissing_passes() {
+        assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
+    }
 }

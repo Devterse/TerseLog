@@ -165,4 +165,23 @@ class SessionRevocationServiceTest {
         verifyNoInteractions(refreshTokenRepository);
         assertThat(user.getTokenVersion()).isZero();
     }
+
+    @Test
+    @DisplayName("관리자 권한 회수 이벤트는 커밋 후에만 Refresh Token을 일괄 삭제한다")
+    void adminRevoked_deletesAfterCommit() {
+        service.onUserAdminRevoked(new com.devterse.terselog.api.user.event.UserAdminRevokedEvent(1L));
+
+        verifyNoInteractions(refreshTokenRepository);
+        commit();
+        verify(refreshTokenRepository).deleteAllByUserId(1L);
+    }
+
+    @Test
+    @DisplayName("관리자 권한 회수 트랜잭션이 롤백되면 Refresh Token을 삭제하지 않는다")
+    void adminRevoked_rollback_noDelete() {
+        service.onUserAdminRevoked(new com.devterse.terselog.api.user.event.UserAdminRevokedEvent(1L));
+
+        rollback();
+        verifyNoInteractions(refreshTokenRepository);
+    }
 }

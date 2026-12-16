@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -160,5 +161,98 @@ class SecurityFilterChainDbTest {
     void imageUpload_andUnknownPath_requireAuth() throws Exception {
         assertUnauthorized(mockMvc.perform(post("/api/v1/images")));
         assertUnauthorized(mockMvc.perform(get("/api/v1/does-not-exist")));
+    }
+
+    private ResultActions patchRole(String token, Long targetId, String body) throws Exception {
+        var req = patch("/api/v1/users/" + targetId + "/role").contentType(MediaType.APPLICATION_JSON).content(body);
+        if (token != null) {
+            req = req.header("Authorization", token);
+        }
+        return mockMvc.perform(req);
+    }
+
+    @Test
+    @DisplayName("권한 변경(PATCH /users/{id}/role)은 토큰 없이 401 a009다")
+    void roleChange_noToken_401() throws Exception {
+        assertUnauthorized(patchRole(null, member.getId(), "{\"role\":\"ADMIN\"}"));
+    }
+
+    @Test
+    @DisplayName("권한 변경은 일반 회원이 호출하면 403 a013이고 대상은 바뀌지 않는다(자기 자신 포함)")
+    void roleChange_user_403() throws Exception {
+        User other = saveUser(Role.USER);
+
+        patchRole(userToken, other.getId(), "{\"role\":\"ADMIN\"}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("a013"))
+                .andExpect(jsonPath("$.status").value(403));
+        patchRole(userToken, member.getId(), "{\"role\":\"ADMIN\"}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("a013"));
+        org.assertj.core.api.Assertions.assertThat(userRepository.findById(other.getId()).orElseThrow().isAdmin()).isFalse();
+        org.assertj.core.api.Assertions.assertThat(userRepository.findById(member.getId()).orElseThrow().isAdmin()).isFalse();
+    }
+
+    @Test
+    @DisplayName("ADMIN이 일반 회원을 ADMIN으로 올리면 200 u014이고 역할이 바뀐다")
+    void roleChange_admin_200() throws Exception {
+        patchRole(adminToken, member.getId(), "{\"role\":\"ADMIN\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("u014"))
+                .andExpect(jsonPath("$.status").value(200));
+
+        org.assertj.core.api.Assertions.assertThat(userRepository.findById(member.getId()).orElseThrow().isAdmin()).isTrue();
+    }
+
+    @Test
+    @DisplayName("ADMIN이 자기 자신의 권한을 바꾸면 403 u015다")
+    void roleChange_self_403() throws Exception {
+        User admin = saveUser(Role.ADMIN);
+
+        patchRole(bearer(admin), admin.getId(), "{\"role\":\"USER\"}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("u015"));
+    }
+
+    @Test
+    @DisplayName("없는 회원 id는 404 u003이다")
+    void roleChange_notFound_404() throws Exception {
+        patchRole(adminToken, 999_999_999L, "{\"role\":\"USER\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("u003"));
+    }
+
+    @Test
+    @DisplayName("정의되지 않은 role 값은 400 1000, role 누락은 400 1001이다")
+    void roleChange_badBody_400() throws Exception {
+        patchRole(adminToken, member.getId(), "{\"role\":\"SUPERUSER\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1000"))
+                .andExpect(jsonPath("$.status").value(400));
+        patchRole(adminToken, member.getId(), "{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"))
+                .andExpect(jsonPath("$.status").value(400));
+        patchRole(adminToken, member.getId(), "{\"role\":null}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"));
+    }
+
+    @Test
+    @DisplayName("관리자 권한을 회수당한 회원의 기존 Access Token은 /users/me에서 401 a009다(tokenVersion 불일치)")
+    void revokedAdmin_oldAccessToken_401() throws Exception {
+        User target = saveUser(Role.ADMIN);
+        String oldToken = bearer(target);
+        mockMvc.perform(get("/api/v1/users/me").header("Authorization", oldToken)).andExpect(status().isOk());
+
+        patchRole(adminToken, target.getId(), "{\"role\":\"USER\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("u014"));
+
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", oldToken)));
+        // 새 버전으로 발급한 토큰은 통과하고 역할은 USER다
+        User reloaded = userRepository.findById(target.getId()).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(reloaded.getTokenVersion()).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/users").header("Authorization", bearer(reloaded)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a013"));
     }
 }

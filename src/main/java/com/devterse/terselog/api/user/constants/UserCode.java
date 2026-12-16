@@ -18,7 +18,10 @@ public enum UserCode implements CodeData {
     USER_PW_INCORRECT("u009", HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     USER_PW_UPDATED("u010",HttpStatus.OK,"비밀번호를 변경하였습니다."),
     USER_NICKNAME_DUPLICATE("u012", HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
-    USER_PW_CHANGE_LOCKED("u013", HttpStatus.TOO_MANY_REQUESTS, "현재 비밀번호 확인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요. 보안을 위해 모든 기기에서 로그아웃되었을 수 있으니, 로그인이 풀렸다면 다시 로그인하세요.");
+    USER_PW_CHANGE_LOCKED("u013", HttpStatus.TOO_MANY_REQUESTS, "현재 비밀번호 확인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요. 보안을 위해 모든 기기에서 로그아웃되었을 수 있으니, 로그인이 풀렸다면 다시 로그인하세요."),
+    USER_ROLE_UPDATED("u014", HttpStatus.OK, "회원 권한이 변경되었습니다."),
+    USER_ROLE_SELF_CHANGE("u015", HttpStatus.FORBIDDEN, "자신의 권한은 변경할 수 없습니다."),
+    USER_LAST_ADMIN("u016", HttpStatus.CONFLICT, "마지막 관리자는 탈퇴할 수 없습니다.");
 
     private final String code;
     private final HttpStatus httpStatus;
