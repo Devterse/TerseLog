@@ -118,9 +118,8 @@ class AuthServiceTest {
         assertThat(owner.getValue().sessionStartedAt()).isBetween(Instant.now().minusSeconds(5), Instant.now().plusSeconds(5));
         verifyNoInteractions(customUserDetailsService);
         List<String> cookies = response.getHeaders("Set-Cookie");
-        assertThat(cookies).hasSize(2);
+        assertThat(cookies).hasSize(1);
         assertThat(cookies.get(0)).contains("refreshToken=new").contains("Path=/api/v1/auth").contains("HttpOnly").contains("Secure").contains("Max-Age=604800");
-        assertThat(cookies.get(1)).contains("refreshToken=;").contains("Path=/;").contains("Max-Age=0");
     }
 
     @Test
@@ -219,7 +218,7 @@ class AuthServiceTest {
         ArgumentCaptor<RotatedToken> rotated = ArgumentCaptor.forClass(RotatedToken.class);
         verify(refreshTokenRepository).markRotated(eq("old"), rotated.capture(), eq(Duration.ofDays(7)));
         assertThat(rotated.getValue().userId()).isEqualTo(1L);
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
         assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new").contains("Max-Age=604800");
     }
 
@@ -340,7 +339,7 @@ class AuthServiceTest {
                     assertCode(e, AuthCode.REFRESH_TOKEN_INVALID);
                     assertThat(((AuthException) e).getCodeData().getCode()).isEqualTo("a007");
                 });
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
     }
 
     @Test
@@ -413,9 +412,8 @@ class AuthServiceTest {
             assertThatThrownBy(() -> authService.refreshAccessToken(token, response)).isInstanceOf(AuthException.class);
 
             List<String> cookies = response.getHeaders("Set-Cookie");
-            assertThat(cookies).as("token=%s", token).hasSize(2);
+            assertThat(cookies).as("token=%s", token).hasSize(1);
             assertThat(cookies.get(0)).contains("refreshToken=;").contains("Path=/api/v1/auth").contains("Max-Age=0");
-            assertThat(cookies.get(1)).contains("refreshToken=;").contains("Path=/;").contains("Max-Age=0");
         }
     }
 
@@ -481,9 +479,8 @@ class AuthServiceTest {
         verify(refreshTokenRepository).deleteAndGetOwner("tok");
         verify(refreshTokenRepository, never()).markRotated(any(), any(), any());
         List<String> cookies = response.getHeaders("Set-Cookie");
-        assertThat(cookies).hasSize(2);
+        assertThat(cookies).hasSize(1);
         assertThat(cookies.get(0)).contains("Path=/api/v1/auth").contains("Max-Age=0");
-        assertThat(cookies.get(1)).contains("Path=/;").contains("Max-Age=0");
     }
 
     @Test
@@ -494,6 +491,6 @@ class AuthServiceTest {
         authService.logout(null, response);
 
         verifyNoInteractions(refreshTokenRepository);
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2).allSatisfy(c -> assertThat(c).contains("Max-Age=0"));
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1).allSatisfy(c -> assertThat(c).contains("Max-Age=0"));
     }
 }

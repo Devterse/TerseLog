@@ -197,20 +197,12 @@ public class AuthService {
         ResponseCookie cookie = CookieUtil.createCookie(AuthConstants.REFRESH_TOKEN, refreshToken,
                 AuthConstants.AUTH_BASE_PATH, refreshTtl.toSeconds());
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-        addLegacyCookieDeletion(response);
 
         return AuthResponse.of(accessToken);
     }
 
     private static void addRefreshCookieDeletion(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, AuthConstants.AUTH_BASE_PATH).toString());
-        addLegacyCookieDeletion(response);
-    }
-
-    // Path=/로 발급했던 이전 쿠키를 지운다(전환용). Refresh TTL이 지나면 남은 이전 쿠키가 없으므로 제거해도 된다
-    private static void addLegacyCookieDeletion(HttpServletResponse response) {
-        response.addHeader(HttpHeaders.SET_COOKIE,
-                CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, AuthConstants.LEGACY_REFRESH_TOKEN_COOKIE_PATH).toString());
     }
 
     private static Duration min(Duration a, Duration b) {

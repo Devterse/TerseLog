@@ -10,8 +10,6 @@ public final class AuthConstants {
 
     // 인증 API 경로(AuthController). Refresh Token 쿠키는 이 경로(/refresh, /logout)에만 전달되게 Path로 쓴다
     public static final String AUTH_BASE_PATH = "/api/v1/auth";
-    // Path 축소 전에 발급한 쿠키의 Path. 로그인·갱신·로그아웃 때 이 Path의 삭제 쿠키도 보낸다(전환용, Refresh TTL이 지나면 제거 가능)
-    public static final String LEGACY_REFRESH_TOKEN_COOKIE_PATH = "/";
 
     // JWT Claims (USER_ID, TOKEN_VERSION은 WebSocket 세션 속성 키로도 사용)
     public static final String USER_ID = "userId";
