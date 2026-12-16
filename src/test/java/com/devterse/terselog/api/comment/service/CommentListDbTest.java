@@ -4,12 +4,15 @@ import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
+import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -89,5 +92,33 @@ class CommentListDbTest {
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(withReplies, 2L),
                         org.assertj.core.groups.Tuple.tuple(noReplies, 0L));
+    }
+
+    @Test
+    @DisplayName("댓글·대댓글 목록 프로젝션은 엔티티 변환과 같은 값이고, 작성자 엔티티·roles 추가 조회 없이 읽는다")
+    void list_projection_sameAsEntity_noExtraQueries() {
+        // given
+        Long parentId = add(author, null);
+        Long replyId = add(other, parentId);
+        em.flush();
+        em.clear();
+        Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+
+        // when
+        CommentResponse parent = commentService.getParentComments(post.getId(), PageRequest.of(0, 10)).getContent().get(0);
+        CommentResponse reply = commentService.getReplies(post.getId(), parentId, PageRequest.of(0, 10)).getContent().get(0);
+
+        // then: 게시글 존재 확인 + 목록 + 대댓글 수 / 댓글 존재 확인 + 목록. 한 페이지라 count 쿼리는 생략되고 roles 조회는 없다
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
+        em.clear();
+        assertThat(parent).usingRecursiveComparison()
+                .isEqualTo(CommentResponse.of(em.find(Comment.class, parentId), 1));
+        assertThat(reply).usingRecursiveComparison()
+                .isEqualTo(CommentResponse.of(em.find(Comment.class, replyId)));
+        assertThat(parent.getParentId()).isNull();
+        assertThat(reply.getParentId()).isEqualTo(parentId);
+        assertThat(reply.getUser().getNickname()).isEqualTo(other.getNickname());
     }
 }

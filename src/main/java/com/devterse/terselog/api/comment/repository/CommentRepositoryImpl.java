@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.comment.repository;
 
+import com.devterse.terselog.api.comment.dto.response.CommentResponse;
+import com.devterse.terselog.api.comment.dto.response.QCommentResponse;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Predicate;
@@ -27,22 +29,27 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
     private final JPAQueryFactory jpaQueryFactory;
 
     @Override
-    public Page<Comment> findParentComments(Long postId, Pageable pageable) {
+    public Page<CommentResponse> findParentComments(Long postId, Pageable pageable) {
         return commentPage(comment.post.id.eq(postId).and(comment.parent.isNull()), pageable,   //부모 댓글만 조회
                 comment.createAt.desc(), comment.id.desc());   //최신순 정렬(같은 시각이면 id로 순서 고정)
     }
 
     @Override
-    public Page<Comment> findRepliesByParentId(Long parentId, Pageable pageable) {
+    public Page<CommentResponse> findRepliesByParentId(Long parentId, Pageable pageable) {
         return commentPage(comment.parent.id.eq(parentId), pageable,
                 comment.createAt.asc(), comment.id.asc());   //대댓글은 대화 흐름대로 오래된 순
     }
 
-    // 댓글 목록 조회 공통: 조건·정렬만 다르고 작성자 fetch join·페이징·count 쿼리는 같다
-    private Page<Comment> commentPage(Predicate condition, Pageable pageable, OrderSpecifier<?>... orders) {
-        List<Comment> comments = jpaQueryFactory
-                .selectFrom(comment)
-                .join(comment.user, user).fetchJoin()
+    // 댓글 목록 조회 공통: 조건·정렬만 다르고 프로젝션·조인·페이징·count 쿼리는 같다.
+    // 작성자는 조인해서 응답에 쓰는 컬럼만 읽는다(작성자 엔티티를 올리면 비밀번호 해시까지 읽고 roles 조회가 한 번 더 나간다)
+    private Page<CommentResponse> commentPage(Predicate condition, Pageable pageable, OrderSpecifier<?>... orders) {
+        List<CommentResponse> comments = jpaQueryFactory
+                .select(new QCommentResponse(comment.id, comment.post.id, comment.parent.id,
+                        comment.content, comment.deleted,
+                        user.id, user.nickname, user.deleted,
+                        comment.createAt, comment.updateAt))
+                .from(comment)
+                .join(comment.user, user)
                 .where(condition)
                 .orderBy(orders)
                 .offset(pageable.getOffset())

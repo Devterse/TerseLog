@@ -37,10 +37,10 @@ public class CommentServiceImpl implements CommentService {
             throw PostException.notFound();
         }
 
-        Page<Comment> parentComments = commentRepository.findParentComments(postId, pageable);
+        Page<CommentResponse> parentComments = commentRepository.findParentComments(postId, pageable);
         Map<Long, Long> replyCounts = commentRepository.countRepliesByParentIds(
-                parentComments.map(Comment::getId).getContent());
-        return parentComments.map(c -> CommentResponse.of(c, replyCounts.getOrDefault(c.getId(), 0L)));
+                parentComments.map(CommentResponse::getId).getContent());
+        return parentComments.map(c -> c.withReplyCount(replyCounts.getOrDefault(c.getId(), 0L)));
     }
 
     @Override
@@ -51,8 +51,7 @@ public class CommentServiceImpl implements CommentService {
             throw CommentException.notFound();
         }
 
-        Page<Comment> replies = commentRepository.findRepliesByParentId(parentId, pageable);
-        return replies.map(CommentResponse::of);
+        return commentRepository.findRepliesByParentId(parentId, pageable);
     }
 
     /*댓글 등록*/
@@ -98,7 +97,7 @@ public class CommentServiceImpl implements CommentService {
             throw CommentException.updateForbidden();
         }
 
-        comment.edit(commentEdit);
+        comment.edit(commentEdit.getContent());
     }
 
     /*댓글 삭제*/

@@ -10,7 +10,7 @@ import static com.devterse.terselog.api.post.entity.QPost.post;
 public enum PostSortType {
 
     RECENT(post.createAt),      // 최근순
-    GREAT(post.likeCnt),        // 좋아요순
+    LIKES(post.likeCnt),        // 좋아요순
     COMMENT(post.commentCnt),   // 댓글순
     HITS(post.viewCnt);         // 조회순
 
