@@ -115,6 +115,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/boards/**").hasRole(Role.ADMIN.name())             // 게시판 등록/수정/삭제
                 .requestMatchers("/ws-chat/**").permitAll()                                  // 인증은 STOMP CONNECT에서 WebSocketAuthInterceptor가 처리
                 .requestMatchers(HttpMethod.GET, OpenApiConfig.DOC_PATHS).permitAll()        // API 문서(Swagger UI). prod는 기본으로 꺼져 404
+                .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/role").hasRole(Role.ADMIN.name()) // 회원 권한 변경
                 .anyRequest().authenticated()
             )
             .exceptionHandling(exceptions -> exceptions

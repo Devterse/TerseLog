@@ -29,4 +29,12 @@ public class UserException extends CustomException {
         return new UserException(USER_PW_CHANGE_LOCKED);
     }
 
+    public static UserException selfRoleChange() {
+        return new UserException(USER_ROLE_SELF_CHANGE);
+    }
+
+    public static UserException lastAdmin() {
+        return new UserException(USER_LAST_ADMIN);
+    }
+
 }

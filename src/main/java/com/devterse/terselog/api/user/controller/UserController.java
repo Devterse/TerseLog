@@ -5,6 +5,7 @@ import com.devterse.terselog.api.common.dto.PagingDto;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
+import com.devterse.terselog.api.user.dto.request.UserRoleUpdate;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
 import com.devterse.terselog.api.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.user.constants.UserCode.*;
 
-@Tag(name = "회원", description = "회원가입, 회원 정보, 탈퇴")
+@Tag(name = "회원", description = "회원가입, 회원 정보, 탈퇴, 권한 변경")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/users")
@@ -63,7 +64,8 @@ public class UserController {
 
     //사용자 삭제
     @DeleteMapping("/{id}")
-    @Operation(summary = "회원 탈퇴", description = "본인 또는 ADMIN. 회원 정보를 익명화하고 글·댓글은 \"탈퇴한 회원\" 이름으로 남긴다.")
+    @Operation(summary = "회원 탈퇴", description = "본인 또는 ADMIN. 회원 정보를 익명화하고 글·댓글은 \"탈퇴한 회원\" 이름으로 남긴다. "
+            + "마지막 활성 관리자는 탈퇴할 수 없다(409 u016).")
     public ResponseEntity<ResponseDto<Void>> deleteUser(@PathVariable Long id) {
         userService.deleteUser(id);
         return ResponseEntity.ok(ResponseDto.of(USER_DELETED));
@@ -75,5 +77,14 @@ public class UserController {
     public ResponseEntity<ResponseDto<Void>> updateUser(@PathVariable Long id, @Valid @RequestBody UserEdit request) {
         userService.editUser(id, request);
         return ResponseEntity.ok(ResponseDto.of(USER_UPDATED));
+    }
+
+    //사용자 권한 변경
+    @PatchMapping("/{id}/role")
+    @Operation(summary = "회원 권한 변경", description = "ADMIN 전용. 역할을 USER 또는 ADMIN 하나로 바꾼다. 자신의 권한은 바꿀 수 없다(403 u015). "
+            + "같은 역할이면 변경 없이 성공한다. 관리자 권한을 회수하면 대상의 기존 토큰(Access·Refresh)이 모두 무효화된다.")
+    public ResponseEntity<ResponseDto<Void>> changeRole(@PathVariable Long id, @Valid @RequestBody UserRoleUpdate request) {
+        userService.changeRole(id, request.getRole());
+        return ResponseEntity.ok(ResponseDto.of(USER_ROLE_UPDATED));
     }
 }

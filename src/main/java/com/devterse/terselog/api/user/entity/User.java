@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
 
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 
 @Entity
@@ -82,7 +83,8 @@ public class User extends BaseEntity {
         this.email = email;
         this.nickname = nickname;
         this.password = password;
-        this.roles = roles;
+        // 가변 Set으로 복사한다. Set.of·Collections.singleton 같은 불변 Set을 그대로 두면 changeRole()의 clear()가 실패한다
+        this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
 
     public void edit(String username, String email, String nickname) {
@@ -110,6 +112,32 @@ public class User extends BaseEntity {
         this.password = "";
         this.deleted = true;
         this.tokenVersion++;
+    }
+
+    /**
+     * 현재 역할. 회원 역할은 {USER} 또는 {ADMIN} 하나로 둔다. 수동으로 넣은 {USER, ADMIN}은 ADMIN, 빈 집합은 USER로 본다.
+     */
+    public Role getRole() {
+        return roles.contains(Role.ADMIN) ? Role.ADMIN : Role.USER;
+    }
+
+    /** ADMIN 역할인지(탈퇴 여부와 무관). 활성 관리자는 {@code isAdmin() && !isDeleted()} */
+    public boolean isAdmin() {
+        return getRole() == Role.ADMIN;
+    }
+
+    /**
+     * 역할을 바꾼다(역할 집합을 {role} 하나로 교체). 관리자 권한을 회수하면 토큰 버전을 올려 발급된 Access Token을 무효화한다
+     * (Refresh Token 삭제는 UserAdminRevokedEvent를 받은 auth가 커밋 후 처리). 부여는 다음 요청부터 반영되므로 무효화하지 않는다.
+     */
+    public void changeRole(Role role) {
+        Objects.requireNonNull(role, "role");
+        boolean revoked = isAdmin() && role != Role.ADMIN;
+        this.roles.clear();
+        this.roles.add(role);
+        if (revoked) {
+            this.tokenVersion++;
+        }
     }
 
     /** 공개 응답에 쓰는 이름. 탈퇴 회원은 익명화된 값 대신 고정 문구로 보인다 */

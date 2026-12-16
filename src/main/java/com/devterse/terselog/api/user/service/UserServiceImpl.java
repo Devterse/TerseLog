@@ -8,6 +8,7 @@ import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.event.UserAdminRevokedEvent;
 import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -18,9 +19,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 @Slf4j
 @Service
@@ -71,14 +77,25 @@ public class UserServiceImpl implements UserService {
 
     //회원 탈퇴 (본인 또는 관리자)
     //작성한 글·댓글은 남기고 회원은 익명화한다(작성자는 "탈퇴한 회원"으로 보인다). Access Token은 토큰 버전 증가로 무효화한다.
-    //채팅방 퇴장(chat)·Refresh Token 커밋 후 일괄 삭제(auth)는 탈퇴 이벤트를 받은 각 도메인이 같은 트랜잭션에서 한다
+    //채팅방 퇴장(chat)·Refresh Token 커밋 후 일괄 삭제(auth)는 탈퇴 이벤트를 받은 각 도메인이 같은 트랜잭션에서 한다.
+    //관리자를 탈퇴시키면 활성 관리자 수가 줄 수 있으므로 lockAdminsAnd로 관리자 행을 잠근 뒤 마지막 관리자인지 확인한다(READ_COMMITTED 이유는 lockAdminsAnd).
+    //관리자의 타인 탈퇴는 필터가 읽은 권한이 락을 기다리는 동안 회수됐을 수 있으므로, 잠근 행 기준으로 호출자가 지금도 활성 관리자인지 다시 확인한다
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteUser(Long id) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
             throw CustomException.of(SecurityCode.ACCESS_DENIED);
         }
-        User user = findUser(id);
+        Long actorId = SecurityUtil.getLoginUserId();
+        List<User> locked = lockAdminsAnd(id, actorId);
+        if (!actorId.equals(id) && findActive(locked, actorId).filter(User::isAdmin).isEmpty()) {
+            throw CustomException.of(SecurityCode.ACCESS_DENIED);
+        }
+        User user = findActive(locked, id).orElseThrow(UserException::notFound);
+        if (user.isAdmin() && countActiveAdmins(locked) <= 1) {
+            log.info("마지막 관리자 탈퇴 거부: actorId={}, targetId={}", actorId, id);
+            throw UserException.lastAdmin();
+        }
         user.withdraw();
         eventPublisher.publishEvent(new UserWithdrawnEvent(id));
     }
@@ -108,7 +125,62 @@ public class UserServiceImpl implements UserService {
         return UserResponse.of(findUser(SecurityUtil.getLoginUserId()));
     }
 
+    //회원 권한 변경 (ADMIN 전용은 SecurityConfig에서 막고, 호출자가 지금도 활성 관리자인지는 락을 잡은 뒤 DB 값으로 다시 확인한다)
+    //자기 자신은 바꿀 수 없다(실수로 마지막 관리자가 스스로 내려오는 것을 막는다). 같은 역할이면 아무것도 하지 않는다(멱등).
+    //회수는 관리자 수를 줄이므로 탈퇴와 같은 락(lockAdminsAnd)을 쓴다. 부여는 호출자·대상만 잠가도 되지만 경로를 하나로 둔다
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void changeRole(Long id, Role role) {
+        Long actorId = SecurityUtil.getLoginUserId();
+        if (actorId.equals(id)) {
+            throw UserException.selfRoleChange();
+        }
+        List<User> locked = lockAdminsAnd(id, actorId);
+        if (findActive(locked, actorId).filter(User::isAdmin).isEmpty()) {
+            throw CustomException.of(SecurityCode.ACCESS_DENIED);
+        }
+        User target = findActive(locked, id).orElseThrow(UserException::notFound);
+        Role before = target.getRole();
+        if (before == role) {
+            return;
+        }
+        // 호출자(대상과 다른 활성 관리자)를 잠가 두었으므로 회수해도 활성 관리자는 1명 이상 남는다
+        target.changeRole(role);
+        if (before == Role.ADMIN) {
+            eventPublisher.publishEvent(new UserAdminRevokedEvent(id));
+        }
+        // 감사 로그는 DB 반영(충돌 시 여기서 예외)이 끝난 뒤 남긴다. 아이디·이메일은 남기지 않는다
+        userRepository.flush();
+        log.info("회원 권한 변경: actorId={}, targetId={}, {} -> {}", actorId, id, before, role);
+    }
+
     private User findUser(Long id) {
         return userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
+    }
+
+    /**
+     * 관리자 수를 바꿀 수 있는 작업(역할 변경·탈퇴)의 첫 단계. 활성 관리자 전체와 관련 회원(대상·호출자)을 id 오름차순으로 배타 락을 잡고,
+     * 잠근 행을 돌려준다(없는 id는 빠지고, 탈퇴 회원은 포함된다). 모든 경로가 같은 순서로 잡으므로 서로 데드락을 내지 않고 차례로 실행된다
+     * (서로 회수, 동시 본인 탈퇴, 회수와 탈퇴 동시).
+     * <p>
+     * 관리자 id는 락 없이 먼저 읽는다(id만 읽어 엔티티를 올리지 않는다). 그 사이 새로 생긴 관리자는 잠그지 못하지만, 잠근 행 중 활성 관리자만 세므로
+     * 판단이 보수적일 뿐 틀리지 않는다. 관리자를 줄이는 다른 트랜잭션은 이미 잠근 관리자 행을 기다리기 때문이다.
+     * <p>
+     * 호출하는 메서드는 READ_COMMITTED여야 한다. MariaDB 기본 REPEATABLE READ는 첫 일반 SELECT의 스냅샷을 계속 써서,
+     * 락을 기다린 뒤 읽는 역할(EAGER roles의 별도 SELECT)이 다른 트랜잭션이 커밋한 변경을 보지 못한다.
+     */
+    private List<User> lockAdminsAnd(Long... userIds) {
+        Set<Long> ids = new TreeSet<>(List.of(userIds));
+        userRepository.findAllByRolesContainingAndDeletedFalse(Role.ADMIN)
+                .forEach(admin -> ids.add(admin.getId()));
+        return userRepository.findAllByIdInOrderByIdAsc(ids);
+    }
+
+    private static Optional<User> findActive(List<User> users, Long id) {
+        return users.stream().filter(user -> user.getId().equals(id) && !user.isDeleted()).findFirst();
+    }
+
+    private static long countActiveAdmins(List<User> users) {
+        return users.stream().filter(user -> user.isAdmin() && !user.isDeleted()).count();
     }
 }

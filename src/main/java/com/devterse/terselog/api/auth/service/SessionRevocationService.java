@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
+import com.devterse.terselog.api.user.event.UserAdminRevokedEvent;
 import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -83,8 +84,17 @@ public class SessionRevocationService {
     }
 
     /**
+     * 관리자 권한이 회수되면 커밋 후 Refresh Token을 일괄 삭제한다(Access Token은 회수 시 tokenVersion 증가로 이미 무효).
+     * 역할 변경 트랜잭션 안에서 동기로 실행되므로 롤백되면 삭제하지 않는다.
+     */
+    @EventListener
+    public void onUserAdminRevoked(UserAdminRevokedEvent event) {
+        deleteRefreshTokensAfterCommit(event.userId());
+    }
+
+    /**
      * 회원의 Refresh Token 일괄 삭제를 현재 트랜잭션의 커밋 후로 미룬다. 롤백되면 실행하지 않는다(세션이 끊기지 않는다).
-     * 새 트랜잭션을 열지 않으므로 트랜잭션 안에서 호출해야 한다(비밀번호 변경·탈퇴·{@link #revokeAllSessions}).
+     * 새 트랜잭션을 열지 않으므로 트랜잭션 안에서 호출해야 한다(비밀번호 변경·탈퇴·관리자 권한 회수·{@link #revokeAllSessions}).
      * 삭제에 실패해도 /refresh의 토큰 버전 비교(tokenVersion 증가)와 회원 없음 401(탈퇴)로 막히므로 커밋된 요청을 실패시키지 않는다.
      */
     public void deleteRefreshTokensAfterCommit(Long userId) {
