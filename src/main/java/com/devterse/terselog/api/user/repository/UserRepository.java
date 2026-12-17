@@ -30,6 +30,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // 탈퇴 회원은 조회·수정 대상에서 제외한다
     Optional<User> findByIdAndDeletedFalse(Long id);
 
+    // 비밀번호 재설정 메일 요청용. 탈퇴 회원은 이메일이 deleted-{id}라 걸리지 않지만 명시적으로 뺀다
+    Optional<User> findByEmailAndDeletedFalse(String email);
+
     // 전체 회원 목록(ADMIN). 페이지 경계가 흔들리지 않도록 id 순으로 정렬한다
     Page<User> findAllByDeletedFalseOrderByIdAsc(Pageable pageable);
 

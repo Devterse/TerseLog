@@ -164,4 +164,42 @@ class ProdEnvironmentValidatorTest {
     void adminPasswordMissing_passes() {
         assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("SMTP가 없으면 비밀번호 재설정 링크·보내는 사람이 없어도 통과한다(재설정 요청은 503)")
+    void passwordReset_noMail_ok() {
+        assertThatCode(() -> validate(fullEnv())).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("SMTP를 주면 재설정 링크·보내는 사람이 함께 있어야 하고, 빠진 환경변수 이름만 알린다")
+    void passwordReset_mailWithoutLink_fails() {
+        MockEnvironment env = fullEnv().withProperty("spring.mail.host", "smtp.example.com")
+                .withProperty("app.password-reset.link-base", "${APP_PASSWORD_RESET_LINK_BASE}");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_PASSWORD_RESET_LINK_BASE")
+                .hasMessageContaining("APP_MAIL_FROM");
+    }
+
+    @Test
+    @DisplayName("SMTP를 주면 재설정 링크는 https여야 한다")
+    void passwordReset_httpLink_fails() {
+        MockEnvironment env = fullEnv().withProperty("spring.mail.host", "smtp.example.com")
+                .withProperty("app.password-reset.link-base", "http://blog.example.com/password-reset")
+                .withProperty("app.password-reset.mail-from", "no-reply@example.com");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https");
+    }
+
+    @Test
+    @DisplayName("SMTP·https 링크·보내는 사람이 모두 있으면 통과한다")
+    void passwordReset_allSet_ok() {
+        MockEnvironment env = fullEnv().withProperty("spring.mail.host", "smtp.example.com")
+                .withProperty("app.password-reset.link-base", "https://blog.example.com/password-reset")
+                .withProperty("app.password-reset.mail-from", "no-reply@example.com");
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
 }

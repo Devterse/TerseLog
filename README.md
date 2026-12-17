@@ -41,6 +41,8 @@
 | POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
+| POST | `/password-reset` | 비밀번호 재설정 메일 요청 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
+| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화) | 공개 |
 | POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |
 
 ### 회원 `/api/v1/users`
@@ -120,14 +122,15 @@
 ### 사전 준비
 - JDK 17 (기본 JDK 버전이 달라도 Gradle toolchain이 17로 빌드합니다)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (MariaDB·Redis를 컨테이너로 띄웁니다). 설치하고 **실행 중**이어야 합니다.
-- 로컬에 MariaDB/Redis가 이미 3306/6379 포트로 떠 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
+- 로컬에 MariaDB/Redis가 이미 3306/6379 포트로(또는 다른 프로그램이 1025/8025 포트를) 쓰고 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
 
 ### 처음 실행 (새 PC)
 ```bash
 # 1. 로컬 설정 파일 만들기 (.env는 git에 올라가지 않습니다)
 cp .env.example .env
 
-# 2. MariaDB(11.4)·Redis(7) 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
+# 2. MariaDB(11.4)·Redis(7)·Mailpit 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
+#    Mailpit은 로컬 메일 서버입니다. 비밀번호 재설정 메일은 밖으로 나가지 않고 http://localhost:8025 에서 볼 수 있습니다
 docker compose up -d
 
 # 3. 두 서비스가 healthy인지 확인
@@ -178,6 +181,8 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_CORS_ALLOWED_ORIGIN_PATTERNS` | X (쉼표 구분. 비우면 교차 출처 요청 불허, `*` 패턴은 거부) |
 | `SPRINGDOC_ENABLED` | X (기본 `false`. `true`면 운영에서도 Swagger UI와 API 문서를 연다) |
 | `APP_IMAGE_UPLOAD_DIR` | X (기본 실행 위치의 `uploads/images`. 컨테이너라면 볼륨을 붙인 경로로 지정) |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | X (비밀번호 재설정 메일 SMTP. 없으면 재설정 요청은 503. STARTTLS 필수) |
+| `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
 | `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
 

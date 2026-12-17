@@ -18,7 +18,13 @@ public enum AuthCode implements CodeData {
     TOKEN_INVALID("a009", HttpStatus.UNAUTHORIZED, "유효하지 않은 인증 정보입니다. 다시 로그인하세요."),
     LOGIN_LOCKED("a014", HttpStatus.TOO_MANY_REQUESTS, "로그인 시도 횟수를 초과했습니다. 잠시 후 다시 시도하세요."),
     REFRESH_TOKEN_REUSED("a015", HttpStatus.UNAUTHORIZED, "이미 사용된 Refresh Token입니다. 보안을 위해 모든 기기에서 로그아웃되었습니다. 다시 로그인하세요."),
-    LOGOUT_ALL_SUCCESS("a016", HttpStatus.OK, "모든 기기에서 로그아웃되었습니다.");
+    LOGOUT_ALL_SUCCESS("a016", HttpStatus.OK, "모든 기기에서 로그아웃되었습니다."),
+    // 가입 여부를 알려 주지 않도록, 계정이 없어도 같은 응답을 준다
+    PASSWORD_RESET_REQUESTED("a017", HttpStatus.OK, "입력한 이메일로 가입된 계정이 있으면 비밀번호 재설정 메일을 보냈습니다."),
+    PASSWORD_RESET_TOKEN_INVALID("a018", HttpStatus.BAD_REQUEST, "비밀번호 재설정 링크가 유효하지 않거나 만료되었습니다. 다시 요청하세요."),
+    PASSWORD_RESET_SUCCESS("a019", HttpStatus.OK, "비밀번호가 재설정되었습니다. 새 비밀번호로 로그인하세요."),
+    PASSWORD_RESET_RATE_LIMITED("a020", HttpStatus.TOO_MANY_REQUESTS, "비밀번호 재설정 요청이 너무 많습니다. 잠시 후 다시 시도하세요."),
+    PASSWORD_RESET_UNAVAILABLE("a021", HttpStatus.SERVICE_UNAVAILABLE, "지금은 비밀번호 재설정 메일을 보낼 수 없습니다. 관리자에게 문의하세요.");
 
     private final String code;
     private final HttpStatus httpStatus;

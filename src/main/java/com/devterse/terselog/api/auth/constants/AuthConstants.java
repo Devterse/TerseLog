@@ -31,6 +31,10 @@ public final class AuthConstants {
     public static final String REDIS_LOGIN_FAILURE_NAME_PREFIX = "login:fail:name:"; // login:fail:name:{정규화한 username}:ip:{ip} -> 없는 회원의 시도 횟수
     public static final String REDIS_LOGIN_FAILURE_IP_SEGMENT = ":ip:";
     public static final String REDIS_LOGIN_FAILURE_IP_PREFIX = "login:fail:ip:"; // login:fail:ip:{ip} -> 같은 IP의 모든 아이디 로그인 실패 합계
+    public static final String REDIS_PASSWORD_RESET_TOKEN_PREFIX = "pwreset:token:"; // pwreset:token:{SHA-256(token) hex} -> "{userId}:{tokenVersion}" (TTL = app.password-reset.token-ttl)
+    // 비밀번호 재설정 메일 요청 횟수 제한 키(common RateLimiter의 rate: 뒤에 붙는다)
+    public static final String RATE_PASSWORD_RESET_IP_PREFIX = "pwreset:ip:";
+    public static final String RATE_PASSWORD_RESET_EMAIL_PREFIX = "pwreset:email:";
     public static final String REDIS_PASSWORD_CHANGE_FAILURE_USER_PREFIX = "pwchange:fail:user:"; // pwchange:fail:user:{userId} -> 비밀번호 변경의 현재 비밀번호 확인 시도 횟수
 
 }
