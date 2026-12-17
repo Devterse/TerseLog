@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.service;
 
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.AuthRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
@@ -174,6 +175,17 @@ public class AuthService {
         if (refreshToken != null) {
             refreshTokenRepository.deleteAndGetOwner(refreshToken);
         }
+        addRefreshCookieDeletion(response);
+    }
+
+    /**
+     * 모든 기기에서 로그아웃. tokenVersion을 올려 모든 Access Token(이 요청의 토큰 포함)을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다
+     * ({@link SessionRevocationService#revokeAllSessions}, 자체 트랜잭션). 동시 수정 충돌은 409(1003)로 응답되고 아무것도 바뀌지 않는다.
+     */
+    public void logoutAll(HttpServletResponse response) {
+        Long userId = SecurityUtil.getLoginUserId();
+        sessionRevocationService.revokeAllSessions(userId);
+        log.info("모든 기기에서 로그아웃: userId={}", userId);
         addRefreshCookieDeletion(response);
     }
 

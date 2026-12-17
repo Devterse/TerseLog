@@ -41,6 +41,7 @@
 | POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
+| POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |
 
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
