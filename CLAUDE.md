@@ -168,7 +168,7 @@ com.devterse.terselog
 - 상수는 `AuthConstants`에 둔다.
 
 ### 이미지
-- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`. 응답 url은 `app.image.url-path`(기본 `/images`) 기준 경로이고, `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
+- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`. 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `blog.`와 API `api.`가 달라 운영은 절대 주소를 쓴다). `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
 - 형식은 Content-Type·파일 이름이 아니라 매직 바이트로 판별한다(`ImageType`: JPEG·PNG). GIF(애니메이션)·WEBP는 JDK ImageIO로 안전하게 다시 쓸 수 없어 허용하지 않고(415 `i011`), SVG는 XSS 위험으로 허용하지 않는다. 저장 이름은 UUID + 판별한 확장자이고, 원래 파일 이름은 쓰지 않는다.
 - `ImageSanitizer`가 디코드 후 같은 형식으로 다시 인코딩해 EXIF(GPS 등)·텍스트 청크·덧붙은 데이터를 지운다. JPEG는 품질 0.9로 다시 쓰고 EXIF Orientation을 픽셀에 반영하며, PNG는 투명도를 유지한다. 디코드 전에 헤더 크기로 `app.image.max-pixels`(기본 16,777,216 = 4096²)를 넘으면 413(`i015`), 디코드 실패는 400(`i014`, CMYK JPEG 포함). 디코드·인코딩은 `Semaphore`로 동시 `app.image.max-concurrent-decodes`(기본 2)개까지만 실행하고, `app.image.decode-wait-timeout`(3s) 안에 차례가 오지 않으면 503(`i017`, 서버 전체 처리 용량 부족이라 회원별 한도의 429와 구분). 이미지 설정의 기본값은 `@Value`가 아니라 `application.properties`에만 둔다.
 - 회원별 업로드 한도(`ImageUploadQuotaRepository`): Redis Hash `image:upload:{userId}`(`count`, `bytes`)를 Lua 하나로 확인·증가하고, TTL `app.image.quota-window`는 첫 업로드부터 건다. 용량은 다시 인코딩한 저장 크기로 센다. 초과 시 429(`i016`). 저장 실패 시 되돌리고, Redis 장애 시 업로드는 실패한다.

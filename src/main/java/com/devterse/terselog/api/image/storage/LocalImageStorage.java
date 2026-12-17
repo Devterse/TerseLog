@@ -2,6 +2,7 @@ package com.devterse.terselog.api.image.storage;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -9,24 +10,47 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.regex.Pattern;
 
 /**
  * 로컬 디스크 저장소. 파일은 app.image.upload-dir에 저장하고, WebMvcConfig가 app.image.url-path 아래로 내려준다.
  * 서버를 여러 대 띄우거나 컨테이너를 다시 만들면 파일이 사라질 수 있으므로 운영에서는 볼륨을 붙이거나 외부 저장소를 쓴다.
+ * <p>
+ * 응답 URL은 app.image.public-base-url이 있으면 그 주소를 앞에 붙인 절대 주소(예: {@code https://api.example.com/images/x.jpg}),
+ * 비어 있으면 서버 기준 경로({@code /images/x.jpg})다. 프론트와 API의 도메인이 다르면(blog./api.) 절대 주소가 있어야 본문의 이미지가 보인다.
  */
 @Component
 public class LocalImageStorage implements ImageStorage {
 
     public static final String UPLOAD_DIR_KEY = "app.image.upload-dir";
     public static final String URL_PATH_KEY = "app.image.url-path";
+    public static final String PUBLIC_BASE_URL_KEY = "app.image.public-base-url";
+
+    // scheme://host[:port] 만 허용한다(경로·쿼리·조각 없음, 끝의 / 하나는 지운다). 잘못된 값으로 깨진 URL이 글에 저장되지 않게 기동 시 막는다
+    private static final Pattern PUBLIC_BASE_URL_PATTERN = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?$");
 
     private final Path uploadDir;
-    private final String urlPath;
+    private final String urlPrefix;
 
     public LocalImageStorage(@Value("${" + UPLOAD_DIR_KEY + "}") String uploadDir,
-                             @Value("${" + URL_PATH_KEY + "}") String urlPath) {
+                             @Value("${" + URL_PATH_KEY + "}") String urlPath,
+                             @Value("${" + PUBLIC_BASE_URL_KEY + "}") String publicBaseUrl) {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath().normalize();
-        this.urlPath = urlPath;
+        this.urlPrefix = normalizeBaseUrl(publicBaseUrl) + urlPath;
+    }
+
+    private static String normalizeBaseUrl(String publicBaseUrl) {
+        if (!StringUtils.hasText(publicBaseUrl)) {
+            return "";
+        }
+        String base = publicBaseUrl.strip();
+        if (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (!PUBLIC_BASE_URL_PATTERN.matcher(base).matches()) {
+            throw new IllegalStateException(PUBLIC_BASE_URL_KEY + "는 http(s)://호스트[:포트] 형식이어야 합니다(경로 없이).");
+        }
+        return base;
     }
 
     @Override
@@ -48,6 +72,6 @@ public class LocalImageStorage implements ImageStorage {
             }
             throw e;
         }
-        return urlPath + "/" + filename;
+        return urlPrefix + "/" + filename;
     }
 }

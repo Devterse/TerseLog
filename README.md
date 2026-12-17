@@ -98,10 +98,10 @@
 
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}` | 로그인 |
+| POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}`(공개 주소를 설정하면 `https://api.../images/...`) | 로그인 |
 | GET | `/images/{파일 이름}` | 업로드한 이미지 파일 | 공개 |
 
-이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 서버 기준 경로이므로 클라이언트가 API 주소를 앞에 붙여 씁니다.
+이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 `app.image.public-base-url`(운영 `APP_IMAGE_PUBLIC_BASE_URL`)을 설정하면 그 주소를 붙인 절대 주소이고, 비우면 서버 기준 경로라 클라이언트가 API 주소를 앞에 붙여 씁니다.
 
 ### 채팅
 | 종류 | 경로 | 설명 |
@@ -177,6 +177,7 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_CORS_ALLOWED_ORIGIN_PATTERNS` | X (쉼표 구분. 비우면 교차 출처 요청 불허, `*` 패턴은 거부) |
 | `SPRINGDOC_ENABLED` | X (기본 `false`. `true`면 운영에서도 Swagger UI와 API 문서를 연다) |
 | `APP_IMAGE_UPLOAD_DIR` | X (기본 실행 위치의 `uploads/images`. 컨테이너라면 볼륨을 붙인 경로로 지정) |
+| `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
 
 ```bash

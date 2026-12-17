@@ -117,7 +117,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("실제 로컬 저장소에 저장한 파일은 원본이 아니라 재인코딩된 이미지다")
     void upload_withLocalStorage() throws Exception {
-        ImageServiceImpl real = new ImageServiceImpl(new LocalImageStorage(dir.resolve("images").toString(), "/images"),
+        ImageServiceImpl real = new ImageServiceImpl(new LocalImageStorage(dir.resolve("images").toString(), "/images", ""),
                 new ImageSanitizer(40_000_000L, 2, java.time.Duration.ofSeconds(3)), quota);
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         byte[] original = pngWithTextAndTrailer(png(12, 12));
@@ -294,7 +294,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("저장소는 경로 구분자가 든 파일 이름으로 저장 폴더 밖에 쓰지 않는다")
     void storage_rejectsTraversal() {
-        LocalImageStorage local = new LocalImageStorage(dir.resolve("images").toString(), "/images");
+        LocalImageStorage local = new LocalImageStorage(dir.resolve("images").toString(), "/images", "");
 
         assertThatThrownBy(() -> local.store(new ByteArrayInputStream(png(8, 8)), "../x.png"))
                 .isInstanceOf(IllegalArgumentException.class);
