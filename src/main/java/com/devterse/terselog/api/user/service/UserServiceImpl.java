@@ -8,6 +8,7 @@ import com.devterse.terselog.api.user.dto.request.UserEdit;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.dto.response.UserResponse;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.event.UserJoinedEvent;
 import com.devterse.terselog.api.user.event.UserAdminRevokedEvent;
 import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.exception.UserException;
@@ -37,11 +38,13 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
+    private final UserJoinRateLimiter joinRateLimiter;
 
     //사용자 가입
     @Override
     @Transactional
-    public Long join(UserJoin request) {
+    public Long join(UserJoin request, String clientIp) {
+        joinRateLimiter.check(clientIp);   // DB 조회 전에 센다(중복 확인으로 아이디·이메일을 대량 조회하지 못하게)
         if (userRepository.existsByUsername(request.getUsername()) || userRepository.existsByEmail(request.getEmail())) {
             throw UserException.duplicate();
         }
@@ -55,8 +58,11 @@ public class UserServiceImpl implements UserService {
                 .nickname(request.getNickname())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .roles(Collections.singleton(Role.USER))
+                .emailVerified(false)
                 .build();
         userRepository.save(user);
+        // 인증 메일 발송(또는 인증을 요구하지 않는 설정이면 바로 인증 처리)은 auth가 이 이벤트를 받아 한다
+        eventPublisher.publishEvent(new UserJoinedEvent(user.getId(), user.getEmail()));
         return user.getId();
     }
 

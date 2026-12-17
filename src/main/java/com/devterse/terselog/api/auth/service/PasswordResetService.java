@@ -70,6 +70,7 @@ public class PasswordResetService {
             throw AuthException.passwordResetTokenInvalid();
         }
         user.changePassword(passwordEncoder.encode(request.getNewPassword()));
+        user.verifyEmail();   // 메일 링크를 열었으니 이메일 소유가 확인됐다(남이 내 이메일로 먼저 가입한 계정도 이렇게 되찾는다)
         // 비밀번호 변경과 같이 기존 세션을 모두 끊는다(Access는 버전 불일치, Refresh는 커밋 후 일괄 삭제)
         user.increaseTokenVersion();
         sessionRevocationService.deleteRefreshTokensAfterCommit(user.getId());

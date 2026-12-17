@@ -60,6 +60,7 @@ class UserRoleConcurrencyDbTest {
     static final String NOT_FOUND = "u003";
     static final String OK = "OK";
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean UserJoinRateLimiter joinRateLimiter;
     @Autowired EntityManager em;
     @Autowired TransactionTemplate tx;
     @Autowired UserRepository userRepository;

@@ -133,6 +133,7 @@ public class AdminAccountInitializer implements ApplicationRunner {
                 .nickname(request.getNickname())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .roles(Set.of(Role.ADMIN))
+                .emailVerified(true)   // 운영자가 환경변수로 직접 지정한 주소다
                 .build();
         return new CreateResult(userRepository.saveAndFlush(admin).getId(), null);
     }

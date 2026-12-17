@@ -14,6 +14,7 @@ public class UserResponse {
     private final String email;
     private final String nickname;
     private final Set<Role> roles;
+    private final boolean emailVerified;
 
     public UserResponse(User user) {
         this.id = user.getId();
@@ -21,6 +22,7 @@ public class UserResponse {
         this.email = user.getEmail();
         this.nickname = user.getNickname();
         this.roles = Set.copyOf(user.getRoles());
+        this.emailVerified = user.isEmailVerified();
     }
 
     public static UserResponse of(User user) {

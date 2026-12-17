@@ -51,6 +51,7 @@ class UserWithdrawalDbTest {
     @Autowired UserService userService;
     @Autowired CustomUserDetailsService customUserDetailsService;
     @MockitoBean PasswordEncoder passwordEncoder;
+    @MockitoBean UserJoinRateLimiter joinRateLimiter;
     @MockitoBean RefreshTokenRepository refreshTokenRepository;
     @MockitoBean com.devterse.terselog.api.auth.service.SessionRevocationService sessionRevocationService;
 
@@ -156,7 +157,7 @@ class UserWithdrawalDbTest {
         given(passwordEncoder.encode("password1")).willReturn("enc");
 
         // when
-        Long joinedId = userService.join(UserJoin.builder().username(username).email(email).nickname(nickname).password("password1").build());
+        Long joinedId = userService.join(UserJoin.builder().username(username).email(email).nickname(nickname).password("password1").build(), "203.0.113.1");
         em.flush();
 
         // then

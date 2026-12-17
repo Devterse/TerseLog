@@ -44,6 +44,7 @@ class UserServiceImplTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock UserJoinRateLimiter joinRateLimiter;
     @InjectMocks UserServiceImpl userService;
 
     User user;
@@ -238,6 +239,40 @@ class UserServiceImplTest {
     }
 
     @Test
+    @DisplayName("가입은 IP 한도를 먼저 확인하고, 미인증 회원을 저장한 뒤 가입 이벤트를 발행한다")
+    void join_savesUnverifiedAndPublishesEvent() {
+        // given
+        given(passwordEncoder.encode("password1")).willReturn("enc");
+        com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
+                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+
+        // when
+        userService.join(join, "203.0.113.1");
+
+        // then
+        var order = org.mockito.Mockito.inOrder(joinRateLimiter, userRepository, eventPublisher);
+        order.verify(joinRateLimiter).check("203.0.113.1");
+        order.verify(userRepository).save(saved.capture());
+        order.verify(eventPublisher).publishEvent(new com.devterse.terselog.api.user.event.UserJoinedEvent(null, "n@a.com"));
+        assertThat(saved.getValue().isEmailVerified()).isFalse();
+    }
+
+    @Test
+    @DisplayName("가입 한도를 넘으면 중복 확인·저장 없이 u017이다")
+    void join_rateLimited() {
+        // given
+        org.mockito.BDDMockito.willThrow(UserException.joinRateLimited()).given(joinRateLimiter).check("203.0.113.1");
+        com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
+                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+
+        // when, then
+        assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_JOIN_RATE_LIMITED));
+        org.mockito.Mockito.verifyNoInteractions(userRepository, eventPublisher);
+    }
+
+    @Test
     @DisplayName("이미 쓰는 닉네임으로 가입하면 USER_NICKNAME_DUPLICATE이고 저장하지 않는다")
     void join_nicknameDuplicate() {
         // given
@@ -246,7 +281,7 @@ class UserServiceImplTest {
                 .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
 
         // when, then
-        assertThatThrownBy(() -> userService.join(join)).isInstanceOfSatisfying(UserException.class,
+        assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
                 e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NICKNAME_DUPLICATE));
         verify(userRepository, never()).save(any());
     }

@@ -45,4 +45,20 @@ public class AuthException extends CustomException {
     public static AuthException passwordResetUnavailable() {
         return new AuthException(PASSWORD_RESET_UNAVAILABLE);
     }
+
+    public static AuthException emailNotVerified() {
+        return new AuthException(EMAIL_NOT_VERIFIED);
+    }
+
+    public static AuthException emailVerificationTokenInvalid() {
+        return new AuthException(EMAIL_VERIFICATION_TOKEN_INVALID);
+    }
+
+    public static AuthException emailVerificationRateLimited() {
+        return new AuthException(EMAIL_VERIFICATION_RATE_LIMITED);
+    }
+
+    public static AuthException emailVerificationUnavailable() {
+        return new AuthException(EMAIL_VERIFICATION_UNAVAILABLE);
+    }
 }

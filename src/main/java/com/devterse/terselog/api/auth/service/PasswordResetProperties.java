@@ -23,7 +23,7 @@ public record PasswordResetProperties(String linkBase, String mailFrom, Duration
                                       int emailRequestLimit, int ipRequestLimit, Duration requestWindow) {
 
     // scheme://host[:port]/경로. 쿼리·조각이 있으면 ?token= 을 붙일 수 없으므로 거부한다
-    private static final Pattern LINK_BASE_PATTERN = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^?#\\s]*)?$");
+    static final Pattern LINK_BASE_PATTERN = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^?#\\s]*)?$");
 
     public PasswordResetProperties {
         linkBase = StringUtils.hasText(linkBase) ? linkBase.strip() : "";

@@ -10,7 +10,7 @@ import org.springframework.data.domain.Pageable;
 
 public interface UserService {
 
-    Long join(UserJoin request);
+    Long join(UserJoin request, String clientIp);
     UserResponse getUserById(Long id);
     Page<UserResponse> getAllUsers(Pageable pageable);
     void deleteUser(Long id);

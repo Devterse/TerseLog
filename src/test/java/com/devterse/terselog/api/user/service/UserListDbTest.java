@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class})
 class UserListDbTest {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean UserJoinRateLimiter joinRateLimiter;
     @Autowired EntityManager em;
     @Autowired UserService userService;
     @MockitoBean PasswordEncoder passwordEncoder;

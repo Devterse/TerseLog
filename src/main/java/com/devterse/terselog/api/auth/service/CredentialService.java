@@ -29,6 +29,7 @@ public class CredentialService {
     private final PasswordEncoder passwordEncoder;
     private final AttemptLimitRepository attemptLimitRepository;
     private final SessionRevocationService sessionRevocationService;
+    private final EmailVerificationService emailVerificationService;
 
     //비밀번호 변경 (본인만)
     @Transactional
@@ -66,7 +67,10 @@ public class CredentialService {
                 || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
             throw UserException.duplicate();
         }
-        user.changeAccount(request.getUsername(), request.getEmail());
+        if (user.changeAccount(request.getUsername(), request.getEmail())) {
+            // 새 이메일은 확인하지 않았으므로 다시 인증받게 한다(현재 세션은 유지, 다음 로그인부터 인증 필요)
+            emailVerificationService.onEmailChanged(user);
+        }
     }
 
     /**
