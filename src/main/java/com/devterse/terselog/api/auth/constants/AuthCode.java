@@ -24,7 +24,13 @@ public enum AuthCode implements CodeData {
     PASSWORD_RESET_TOKEN_INVALID("a018", HttpStatus.BAD_REQUEST, "비밀번호 재설정 링크가 유효하지 않거나 만료되었습니다. 다시 요청하세요."),
     PASSWORD_RESET_SUCCESS("a019", HttpStatus.OK, "비밀번호가 재설정되었습니다. 새 비밀번호로 로그인하세요."),
     PASSWORD_RESET_RATE_LIMITED("a020", HttpStatus.TOO_MANY_REQUESTS, "비밀번호 재설정 요청이 너무 많습니다. 잠시 후 다시 시도하세요."),
-    PASSWORD_RESET_UNAVAILABLE("a021", HttpStatus.SERVICE_UNAVAILABLE, "지금은 비밀번호 재설정 메일을 보낼 수 없습니다. 관리자에게 문의하세요.");
+    PASSWORD_RESET_UNAVAILABLE("a021", HttpStatus.SERVICE_UNAVAILABLE, "지금은 비밀번호 재설정 메일을 보낼 수 없습니다. 관리자에게 문의하세요."),
+    EMAIL_NOT_VERIFIED("a022", HttpStatus.FORBIDDEN, "이메일 인증이 필요합니다. 가입한 이메일의 인증 링크를 확인하거나 인증 메일을 다시 요청하세요."),
+    EMAIL_VERIFICATION_REQUESTED("a023", HttpStatus.OK, "입력한 이메일로 인증이 필요한 계정이 있으면 인증 메일을 보냈습니다."),
+    EMAIL_VERIFIED("a024", HttpStatus.OK, "이메일이 인증되었습니다. 로그인하세요."),
+    EMAIL_VERIFICATION_TOKEN_INVALID("a025", HttpStatus.BAD_REQUEST, "이메일 인증 링크가 유효하지 않거나 만료되었습니다. 인증 메일을 다시 요청하세요."),
+    EMAIL_VERIFICATION_RATE_LIMITED("a026", HttpStatus.TOO_MANY_REQUESTS, "인증 메일 요청이 너무 많습니다. 잠시 후 다시 시도하세요."),
+    EMAIL_VERIFICATION_UNAVAILABLE("a027", HttpStatus.SERVICE_UNAVAILABLE, "지금은 인증 메일을 보낼 수 없습니다. 관리자에게 문의하세요.");
 
     private final String code;
     private final HttpStatus httpStatus;

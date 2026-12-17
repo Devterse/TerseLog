@@ -21,7 +21,8 @@ class ProdEnvironmentValidatorTest {
                 .withProperty("spring.datasource.username", "user")
                 .withProperty("spring.datasource.password", SECRET_VALUE)
                 .withProperty("spring.data.redis.host", "redis")
-                .withProperty("app.jwt.secret", SECRET_VALUE);
+                .withProperty("app.jwt.secret", SECRET_VALUE)
+                .withProperty("app.email-verification.required", "false");   // 이메일 인증 검증은 아래 전용 테스트에서 본다
     }
 
     private void validate(MockEnvironment env) {
@@ -201,5 +202,57 @@ class ProdEnvironmentValidatorTest {
                 .withProperty("app.password-reset.mail-from", "no-reply@example.com");
 
         assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    // ===== 이메일 인증 =====
+
+    private MockEnvironment verificationEnv() {
+        return fullEnv().withProperty("app.email-verification.required", "true")
+                .withProperty("spring.mail.host", "smtp.example.com")
+                .withProperty("app.password-reset.link-base", "https://blog.example.com/password-reset")
+                .withProperty("app.password-reset.mail-from", "no-reply@example.com")
+                .withProperty("app.email-verification.link-base", "https://blog.example.com/verify-email");
+    }
+
+    @Test
+    @DisplayName("이메일 인증을 요구하면 SMTP·인증 링크·보내는 사람이 모두 있을 때 통과한다")
+    void emailVerification_allSet_ok() {
+        assertThatCode(() -> validate(verificationEnv())).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("이메일 인증을 요구하는데 SMTP·링크가 없으면 빠진 환경변수 이름과 끄는 방법을 알린다")
+    void emailVerification_missing_fails() {
+        MockEnvironment env = fullEnv().withProperty("app.email-verification.required", "true")
+                .withProperty("app.email-verification.link-base", "${APP_EMAIL_VERIFICATION_LINK_BASE}");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SPRING_MAIL_HOST")
+                .hasMessageContaining("APP_EMAIL_VERIFICATION_LINK_BASE")
+                .hasMessageContaining("APP_MAIL_FROM")
+                .hasMessageContaining("APP_EMAIL_VERIFICATION_REQUIRED=false");
+    }
+
+    @Test
+    @DisplayName("이메일 인증 링크는 https여야 한다")
+    void emailVerification_httpLink_fails() {
+        MockEnvironment env = verificationEnv().withProperty("app.email-verification.link-base", "http://blog.example.com/verify-email");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_EMAIL_VERIFICATION_LINK_BASE");
+    }
+
+    @Test
+    @DisplayName("이메일 인증 설정을 지정하지 않으면 기본값(요구함)으로 검사한다")
+    void emailVerification_defaultRequired() {
+        MockEnvironment withoutFlag = new MockEnvironment()
+                .withProperty("spring.datasource.url", "jdbc:mariadb://db:3306/x")
+                .withProperty("spring.datasource.username", "user")
+                .withProperty("spring.datasource.password", SECRET_VALUE)
+                .withProperty("spring.data.redis.host", "redis")
+                .withProperty("app.jwt.secret", SECRET_VALUE);
+
+        assertThatThrownBy(() -> validate(withoutFlag)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_EMAIL_VERIFICATION_REQUIRED");
     }
 }

@@ -38,6 +38,8 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     static final String MAIL_HOST_KEY = "spring.mail.host";
     static final String PASSWORD_RESET_LINK_BASE_KEY = "app.password-reset.link-base";
     static final String PASSWORD_RESET_MAIL_FROM_KEY = "app.password-reset.mail-from";
+    static final String EMAIL_VERIFICATION_REQUIRED_KEY = "app.email-verification.required";
+    static final String EMAIL_VERIFICATION_LINK_BASE_KEY = "app.email-verification.link-base";
     private static final String HTTPS_PREFIX = "https://";
 
     // 설정 키 → 주입할 환경변수 이름
@@ -71,6 +73,26 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         validateAdminPassword(binder);
         validateCorsOriginPatterns(binder);
         validatePasswordResetMail(binder);
+        validateEmailVerificationMail(binder);
+    }
+
+    // 인증을 요구하는데 메일을 보낼 수 없으면 새 회원이 아무도 로그인할 수 없으므로 기동을 막는다
+    private static void validateEmailVerificationMail(Binder binder) {
+        if (!binder.bind(EMAIL_VERIFICATION_REQUIRED_KEY, Boolean.class).orElse(true)) {
+            return;
+        }
+        String linkBase = binder.bind(EMAIL_VERIFICATION_LINK_BASE_KEY, String.class).orElse(null);
+        List<String> missing = new ArrayList<>();
+        if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) missing.add("SPRING_MAIL_HOST");
+        if (isMissing(linkBase)) missing.add("APP_EMAIL_VERIFICATION_LINK_BASE");
+        if (isMissing(binder.bind(PASSWORD_RESET_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("이메일 인증(APP_EMAIL_VERIFICATION_REQUIRED, 기본 true)에 필요한 환경변수 누락: "
+                    + String.join(", ", missing) + " (메일 없이 운영하려면 APP_EMAIL_VERIFICATION_REQUIRED=false)");
+        }
+        if (!linkBase.trim().startsWith(HTTPS_PREFIX)) {
+            throw new IllegalStateException("APP_EMAIL_VERIFICATION_LINK_BASE는 https:// 주소여야 합니다");
+        }
     }
 
     private static void validatePasswordResetMail(Binder binder) {

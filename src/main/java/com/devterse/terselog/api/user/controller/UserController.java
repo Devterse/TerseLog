@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
@@ -31,10 +32,11 @@ public class UserController {
 
     //사용자 가입
     @PostMapping
-    @Operation(summary = "회원가입")
+    @Operation(summary = "회원가입", description = "가입한 이메일로 인증 메일을 보낸다. 인증 전에는 로그인할 수 없다(403 a022). "
+            + "같은 IP의 가입 요청은 한도가 있다(429 u017).")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<Long>> join(@Valid @RequestBody UserJoin request) {
-        Long userId = userService.join(request);
+    public ResponseEntity<ResponseDto<Long>> join(@Valid @RequestBody UserJoin request, HttpServletRequest httpRequest) {
+        Long userId = userService.join(request, httpRequest.getRemoteAddr());
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(USER_CREATED, userId));
     }
 

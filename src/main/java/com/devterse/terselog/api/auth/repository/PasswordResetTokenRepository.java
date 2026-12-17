@@ -5,13 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Optional;
 
 /**
@@ -25,9 +19,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PasswordResetTokenRepository {
 
-    private static final int TOKEN_BYTES = 32;
     private static final String SEPARATOR = ":";
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     public record ResetTokenOwner(Long userId, int tokenVersion) {
     }
@@ -36,9 +28,7 @@ public class PasswordResetTokenRepository {
 
     /** 새 토큰(URL에 그대로 넣을 수 있는 Base64URL, 256비트)을 만들어 저장하고 원문을 돌려준다 */
     public String issue(Long userId, int tokenVersion, Duration ttl) {
-        byte[] bytes = new byte[TOKEN_BYTES];
-        RANDOM.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String token = OneTimeTokens.newToken();
         redisTemplate.opsForValue().set(key(token), userId + SEPARATOR + tokenVersion, ttl);
         return token;
     }
@@ -60,14 +50,6 @@ public class PasswordResetTokenRepository {
     }
 
     private static String key(String token) {
-        return AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + sha256Hex(token);
-    }
-
-    private static String sha256Hex(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256을 쓸 수 없습니다", e);   // 모든 JDK가 지원하므로 도달하지 않는다
-        }
+        return AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + OneTimeTokens.sha256Hex(token);
     }
 }

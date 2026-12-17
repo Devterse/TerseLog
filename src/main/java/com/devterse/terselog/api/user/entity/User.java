@@ -59,6 +59,13 @@ public class User extends BaseEntity {
     @Column(nullable = false)
     private boolean deleted;
 
+    // 이메일 소유 확인 여부. 인증하지 않은 회원은 로그인할 수 없다(auth AuthService.login, app.email-verification.required).
+    // 가입 때는 false이고, 메일 링크 확인·비밀번호 재설정 메일 확인으로 true가 된다. 이메일을 바꾸면 다시 false다.
+    // V6 이전 회원은 마이그레이션에서 true로 채웠다
+    @ColumnDefault("false")
+    @Column(nullable = false)
+    private boolean emailVerified;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
@@ -78,11 +85,12 @@ public class User extends BaseEntity {
     private Long version;
 
     @Builder
-    public User(String username, String email, String nickname, String password, Set<Role> roles) {
+    public User(String username, String email, String nickname, String password, Set<Role> roles, boolean emailVerified) {
         this.username = username;
         this.email = email;
         this.nickname = nickname;
         this.password = password;
+        this.emailVerified = emailVerified;
         // 가변 Set으로 복사한다. Set.of·Collections.singleton 같은 불변 Set을 그대로 두면 changeRole()의 clear()가 실패한다
         this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
@@ -92,10 +100,25 @@ public class User extends BaseEntity {
         this.nickname = nickname;
     }
 
-    // 로그인 아이디·이메일은 계정 식별 정보라 현재 비밀번호를 확인한 뒤에만 바꾼다(auth CredentialService.changeAccount)
-    public void changeAccount(String username, String email) {
+    /**
+     * 로그인 아이디·이메일은 계정 식별 정보라 현재 비밀번호를 확인한 뒤에만 바꾼다(auth CredentialService.changeAccount).
+     * 이메일이 바뀌면(대소문자만 다른 경우 제외) 새 주소는 확인하지 않았으므로 인증을 다시 받게 한다.
+     *
+     * @return 이메일이 바뀌어 다시 인증해야 하면 true
+     */
+    public boolean changeAccount(String username, String email) {
+        boolean emailChanged = !email.equalsIgnoreCase(this.email);
         this.username = username;
         this.email = email;
+        if (emailChanged) {
+            this.emailVerified = false;
+        }
+        return emailChanged;
+    }
+
+    /** 이메일 소유를 확인했다(인증 메일·비밀번호 재설정 메일의 링크). 이미 인증했으면 그대로다 */
+    public void verifyEmail() {
+        this.emailVerified = true;
     }
 
     public void changePassword(String password) {

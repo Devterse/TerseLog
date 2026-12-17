@@ -42,13 +42,17 @@
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
 | POST | `/password-reset` | 비밀번호 재설정 메일 요청 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
-| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화) | 공개 |
+| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화. 이메일 인증도 함께 처리) | 공개 |
+| POST | `/email-verification` | 인증 메일 재발송 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
+| POST | `/email-verification/confirm` | 이메일 인증 (`{"token"}`, 메일 링크의 토큰. 24시간·1회용) | 공개 |
 | POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |
+
+가입하면 이메일로 인증 링크를 보내고, **인증하기 전에는 로그인할 수 없습니다**(비밀번호가 맞으면 403 `a022`). 아이디·이메일 변경에서 이메일을 바꾸면 새 주소로 다시 인증해야 합니다(현재 로그인은 유지). 인증 메일을 보낼 수 없는 환경은 `app.email-verification.required=false`로 끕니다.
 
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/` | 회원가입 (`data`는 새 회원 id) | 공개 |
+| POST | `/` | 회원가입 (`data`는 새 회원 id, 인증 메일 발송. 같은 IP 1시간 5번을 넘으면 429 `u017`) | 공개 |
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |
@@ -134,7 +138,7 @@
 cp .env.example .env
 
 # 2. MariaDB(11.4)·Redis(7)·Mailpit 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
-#    Mailpit은 로컬 메일 서버입니다. 비밀번호 재설정 메일은 밖으로 나가지 않고 http://localhost:8025 에서 볼 수 있습니다
+#    Mailpit은 로컬 메일 서버입니다. 가입 인증·비밀번호 재설정 메일은 밖으로 나가지 않고 http://localhost:8025 에서 볼 수 있습니다
 docker compose up -d
 
 # 3. 두 서비스가 healthy인지 확인
@@ -185,7 +189,9 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_CORS_ALLOWED_ORIGIN_PATTERNS` | X (쉼표 구분. 비우면 교차 출처 요청 불허, `*` 패턴은 거부) |
 | `SPRINGDOC_ENABLED` | X (기본 `false`. `true`면 운영에서도 Swagger UI와 API 문서를 연다) |
 | `APP_IMAGE_UPLOAD_DIR` | X (기본 실행 위치의 `uploads/images`. 컨테이너라면 볼륨을 붙인 경로로 지정) |
-| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | X (비밀번호 재설정 메일 SMTP. 없으면 재설정 요청은 503. STARTTLS 필수) |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | 이메일 인증을 쓰면 O (가입 인증·비밀번호 재설정 메일 SMTP. STARTTLS 필수) |
+| `APP_EMAIL_VERIFICATION_REQUIRED` | X (기본 `true`. `true`면 SMTP·`APP_EMAIL_VERIFICATION_LINK_BASE`·`APP_MAIL_FROM`이 없을 때 기동 실패. `false`면 가입 즉시 인증된 것으로 봄) |
+| `APP_EMAIL_VERIFICATION_LINK_BASE` | 이메일 인증을 쓰면 O (프론트 인증 페이지 주소(https), 메일 링크는 `{주소}?token=...`) |
 | `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
 | `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |

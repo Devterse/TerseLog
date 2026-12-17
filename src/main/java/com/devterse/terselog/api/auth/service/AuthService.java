@@ -76,7 +76,12 @@ public class AuthService {
 
         attemptLimitRepository.reset(attemptKey);
         attemptLimitRepository.undoIpAttempt(clientIp);
-        return issueTokens((CustomUserDetails) authentication.getPrincipal(), Instant.now(), response);
+        CustomUserDetails principal = (CustomUserDetails) authentication.getPrincipal();
+        // 이메일을 인증하지 않은 회원은 토큰을 주지 않는다. 비밀번호가 맞은 뒤에만 알려 주므로 인증 여부로 계정 존재가 드러나지 않는다
+        if (!userRepository.findById(principal.getUserId()).map(User::isEmailVerified).orElse(false)) {
+            throw AuthException.emailNotVerified();
+        }
+        return issueTokens(principal, Instant.now(), response);
     }
 
     /**

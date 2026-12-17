@@ -44,6 +44,7 @@ class CredentialServiceTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock AttemptLimitRepository loginAttemptRepository;
     @Mock SessionRevocationService sessionRevocationService;
+    @Mock EmailVerificationService emailVerificationService;
     @InjectMocks CredentialService credentialService;
 
     User user;
@@ -291,6 +292,21 @@ class CredentialServiceTest {
         assertThat(user.getTokenVersion()).isZero();
         verify(loginAttemptRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
         verifyNoInteractions(sessionRevocationService);
+        verify(emailVerificationService).onEmailChanged(user);   // 새 이메일은 다시 인증
+    }
+
+    @Test
+    @DisplayName("이메일을 그대로 두고(대소문자만 달라도) 아이디만 바꾸면 다시 인증하지 않는다")
+    void changeAccount_sameEmail_noReverification() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        TestAuth.login(1L, Role.USER);
+
+        credentialService.changeAccount(1L, AccountChange.builder().currentPassword("old").username("new")
+                .email(user.getEmail().toUpperCase()).build());
+
+        assertThat(user.getUsername()).isEqualTo("new");
+        verifyNoInteractions(emailVerificationService);
     }
 
     @Test

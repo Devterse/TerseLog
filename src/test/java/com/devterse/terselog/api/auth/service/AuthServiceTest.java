@@ -70,7 +70,7 @@ class AuthServiceTest {
     }
 
     private User registered(Long id) {
-        User u = User.builder().username("alice").email("a@a.com").password("pw").build();
+        User u = User.builder().username("alice").email("a@a.com").password("pw").emailVerified(true).build();
         org.springframework.test.util.ReflectionTestUtils.setField(u, "id", id);
         return u;
     }
@@ -104,6 +104,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(anyString())).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        given(userRepository.findById(1L)).willReturn(Optional.of(registered(1L)));
         given(jwtUtil.createAccessToken(eq(1L), eq("alice"), eq(Set.of("USER")), eq(4))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -132,6 +133,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        given(userRepository.findById(1L)).willReturn(Optional.of(registered(1L)));
         given(jwtUtil.createAccessToken(anyLong(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
 
@@ -139,6 +141,31 @@ class AuthServiceTest {
 
         verify(loginAttemptRepository).reset(key);
         verify(loginAttemptRepository).undoIpAttempt(IP);
+    }
+
+    @Test
+    @DisplayName("비밀번호가 맞아도 이메일을 인증하지 않았으면 a022(403)이고 토큰을 발급하지 않는다(시도 기록은 성공처럼 정리)")
+    void login_emailNotVerified() {
+        CustomUserDetails principal = user(0);
+        String key = "login:fail:user:1:ip:" + IP;
+        User unverified = User.builder().username("alice").email("a@a.com").password("pw").build();
+        org.springframework.test.util.ReflectionTestUtils.setField(unverified, "id", 1L);
+        given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
+        given(userRepository.findByUsername("alice")).willReturn(Optional.of(unverified));
+        given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
+        given(authenticationManager.authenticate(any()))
+                .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
+        given(userRepository.findById(1L)).willReturn(Optional.of(unverified));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "pw"), IP, response))
+                .isInstanceOfSatisfying(AuthException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.auth.constants.AuthCode.EMAIL_NOT_VERIFIED));
+
+        verify(loginAttemptRepository).reset(key);
+        verify(loginAttemptRepository).undoIpAttempt(IP);
+        verifyNoInteractions(jwtUtil, refreshTokenRepository);
+        assertThat(response.getHeaders("Set-Cookie")).isEmpty();
     }
 
     @Test

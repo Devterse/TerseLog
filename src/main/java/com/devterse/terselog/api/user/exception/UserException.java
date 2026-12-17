@@ -37,4 +37,8 @@ public class UserException extends CustomException {
         return new UserException(USER_LAST_ADMIN);
     }
 
+
+    public static UserException joinRateLimited() {
+        return new UserException(USER_JOIN_RATE_LIMITED);
+    }
 }
