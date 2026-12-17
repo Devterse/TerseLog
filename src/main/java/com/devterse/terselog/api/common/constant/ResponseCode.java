@@ -14,6 +14,7 @@ public enum ResponseCode implements CodeData {
     DATA_CONFLICT("1003", HttpStatus.CONFLICT, "다른 요청과 충돌했습니다. 다시 시도하세요."),
     METHOD_NOT_ALLOWED("1004", HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE("1005", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
+    REQUEST_BODY_TOO_LARGE("1006", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 너무 큽니다."),
     INTERNAL_ERROR("2000", HttpStatus.INTERNAL_SERVER_ERROR, "서버 오류가 발생했습니다. 잠시 후 다시 시도하세요.");
 
     private final String code;

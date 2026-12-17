@@ -3,6 +3,7 @@ package com.devterse.terselog.api.common.exception;
 import com.devterse.terselog.api.common.constant.CodeData;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.common.dto.ValidationError;
+import com.devterse.terselog.api.common.web.RequestBodyTooLargeException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -58,9 +59,14 @@ public class GlobalExceptionHandler {
         return toResponse(BAD_REQUEST);
     }
 
-    //JSON 파싱 실패. 예외 메시지에 요청 본문 일부(비밀번호 등)가 담길 수 있어 고정 문구와 원인 예외 클래스명만 남긴다
+    //JSON 파싱 실패. 예외 메시지에 요청 본문 일부(비밀번호 등)가 담길 수 있어 고정 문구와 원인 예외 클래스명만 남긴다.
+    //본문 크기 상한 초과(RequestBodySizeLimitFilter)는 본문 읽기 오류로 감싸져 오므로 원인을 보고 413으로 응답한다
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ResponseDto<Void>> handleNotReadable(HttpMessageNotReadableException ex) {
+        if (isBodyTooLarge(ex)) {
+            log.warn("[{}] 요청 본문 크기 상한 초과", REQUEST_BODY_TOO_LARGE.getCode());
+            return toResponse(REQUEST_BODY_TOO_LARGE);
+        }
         Throwable cause = ex.getMostSpecificCause();
         log.warn("[{}] 요청 본문을 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), cause.getClass().getSimpleName());
         return toResponse(BAD_REQUEST);
@@ -120,6 +126,15 @@ public class GlobalExceptionHandler {
             return UNSUPPORTED_MEDIA_TYPE;
         }
         return BAD_REQUEST;
+    }
+
+    private static boolean isBodyTooLarge(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof RequestBodyTooLargeException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ResponseEntity<ResponseDto<Void>> toResponse(CodeData codeData) {
