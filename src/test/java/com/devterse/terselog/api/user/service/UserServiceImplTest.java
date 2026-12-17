@@ -15,8 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -69,7 +67,7 @@ class UserServiceImplTest {
     }
 
     private UserEdit edit() {
-        return UserEdit.builder().username("new").email("new@a.com").nickname("newnick").build();
+        return UserEdit.builder().nickname("newnick").build();
     }
 
     private void assertDenied(Runnable r) {
@@ -98,20 +96,6 @@ class UserServiceImplTest {
         verify(userRepository, never()).delete(any());
         // 채팅방 퇴장(ChatMemberWithdrawalListener)·커밋 후 Refresh Token 삭제(SessionRevocationService)는 이벤트를 받은 각 도메인이 한다
         verify(eventPublisher).publishEvent(new UserWithdrawnEvent(1L));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"username", "email"})
-    @DisplayName("다른 회원이 쓰는 username/email로 수정하면 duplicate이고 자기 id는 제외하고 검사한다")
-    void editUser_duplicate(String field) {
-        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
-        if (field.equals("username")) given(userRepository.existsByUsernameAndIdNot("new", 1L)).willReturn(true);
-        else given(userRepository.existsByEmailAndIdNot("new@a.com", 1L)).willReturn(true);
-        TestAuth.login(1L, Role.USER);
-
-        assertThatThrownBy(() -> userService.editUser(1L, edit())).isInstanceOfSatisfying(UserException.class,
-                e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NAME_DUPLICATE));
-        assertThat(user.getUsername()).isEqualTo("a");
     }
 
     @Test
@@ -268,27 +252,27 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("본인은 회원 정보를 수정할 수 있다")
+    @DisplayName("본인은 닉네임을 수정할 수 있고 아이디·이메일은 바뀌지 않는다")
     void editUser_self() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
 
         userService.editUser(1L, edit());
 
-        assertThat(user.getUsername()).isEqualTo("new");
-        assertThat(user.getEmail()).isEqualTo("new@a.com");
         assertThat(user.getNickname()).isEqualTo("newnick");
+        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 
     @Test
-    @DisplayName("ADMIN은 타인 정보를 수정할 수 있다")
+    @DisplayName("ADMIN은 타인 닉네임을 수정할 수 있다")
     void editUser_admin() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(99L, Role.ADMIN);
 
         userService.editUser(1L, edit());
 
-        assertThat(user.getUsername()).isEqualTo("new");
+        assertThat(user.getNickname()).isEqualTo("newnick");
     }
 
     @Test
@@ -297,7 +281,7 @@ class UserServiceImplTest {
         TestAuth.login(2L, Role.USER);
 
         assertDenied(() -> userService.editUser(1L, edit()));
-        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getNickname()).isEqualTo("nick");
     }
 
     @Test

@@ -69,16 +69,16 @@ class SizeValidationTest {
     }
 
     @Test
-    @DisplayName("Comment content 10자·1000자는 통과, 9자·1001자는 content 위반하며 메시지에 범위가 들어간다 (Create/Edit)")
+    @DisplayName("Comment content 1자·1000자는 통과, 1001자는 content 위반하며 메시지에 최대 길이가 들어간다 (Create/Edit)")
     void commentContent() {
-        assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentCreate.builder().content(s(10)).build())).isEmpty();
+        assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentCreate.builder().content(s(1)).build())).isEmpty();
         assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentCreate.builder().content(s(1000)).build())).isEmpty();
-        assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentCreate.builder().content(s(9)).build())).containsExactly("content");
         assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentCreate.builder().content(s(1001)).build())).containsExactly("content");
+        assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(1)).build())).isEmpty();
         assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(1000)).build())).isEmpty();
         assertThat(fields(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(1001)).build())).containsExactly("content");
-        assertThat(validator.validate(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(9)).build()))
-                .singleElement().extracting(ConstraintViolation::getMessage).isEqualTo("내용은 10~1000자까지 입력해주세요.");
+        assertThat(validator.validate(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(1001)).build()))
+                .singleElement().extracting(ConstraintViolation::getMessage).isEqualTo("내용은 1000자 이하로 입력해주세요.");
     }
 
     @Test

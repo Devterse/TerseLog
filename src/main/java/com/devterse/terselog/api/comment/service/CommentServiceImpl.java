@@ -27,6 +27,7 @@ public class CommentServiceImpl implements CommentService {
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
+    private final CommentCreateRateLimiter commentCreateRateLimiter;
 
     /*부모 댓글 페이징 조회*/
     @Override
@@ -58,6 +59,7 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional
     public Long addComment(Long postId, CommentCreate request) {
+        commentCreateRateLimiter.check(SecurityUtil.getLoginUserId());   // 게시글 행 락·DB 작업 전에 센다
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
         // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다
         Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);

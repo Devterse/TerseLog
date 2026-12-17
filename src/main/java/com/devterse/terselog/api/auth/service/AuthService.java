@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.service;
 
+import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.AuthRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
@@ -177,6 +178,17 @@ public class AuthService {
         addRefreshCookieDeletion(response);
     }
 
+    /**
+     * 모든 기기에서 로그아웃. tokenVersion을 올려 모든 Access Token(이 요청의 토큰 포함)을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다
+     * ({@link SessionRevocationService#revokeAllSessions}, 자체 트랜잭션). 동시 수정 충돌은 409(1003)로 응답되고 아무것도 바뀌지 않는다.
+     */
+    public void logoutAll(HttpServletResponse response) {
+        Long userId = SecurityUtil.getLoginUserId();
+        sessionRevocationService.revokeAllSessions(userId);
+        log.info("모든 기기에서 로그아웃: userId={}", userId);
+        addRefreshCookieDeletion(response);
+    }
+
     private AuthResponse issueTokens(CustomUserDetails user, Instant sessionStartedAt, HttpServletResponse response) {
         // roles 클레임은 접두사 없는 Role 이름(USER, ADMIN)으로 담는다
         Set<String> roles = user.getAuthorities().stream()
@@ -197,20 +209,12 @@ public class AuthService {
         ResponseCookie cookie = CookieUtil.createCookie(AuthConstants.REFRESH_TOKEN, refreshToken,
                 AuthConstants.AUTH_BASE_PATH, refreshTtl.toSeconds());
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-        addLegacyCookieDeletion(response);
 
         return AuthResponse.of(accessToken);
     }
 
     private static void addRefreshCookieDeletion(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, AuthConstants.AUTH_BASE_PATH).toString());
-        addLegacyCookieDeletion(response);
-    }
-
-    // Path=/로 발급했던 이전 쿠키를 지운다(전환용). Refresh TTL이 지나면 남은 이전 쿠키가 없으므로 제거해도 된다
-    private static void addLegacyCookieDeletion(HttpServletResponse response) {
-        response.addHeader(HttpHeaders.SET_COOKIE,
-                CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, AuthConstants.LEGACY_REFRESH_TOKEN_COOKIE_PATH).toString());
     }
 
     private static Duration min(Duration a, Duration b) {

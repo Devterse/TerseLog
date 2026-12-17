@@ -14,6 +14,9 @@ public interface PostRepository extends JpaRepository<Post, Long>, PostRepositor
 
     boolean existsByBoardId(Long boardId);
 
+    // 이미지 사용 여부 확인(ImageReferenceConfig). 본문 LIKE '%text%'라 tb_post 전체를 읽는다: 이미지 삭제·야간 정리에서만 쓴다
+    boolean existsByContentContaining(String text);
+
     // 좋아요·취소용. 게시글 행을 먼저 배타 락으로 잡아 같은 글의 좋아요 처리를 차례로 실행한다.
     // 잡지 않으면 좋아요 INSERT의 FK 검사(게시글 행 공유 락)와 likeCnt UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다
     @Lock(LockModeType.PESSIMISTIC_WRITE)

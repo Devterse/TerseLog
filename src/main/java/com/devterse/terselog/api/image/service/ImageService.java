@@ -6,4 +6,6 @@ import org.springframework.web.multipart.MultipartFile;
 public interface ImageService {
 
     ImageResponse upload(MultipartFile file);
+
+    void delete(String filename);
 }

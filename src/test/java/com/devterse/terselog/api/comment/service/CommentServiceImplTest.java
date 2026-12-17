@@ -50,6 +50,7 @@ class CommentServiceImplTest {
     @Mock PostRepository postRepository;
     @Mock CommentRepository commentRepository;
     @Mock UserRepository userRepository;
+    @Mock CommentCreateRateLimiter commentCreateRateLimiter;
     @InjectMocks CommentServiceImpl commentService;
 
     Post post;
@@ -418,5 +419,17 @@ class CommentServiceImplTest {
                 .isInstanceOfSatisfying(CommentException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
         verify(commentRepository, never()).findRepliesByParentId(any(), any());
+    }
+
+    @Test
+    @DisplayName("등록 횟수 한도를 넘으면 429(c010)이고 게시글 락·저장을 하지 않는다")
+    void addComment_rateLimited() {
+        TestAuth.login(1L, Role.USER);
+        org.mockito.Mockito.doThrow(CommentException.createRateLimited()).when(commentCreateRateLimiter).check(1L);
+
+        assertThatThrownBy(() -> commentService.addComment(1L, CommentCreate.builder().content("0123456789").build()))
+                .isInstanceOfSatisfying(CommentException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_CREATE_RATE_LIMITED));
+        org.mockito.Mockito.verifyNoInteractions(postRepository, commentRepository);
     }
 }

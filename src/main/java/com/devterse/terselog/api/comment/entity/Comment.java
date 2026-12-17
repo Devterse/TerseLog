@@ -13,7 +13,6 @@ import org.hibernate.annotations.ColumnDefault;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Comment extends BaseEntity {
 
-    public static final int CONTENT_MIN_LENGTH = 10;
     public static final int CONTENT_MAX_LENGTH = 1000;
     public static final String DELETED_CONTENT = "삭제된 댓글입니다.";
 

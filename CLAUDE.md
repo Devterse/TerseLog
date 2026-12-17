@@ -18,7 +18,7 @@
 ## 명령어
 ```bash
 cp .env.example .env       # 처음 한 번: 로컬 설정 파일 생성(git 제외)
-docker compose up -d       # MariaDB(localhost:3306/terselog)·Redis(localhost:6379) 컨테이너 실행
+docker compose up -d       # MariaDB(localhost:3306/terselog)·Redis(localhost:6379)·Mailpit(SMTP 1025, 메일 확인 http://localhost:8025) 실행
 docker compose ps          # 두 서비스가 healthy인지 확인
 ./gradlew compileJava      # 컴파일 + QueryDSL Q클래스 생성(build/generated/querydsl)
 ./gradlew test             # 테스트 (contextLoads, *DbTest, *RedisTest는 컨테이너 실행 필요)
@@ -32,16 +32,16 @@ docker compose down        # 컨테이너 중지(데이터 유지). down -v는 D
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터, WebSocket 인증
+    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호·계정 변경, 비밀번호 재설정(메일), JWT 필터, WebSocket 인증
     ├── user/     회원 CRUD, 탈퇴(UserWithdrawnEvent 발행)
     ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순, 게시판별 글쓰기 권한)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
-    ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
+    ├── image/    이미지 업로드·삭제·고아 정리(ImageStorage 인터페이스 + LocalImageStorage)
     ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
-    │             security(SecurityUtil, CustomUserDetails, SecurityCode)
-    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
+    │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter)
+    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
 `controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constants / exception`
@@ -115,7 +115,7 @@ com.devterse.terselog
   - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`, image의 `ImageExceptionHandler`), 로그인 실패(`BadCredentialsException`)는 401(`a001`, auth의 `AuthExceptionHandler`)이다. 두 핸들러는 `@Order(HIGHEST_PRECEDENCE)`로 전역 핸들러보다 먼저 선택된다(common이 도메인 코드를 모르게 하기 위함). multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
   - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다(채팅도 같음). 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
-- 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다.
+- 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다. 필드가 하나인 요청 DTO는 `@NoArgsConstructor(access = PROTECTED)` + 비final 필드로 둔다(인자 하나짜리 생성자만 있으면 Jackson이 본문 전체를 그 인자로 넘기는 위임 생성자로 볼 수 있다. 예: `UserEdit`, `UserRoleUpdate`, `PasswordResetRequest`).
 
 ### 엔티티 / JPA
 - **시각은 UTC 기준**: DB(DATETIME)에는 JVM 시간대와 관계없이 UTC 시각을 저장하고(`JpaAuditingConfig`의 UTC `DateTimeProvider`, 직접 기록은 `UtcTime.now()`, `LocalDateTime.now()` 금지), 응답 DTO는 `UtcTime.toInstant()`로 `Instant`를 내려 JSON에 `Z`가 붙게 한다(예: `2026-12-14T10:00:00Z`). 한국 시간 표시는 클라이언트가 한다.
@@ -128,6 +128,7 @@ com.devterse.terselog
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)은 트랜잭션 처음에 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
+- **등록 횟수 제한**(도배 방지): 게시글·댓글(대댓글 포함) 등록은 회원별 고정 창으로 센다. 공통 도구 `common.ratelimit.RateLimiter`(Redis `rate:{key}`, Lua INCR + 첫 요청에만 PEXPIRE)를 각 도메인의 `PostCreateRateLimiter`·`CommentCreateRateLimiter`(설정 `app.post|comment.create-rate-limit`·`-rate-window`, 기본 1분 10개)가 감싸고, 서비스가 DB 작업·게시글 락 **전에** `check(userId)`를 부른다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다. Redis 오류 시에는 허용한다(fail-open, 이미지 업로드 한도는 실패). 새 등록 API에 제한이 필요하면 같은 방식으로 도메인 래퍼를 둔다.
 - 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 - 게시글 목록(게시판 목록)은 엔티티 대신 `QPostSummaryResponse` 프로젝션으로 읽고, 본문은 DB에서 `PostSummaryResponse.CONTENT_HEAD_LENGTH`(300자)만 잘라 미리보기(100자)를 만든다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
@@ -143,13 +144,15 @@ com.devterse.terselog
 ### 인증 / 권한
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외).
 - 비밀번호 변경 시 `User.tokenVersion`을 올려 기존 Access/Refresh Token을 모두 무효화한다. `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
-- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`, 전환용으로 `Path=/` 삭제 쿠키도 함께 보냄)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게). 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie(새 Path와 옛 `/` 모두)를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
+- Refresh Token: UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다. HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401). 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남기고, 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015), grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게). 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다. `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다. 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다. 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
+- 모든 기기 로그아웃(`POST /api/v1/auth/logout-all`, 로그인 필요): `AuthService.logoutAll`이 `SessionRevocationService.revokeAllSessions`(tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제)를 부르고 이 기기의 Refresh 쿠키를 지운다(200 `a016`). `/api/v1/auth/**`는 공개라 `SecurityConfig`에서 이 경로만 먼저 `authenticated()`로 둔다.
+- **비밀번호 재설정**(`PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개): 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지). 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 세고(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`), 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}"`(TTL `token-ttl` 30m)로 저장하고 `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다. SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`). 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르면 400(`a018`). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 초기화한다. 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다.
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다.
 - 로그인 잠금(`AttemptLimitRepository`, 비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지). 키는 클라이언트 IP를 포함한다: 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다. 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다. 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다. IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다. TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다. 로그인 요청(`AuthRequest`)은 길이 상한만 검증한다. 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
 - 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON(HTTP·STOMP 모두)은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`AuthRequest`)에는 형식 검증을 걸지 않는다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
-- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`)은 auth의 `PasswordController`·`PasswordChangeService`가 맡는다(자격 증명 관리, 응답 코드는 u009·u010·u013 유지). 현재 비밀번호 확인도 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{id}`, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
+- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN)은 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u008·u009·u010·u013 유지). 둘 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게. 관리자가 타인의 계정을 바꿀 때는 관리자 자신의 비밀번호). 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다). 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경 공용, 초과 시 429 `u013`). 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다. `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
 - Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
 - 회원 목록(`GET /api/v1/users`)은 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
@@ -167,12 +170,16 @@ com.devterse.terselog
 - 상수는 `AuthConstants`에 둔다.
 
 ### 이미지
-- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`. 응답 url은 `app.image.url-path`(기본 `/images`) 기준 경로이고, `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
+- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`. 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `blog.`와 API `api.`가 달라 운영은 절대 주소를 쓴다). `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
 - 형식은 Content-Type·파일 이름이 아니라 매직 바이트로 판별한다(`ImageType`: JPEG·PNG). GIF(애니메이션)·WEBP는 JDK ImageIO로 안전하게 다시 쓸 수 없어 허용하지 않고(415 `i011`), SVG는 XSS 위험으로 허용하지 않는다. 저장 이름은 UUID + 판별한 확장자이고, 원래 파일 이름은 쓰지 않는다.
 - `ImageSanitizer`가 디코드 후 같은 형식으로 다시 인코딩해 EXIF(GPS 등)·텍스트 청크·덧붙은 데이터를 지운다. JPEG는 품질 0.9로 다시 쓰고 EXIF Orientation을 픽셀에 반영하며, PNG는 투명도를 유지한다. 디코드 전에 헤더 크기로 `app.image.max-pixels`(기본 16,777,216 = 4096²)를 넘으면 413(`i015`), 디코드 실패는 400(`i014`, CMYK JPEG 포함). 디코드·인코딩은 `Semaphore`로 동시 `app.image.max-concurrent-decodes`(기본 2)개까지만 실행하고, `app.image.decode-wait-timeout`(3s) 안에 차례가 오지 않으면 503(`i017`, 서버 전체 처리 용량 부족이라 회원별 한도의 429와 구분). 이미지 설정의 기본값은 `@Value`가 아니라 `application.properties`에만 둔다.
 - 회원별 업로드 한도(`ImageUploadQuotaRepository`): Redis Hash `image:upload:{userId}`(`count`, `bytes`)를 Lua 하나로 확인·증가하고, TTL `app.image.quota-window`는 첫 업로드부터 건다. 용량은 다시 인코딩한 저장 크기로 센다. 초과 시 429(`i016`). 저장 실패 시 되돌리고, Redis 장애 시 업로드는 실패한다.
 - 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
-- 한계: 글에 쓰이지 않은 이미지를 지우는 정리 작업과 이미지 삭제 API가 없다. 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).
+- 업로드 기록(`Image`, `tb_image`, `V5__image.sql`): 저장 이름(유니크 `uk_image_stored_name`)과 업로더 `userId`를 남긴다. image는 user를 모르므로 연관관계 없이 id만 두고 무결성은 FK(`fk_image_user`)로 지킨다. 업로드는 **기록 → 파일** 순서로 저장하고(파일 저장 실패 시 기록 삭제 + 한도 되돌림), 삭제는 **파일 → 기록** 순서다(파일 삭제는 멱등이라 중간 실패는 재시도·정리 작업이 마무리한다). V5 전에 올린 파일은 기록이 없어 삭제·정리 대상이 아니다.
+- 이미지 삭제(`DELETE /api/v1/images/{저장 이름}`, 로그인): 올린 본인 또는 ADMIN만(아니면 403 `a013`), 저장 이름 형식(UUID.jpg|png)이 아니거나 기록이 없으면 404(`i018`), 게시글 본문에서 쓰면 409(`i019`), 파일 삭제 실패는 500(`i020`). 성공 200(`i002`). 업로드 한도는 되돌리지 않는다(올렸다 지우기로 한도 우회 방지).
+- 사용 여부 확인: image의 `ImageReferenceChecker` 인터페이스를 config의 `ImageReferenceConfig`가 `PostRepository.existsByContentContaining`(본문 LIKE, 전체 스캔)으로 조립한다(image ↔ post 의존 없음). 이미지를 쓰는 곳이 늘면 이 조립만 바꾼다.
+- 고아 이미지 정리(`ImageOrphanCleaner`, `@Scheduled`, `SchedulingConfig`): `app.image.cleanup-cron`(UTC, 기본 매일 19:00 = 한국 04:00, `-`면 끔)마다 올린 지 `app.image.orphan-grace`(24h)가 지났고 어떤 본문에도 없는 이미지를 지운다. id 순서로 `app.image.cleanup-batch-size`(100)개씩 읽고, 한 건 실패는 건너뛴다. 여러 서버가 동시에 돌아도 멱등이다. 한계: 이미지 수 × 게시글 전체 LIKE 비용(야간 1회 전제), 확인과 삭제 사이에 그 이미지를 새로 넣은 글이 저장되면 깨진다(유예 시간이 지난 이미지를 다시 쓰는 드문 경우).
+- 한계: 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).
 
 ### 채팅
 - 흐름: `/ws-chat`(SockJS) 연결(토큰 없음, Origin만 검사) → STOMP CONNECT(`Authorization: Bearer`, stompjs `connectHeaders`) 시 `WebSocketAuthInterceptor`가 JWT 검증 → `/pub/chat/message` → `ChatServiceImpl`(멤버 확인 → 저장 → 이벤트) → 커밋 후 `ChatRedisPublisher`(`@TransactionalEventListener(AFTER_COMMIT)`) → Redis `chat:room:{id}` → `ChatRedisSubscriber` → `/sub/chat/room/{id}`
@@ -193,7 +200,7 @@ com.devterse.terselog
 - 프로필: 기본 = 로컬 개발(p6spy). `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`, 선택 `ADMIN_USERNAME/EMAIL/NICKNAME/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`). prod는 `app.admin.fail-on-invalid=true`라 관리자 설정이 잘못됐으면 기동하지 않는다. Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다). `api.`에 Cloudflare 프록시(주황 구름)를 켜면 Caddy의 `trusted_proxies`에 Cloudflare 대역을 넣고 `CF-Connecting-IP`(또는 Cloudflare가 붙인 X-Forwarded-For)를 실제 IP로 쓰도록 설정해야 한다. 안 하면 모든 요청이 Cloudflare IP로 보여 IP 기반 로그인 잠금·조회수 중복 방지가 잘못 동작한다.
 - CORS·WebSocket 허용 Origin은 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관). credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다. prod는 호스트 와일드카드를 **맨 왼쪽 라벨에만** 허용하고, 그 오른쪽은 모두 와일드카드 없는 고정 라벨이 2개 이상이어야 한다. 어기면 기동 시 거부한다(`*`, `https://*`, `*:*`, `https://*.com`, `https://example.*`, `https://www.example.*`, `https://app.*.com` 거부, `https://*.example.com` 허용).
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
-- 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다. 이름·제목처럼 앞뒤 공백이 의미 없는 값은 DTO 생성자에서 지운다(게시판 이름·설명, 게시글 제목). 게시글 본문·댓글 내용은 들여쓰기가 의미 있을 수 있어 그대로 둔다.
+- 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다. 이름·제목처럼 앞뒤 공백이 의미 없는 값은 DTO 생성자에서 `StringUtils.trimWhitespace`(Spring, null 안전)로 지운다(게시판 이름·설명, 게시글 제목). 도메인마다 private 헬퍼를 따로 만들지 않는다. 게시글 본문·댓글 내용은 들여쓰기가 의미 있을 수 있어 그대로 둔다.
 
 ## 테스트
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`)을 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.

@@ -24,4 +24,9 @@ public class PostException extends CustomException {
     public static PostException deleteForbidden() {
         return new PostException(POST_DELETE_FORBIDDEN);
     }
+
+    // 회원별 등록 횟수 제한 초과(PostCreateRateLimiter)
+    public static PostException createRateLimited() {
+        return new PostException(POST_CREATE_RATE_LIMITED);
+    }
 }

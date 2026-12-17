@@ -15,7 +15,7 @@ class CommentCreateTest {
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
-    @DisplayName("10자 이상 내용이면 위반이 없다")
+    @DisplayName("일반 내용이면 위반이 없다")
     void valid() {
         Set<ConstraintViolation<CommentCreate>> v = validator.validate(
                 CommentCreate.builder().content("열글자 이상의 댓글입니다").build());
@@ -42,9 +42,25 @@ class CommentCreateTest {
     }
 
     @Test
-    @DisplayName("내용이 10자 미만이면 content 위반이 난다")
-    void tooShort() {
-        Set<ConstraintViolation<CommentCreate>> v = validator.validate(CommentCreate.builder().content("짧은댓글").build());
+    @DisplayName("한 글자 댓글도 통과한다(최소 길이 제한 없음)")
+    void oneCharacter() {
+        assertThat(validator.validate(CommentCreate.builder().content("굿").build())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공백만 있는 내용은 content 위반이 난다")
+    void blankOnly() {
+        Set<ConstraintViolation<CommentCreate>> v = validator.validate(CommentCreate.builder().content("   ").build());
+
+        assertThat(v).hasSize(1);
+        assertThat(v.iterator().next().getPropertyPath().toString()).isEqualTo("content");
+    }
+
+    @Test
+    @DisplayName("최대 길이를 넘으면 content 위반이 난다")
+    void tooLong() {
+        String content = "가".repeat(com.devterse.terselog.api.comment.entity.Comment.CONTENT_MAX_LENGTH + 1);
+        Set<ConstraintViolation<CommentCreate>> v = validator.validate(CommentCreate.builder().content(content).build());
 
         assertThat(v).hasSize(1);
         assertThat(v.iterator().next().getPropertyPath().toString()).isEqualTo("content");

@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 import lombok.Getter;
+import org.springframework.util.StringUtils;
 
 @Getter
 public class BoardCreate {
@@ -24,8 +25,8 @@ public class BoardCreate {
     @Builder
     public BoardCreate(String name, String description, BoardWritePermission writePermission) {
         // 앞뒤 공백만 다른 이름(" 공지"·"공지")이 따로 만들어지지 않게 검증·중복 확인 전에 공백을 지운다
-        this.name = strip(name);
-        this.description = strip(description);
+        this.name = StringUtils.trimWhitespace(name);
+        this.description = StringUtils.trimWhitespace(description);
         this.writePermission = writePermission;
     }
 
@@ -35,9 +36,5 @@ public class BoardCreate {
                 .description(description)
                 .writePermission(writePermission)
                 .build();
-    }
-
-    private static String strip(String value) {
-        return value == null ? null : value.strip();
     }
 }

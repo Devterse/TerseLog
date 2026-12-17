@@ -9,6 +9,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,11 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     // .env.example에 공개된 로컬 관리자 예시 비밀번호. 운영 첫 관리자가 이 값이면 누구나 로그인할 수 있다(ADMIN_PASSWORD는 선택 값이라 필수 목록에는 넣지 않는다)
     static final String ADMIN_PASSWORD_KEY = "app.admin.password";
     static final String LOCAL_EXAMPLE_ADMIN_PASSWORD = "terselog-local-admin";
+    // SMTP를 줬는데 비밀번호 재설정 링크·보내는 사람이 없으면 재설정이 조용히 503이 되므로 기동을 막는다. 링크에는 토큰이 담기므로 https만 허용한다
+    static final String MAIL_HOST_KEY = "spring.mail.host";
+    static final String PASSWORD_RESET_LINK_BASE_KEY = "app.password-reset.link-base";
+    static final String PASSWORD_RESET_MAIL_FROM_KEY = "app.password-reset.mail-from";
+    private static final String HTTPS_PREFIX = "https://";
 
     // 설정 키 → 주입할 환경변수 이름
     private static final List<Map.Entry<String, String>> REQUIRED_PROPERTIES = List.of(
@@ -64,6 +70,23 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         validateJwtSecret(binder);
         validateAdminPassword(binder);
         validateCorsOriginPatterns(binder);
+        validatePasswordResetMail(binder);
+    }
+
+    private static void validatePasswordResetMail(Binder binder) {
+        if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) {
+            return;
+        }
+        String linkBase = binder.bind(PASSWORD_RESET_LINK_BASE_KEY, String.class).orElse(null);
+        List<String> missing = new ArrayList<>();
+        if (isMissing(linkBase)) missing.add("APP_PASSWORD_RESET_LINK_BASE");
+        if (isMissing(binder.bind(PASSWORD_RESET_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("SPRING_MAIL_HOST를 지정하면 함께 필요한 환경변수 누락: " + String.join(", ", missing));
+        }
+        if (!linkBase.trim().startsWith(HTTPS_PREFIX)) {
+            throw new IllegalStateException("APP_PASSWORD_RESET_LINK_BASE는 https:// 주소여야 합니다");
+        }
     }
 
     private static void validateJwtSecret(Binder binder) {

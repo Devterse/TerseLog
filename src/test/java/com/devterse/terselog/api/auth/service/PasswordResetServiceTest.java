@@ -1,0 +1,160 @@
+package com.devterse.terselog.api.auth.service;
+
+import com.devterse.terselog.api.auth.constants.AuthCode;
+import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
+import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
+import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
+import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
+import com.devterse.terselog.api.common.ratelimit.RateLimiter;
+import com.devterse.terselog.api.user.constants.Role;
+import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Duration;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+@ExtendWith(MockitoExtension.class)
+class PasswordResetServiceTest {
+
+    @Mock UserRepository userRepository;
+    @Mock PasswordEncoder passwordEncoder;
+    @Mock PasswordResetTokenRepository tokenRepository;
+    @Mock PasswordResetMailer mailer;
+    @Mock RateLimiter rateLimiter;
+    @Mock SessionRevocationService sessionRevocationService;
+    @Mock AttemptLimitRepository attemptLimitRepository;
+
+    PasswordResetProperties properties = new PasswordResetProperties("https://blog.example.com/password-reset", "no-reply@example.com",
+            Duration.ofMinutes(30), 3, 10, Duration.ofHours(1));
+    PasswordResetService service;
+    User user;
+
+    @BeforeEach
+    void setUp() {
+        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter,
+                sessionRevocationService, attemptLimitRepository);
+        user = User.builder().username("user1").email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        ReflectionTestUtils.setField(user, "id", 1L);
+        lenient().when(mailer.isAvailable()).thenReturn(true);
+        lenient().when(rateLimiter.tryAcquire(anyString(), anyInt(), any())).thenReturn(true);
+    }
+
+    private static void assertCode(Throwable e, AuthCode code) {
+        assertThat(e).isInstanceOfSatisfying(AuthException.class, ex -> assertThat(ex.getCodeData()).isEqualTo(code));
+    }
+
+    @Test
+    @DisplayName("가입된 이메일이면 현재 tokenVersion으로 토큰을 만들고 메일을 보낸다")
+    void request_existing() {
+        given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
+        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willReturn("tok");
+
+        service.request(" user@example.com ", "1.2.3.4");
+
+        verify(mailer).send(1L, "user@example.com", "tok");
+    }
+
+    @Test
+    @DisplayName("없는 이메일이면 토큰·메일 없이 같은 정상 응답(예외 없음)이다")
+    void request_unknown() {
+        given(userRepository.findByEmailAndDeletedFalse("nobody@example.com")).willReturn(Optional.empty());
+
+        service.request("nobody@example.com", "1.2.3.4");
+
+        verifyNoInteractions(tokenRepository);
+        verify(mailer, never()).send(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("IP·이메일(소문자) 기준으로 요청 수를 세고, 넘으면 429(a020)이며 회원을 조회하지 않는다")
+    void request_rateLimited() {
+        given(rateLimiter.tryAcquire("pwreset:email:user@example.com", 3, Duration.ofHours(1))).willReturn(false);
+
+        assertThatThrownBy(() -> service.request("User@Example.com", "1.2.3.4"))
+                .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_RATE_LIMITED));
+        verify(rateLimiter).tryAcquire("pwreset:ip:1.2.3.4", 10, Duration.ofHours(1));
+        verifyNoInteractions(userRepository, tokenRepository);
+    }
+
+    @Test
+    @DisplayName("메일 설정이 없으면 이메일과 관계없이 503(a021)이고 요청 수도 세지 않는다")
+    void request_unavailable() {
+        given(mailer.isAvailable()).willReturn(false);
+
+        assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4"))
+                .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_UNAVAILABLE));
+        verifyNoInteractions(rateLimiter, userRepository);
+    }
+
+    private PasswordResetConfirm confirm(String token) {
+        return PasswordResetConfirm.builder().token(token).newPassword("newpassword1").build();
+    }
+
+    @Test
+    @DisplayName("유효한 토큰이면 비밀번호를 바꾸고 tokenVersion을 올리며 Refresh 일괄 삭제·변경 시도 초기화를 한다")
+    void confirm_success() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
+
+        service.confirm(confirm("tok"));
+
+        assertThat(user.getPassword()).isEqualTo("enc2");
+        assertThat(user.getTokenVersion()).isEqualTo(1);
+        verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
+        verify(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
+    }
+
+    @Test
+    @DisplayName("없거나 이미 쓴 토큰은 400(a018)")
+    void confirm_unknownToken() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
+        verifyNoInteractions(userRepository, passwordEncoder, sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("발급 뒤 tokenVersion이 바뀌었으면(비밀번호 변경 등) 400(a018)이고 비밀번호는 그대로다")
+    void confirm_versionChanged() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        user.increaseTokenVersion();
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
+        assertThat(user.getPassword()).isEqualTo("enc");
+        verifyNoInteractions(passwordEncoder, sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("탈퇴했거나 없는 회원의 토큰은 400(a018)")
+    void confirm_withdrawn() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
+        verify(passwordEncoder, never()).encode(eq("newpassword1"));
+    }
+}

@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.config;
 
+import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
@@ -107,6 +108,7 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() // 필터에서 전파된 예외의 /error 디스패치가 401로 바뀌지 않게 한다
+                .requestMatchers(HttpMethod.POST, AuthConstants.AUTH_BASE_PATH + "/logout-all").authenticated() // 모든 기기 로그아웃(아래 auth 공개 규칙보다 먼저)
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입
                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록

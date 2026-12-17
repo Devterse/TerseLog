@@ -5,7 +5,9 @@ import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.image.constants.ImageCode;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
+import com.devterse.terselog.api.image.entity.Image;
 import com.devterse.terselog.api.image.exception.ImageException;
+import com.devterse.terselog.api.image.repository.ImageRepository;
 import com.devterse.terselog.api.image.repository.ImageUploadQuotaRepository;
 import com.devterse.terselog.api.image.storage.ImageStorage;
 import com.devterse.terselog.api.image.storage.LocalImageStorage;
@@ -30,6 +32,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import static com.devterse.terselog.api.image.service.ImageTestFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,12 +53,20 @@ class ImageServiceImplTest {
     @TempDir Path dir;
     @Mock ImageStorage storage;
     @Mock ImageUploadQuotaRepository quota;
+    @Mock ImageRepository imageRepository;
+    @Mock ImageReferenceChecker referenceChecker;
     ImageServiceImpl imageService;
 
     @BeforeEach
     void setUp() {
-        imageService = new ImageServiceImpl(storage, new ImageSanitizer(40_000_000L, 2, java.time.Duration.ofSeconds(3)), quota);
+        imageService = newService(storage, 2, java.time.Duration.ofSeconds(3));
+        lenient().when(imageRepository.save(any(Image.class))).thenAnswer(inv -> inv.getArgument(0));
         TestAuth.login(USER_ID, Role.USER);
+    }
+
+    private ImageServiceImpl newService(ImageStorage imageStorage, int maxConcurrent, java.time.Duration wait) {
+        return new ImageServiceImpl(imageStorage, new ImageSanitizer(40_000_000L, maxConcurrent, wait), quota,
+                imageRepository, referenceChecker);
     }
 
     @AfterEach
@@ -117,8 +128,8 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("실제 로컬 저장소에 저장한 파일은 원본이 아니라 재인코딩된 이미지다")
     void upload_withLocalStorage() throws Exception {
-        ImageServiceImpl real = new ImageServiceImpl(new LocalImageStorage(dir.resolve("images").toString(), "/images"),
-                new ImageSanitizer(40_000_000L, 2, java.time.Duration.ofSeconds(3)), quota);
+        ImageServiceImpl real = newService(new LocalImageStorage(dir.resolve("images").toString(), "/images", ""),
+                2, java.time.Duration.ofSeconds(3));
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         byte[] original = pngWithTextAndTrailer(png(12, 12));
 
@@ -221,8 +232,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("동시 처리 자리가 없으면 i017(503)이고 한도 예약·저장을 하지 않는다")
     void upload_processingBusy() {
-        ImageServiceImpl busy = new ImageServiceImpl(storage,
-                new ImageSanitizer(40_000_000L, 0, java.time.Duration.ofMillis(50)), quota);
+        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
 
         assertThatThrownBy(() -> busy.upload(file(png(8, 8))))
                 .satisfies(e -> {
@@ -294,10 +304,144 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("저장소는 경로 구분자가 든 파일 이름으로 저장 폴더 밖에 쓰지 않는다")
     void storage_rejectsTraversal() {
-        LocalImageStorage local = new LocalImageStorage(dir.resolve("images").toString(), "/images");
+        LocalImageStorage local = new LocalImageStorage(dir.resolve("images").toString(), "/images", "");
 
         assertThatThrownBy(() -> local.store(new ByteArrayInputStream(png(8, 8)), "../x.png"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(Files.exists(dir.resolve("x.png"))).isFalse();
+    }
+
+    // ---- 업로드 기록 ----
+
+    @Test
+    @DisplayName("업로드하면 저장 이름과 업로더 id를 기록한 뒤 파일을 저장한다")
+    void upload_recordsImageBeforeStoring() throws Exception {
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));
+        ArgumentCaptor<Image> saved = ArgumentCaptor.forClass(Image.class);
+
+        ImageResponse response = imageService.upload(file(png(8, 8)));
+
+        var order = inOrder(imageRepository, storage);
+        order.verify(imageRepository).save(saved.capture());
+        order.verify(storage).store(any(InputStream.class), eq(saved.getValue().getStoredName()));
+        assertThat(saved.getValue().getUserId()).isEqualTo(USER_ID);
+        assertThat(response.getUrl()).isEqualTo("/images/" + saved.getValue().getStoredName());
+    }
+
+    @Test
+    @DisplayName("파일 저장이 실패하면 남긴 기록을 지우고 한도를 되돌린다")
+    void upload_storeFailure_discardsRecord() throws Exception {
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        given(storage.store(any(InputStream.class), anyString())).willThrow(new IOException("disk full"));
+
+        assertThatThrownBy(() -> imageService.upload(file(png(8, 8))))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_UPLOAD_FAILED));
+
+        verify(imageRepository).delete(any(Image.class));
+        verify(quota).release(eq(USER_ID), anyLong());
+    }
+
+    @Test
+    @DisplayName("기록 저장이 실패하면 파일을 저장하지 않고 한도를 되돌린다")
+    void upload_recordFailure_doesNotStore() {
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        IllegalStateException failure = new IllegalStateException("db down");
+        given(imageRepository.save(any(Image.class))).willThrow(failure);
+
+        assertThatThrownBy(() -> imageService.upload(file(png(8, 8)))).isSameAs(failure);
+
+        verifyNoInteractions(storage);
+        verify(quota).release(eq(USER_ID), anyLong());
+    }
+
+    // ---- 삭제 ----
+
+    static final String NAME = "0b6f4a8e-3c1d-4f2a-9e7b-123456789abc.png";
+
+    private Image stubImage(Long ownerId) {
+        Image image = Image.builder().storedName(NAME).userId(ownerId).build();
+        given(imageRepository.findByStoredName(NAME)).willReturn(Optional.of(image));
+        return image;
+    }
+
+    @Test
+    @DisplayName("본인이 쓰이지 않는 이미지를 지우면 파일을 먼저 지우고 기록을 지운다(한도는 되돌리지 않는다)")
+    void delete_owner() throws Exception {
+        Image image = stubImage(USER_ID);
+
+        imageService.delete(NAME);
+
+        var order = inOrder(storage, imageRepository);
+        order.verify(storage).delete(NAME);
+        order.verify(imageRepository).delete(image);
+        verifyNoInteractions(quota);
+    }
+
+    @Test
+    @DisplayName("ADMIN은 남의 이미지도 지울 수 있다")
+    void delete_admin() throws Exception {
+        TestAuth.login(99L, Role.ADMIN);
+        Image image = stubImage(USER_ID);
+
+        imageService.delete(NAME);
+
+        verify(storage).delete(NAME);
+        verify(imageRepository).delete(image);
+    }
+
+    @Test
+    @DisplayName("남의 이미지는 a013(403)이고 지우지 않는다")
+    void delete_notOwner() throws Exception {
+        TestAuth.login(99L, Role.USER);
+        stubImage(USER_ID);
+
+        assertThatThrownBy(() -> imageService.delete(NAME))
+                .isInstanceOfSatisfying(CustomException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(SecurityCode.ACCESS_DENIED));
+        verify(storage, never()).delete(anyString());
+        verify(imageRepository, never()).delete(any(Image.class));
+    }
+
+    @Test
+    @DisplayName("게시글에서 쓰는 이미지는 i019(409)이고 지우지 않는다")
+    void delete_inUse() throws Exception {
+        stubImage(USER_ID);
+        given(referenceChecker.isReferenced(NAME)).willReturn(true);
+
+        assertThatThrownBy(() -> imageService.delete(NAME))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_IN_USE));
+        verify(storage, never()).delete(anyString());
+        verify(imageRepository, never()).delete(any(Image.class));
+    }
+
+    @Test
+    @DisplayName("기록이 없으면 i018(404)이다")
+    void delete_notFound() {
+        given(imageRepository.findByStoredName(NAME)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> imageService.delete(NAME))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("저장 이름 형식(UUID.jpg|png)이 아니면 조회 없이 i018(404)이다")
+    void delete_invalidName() {
+        for (String name : new String[]{"../x.png", "a.png", NAME.replace(".png", ".gif"), NAME.toUpperCase()}) {
+            assertThatThrownBy(() -> imageService.delete(name))
+                    .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
+        }
+        verifyNoInteractions(imageRepository, storage);
+    }
+
+    @Test
+    @DisplayName("파일 삭제가 실패하면 i020(500)이고 기록은 남긴다(다시 요청하면 지울 수 있게)")
+    void delete_fileFailure_keepsRecord() throws Exception {
+        stubImage(USER_ID);
+        doThrow(new IOException("busy")).when(storage).delete(NAME);
+
+        assertThatThrownBy(() -> imageService.delete(NAME))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_DELETE_FAILED));
+        verify(imageRepository, never()).delete(any(Image.class));
     }
 }

@@ -97,7 +97,7 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("로그인은 principal의 tokenVersion으로 발급하고 쿠키 2개(발급+예전 Path 삭제)를 보낸다")
+    @DisplayName("로그인은 principal의 tokenVersion으로 발급하고 Refresh 쿠키 하나를 발급한다")
     void login_usesPrincipal() {
         CustomUserDetails principal = user(4);
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
@@ -118,9 +118,8 @@ class AuthServiceTest {
         assertThat(owner.getValue().sessionStartedAt()).isBetween(Instant.now().minusSeconds(5), Instant.now().plusSeconds(5));
         verifyNoInteractions(customUserDetailsService);
         List<String> cookies = response.getHeaders("Set-Cookie");
-        assertThat(cookies).hasSize(2);
+        assertThat(cookies).hasSize(1);
         assertThat(cookies.get(0)).contains("refreshToken=new").contains("Path=/api/v1/auth").contains("HttpOnly").contains("Secure").contains("Max-Age=604800");
-        assertThat(cookies.get(1)).contains("refreshToken=;").contains("Path=/;").contains("Max-Age=0");
     }
 
     @Test
@@ -219,7 +218,7 @@ class AuthServiceTest {
         ArgumentCaptor<RotatedToken> rotated = ArgumentCaptor.forClass(RotatedToken.class);
         verify(refreshTokenRepository).markRotated(eq("old"), rotated.capture(), eq(Duration.ofDays(7)));
         assertThat(rotated.getValue().userId()).isEqualTo(1L);
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
         assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new").contains("Max-Age=604800");
     }
 
@@ -340,7 +339,7 @@ class AuthServiceTest {
                     assertCode(e, AuthCode.REFRESH_TOKEN_INVALID);
                     assertThat(((AuthException) e).getCodeData().getCode()).isEqualTo("a007");
                 });
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
     }
 
     @Test
@@ -394,7 +393,7 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("refresh가 401(a007·a015·버전 불일치·절대 만료)이면 쓸 수 없는 쿠키를 새 Path와 옛 Path 모두 삭제한다")
+    @DisplayName("refresh가 401(a007·a015·버전 불일치·절대 만료)이면 쓸 수 없는 쿠키를 삭제한다")
     void refresh_401_clearsCookies() {
         given(refreshTokenRepository.deleteAndGetOwner("none")).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("none")).willReturn(Optional.empty());
@@ -413,9 +412,8 @@ class AuthServiceTest {
             assertThatThrownBy(() -> authService.refreshAccessToken(token, response)).isInstanceOf(AuthException.class);
 
             List<String> cookies = response.getHeaders("Set-Cookie");
-            assertThat(cookies).as("token=%s", token).hasSize(2);
+            assertThat(cookies).as("token=%s", token).hasSize(1);
             assertThat(cookies.get(0)).contains("refreshToken=;").contains("Path=/api/v1/auth").contains("Max-Age=0");
-            assertThat(cookies.get(1)).contains("refreshToken=;").contains("Path=/;").contains("Max-Age=0");
         }
     }
 
@@ -472,7 +470,7 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("logout은 토큰을 폐기하되 재사용 표시는 남기지 않고, 쿠키 2개(현재·예전 Path)를 삭제한다")
+    @DisplayName("logout은 토큰을 폐기하되 재사용 표시는 남기지 않고, 쿠키를 삭제한다")
     void logout() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -481,9 +479,8 @@ class AuthServiceTest {
         verify(refreshTokenRepository).deleteAndGetOwner("tok");
         verify(refreshTokenRepository, never()).markRotated(any(), any(), any());
         List<String> cookies = response.getHeaders("Set-Cookie");
-        assertThat(cookies).hasSize(2);
+        assertThat(cookies).hasSize(1);
         assertThat(cookies.get(0)).contains("Path=/api/v1/auth").contains("Max-Age=0");
-        assertThat(cookies.get(1)).contains("Path=/;").contains("Max-Age=0");
     }
 
     @Test
@@ -494,6 +491,22 @@ class AuthServiceTest {
         authService.logout(null, response);
 
         verifyNoInteractions(refreshTokenRepository);
-        assertThat(response.getHeaders("Set-Cookie")).hasSize(2).allSatisfy(c -> assertThat(c).contains("Max-Age=0"));
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1).allSatisfy(c -> assertThat(c).contains("Max-Age=0"));
+    }
+
+    @Test
+    @DisplayName("logoutAll은 로그인 회원의 모든 세션을 무효화하고 이 기기의 Refresh 쿠키를 지운다")
+    void logoutAll() {
+        com.devterse.terselog.support.TestAuth.login(7L, com.devterse.terselog.api.user.constants.Role.USER);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        try {
+            authService.logoutAll(response);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+
+        verify(sessionRevocationService).revokeAllSessions(7L);
+        assertThat(response.getHeaders("Set-Cookie")).hasSize(1)
+                .allSatisfy(c -> assertThat(c).contains("Path=/api/v1/auth").contains("Max-Age=0"));
     }
 }

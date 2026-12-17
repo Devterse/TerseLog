@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.comment.service;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
@@ -38,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class, CommentServiceImpl.class})
 class CommentListDbTest {
+
+    @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;   // Redis 없이 실행(등록 횟수 제한은 단위 테스트로 확인)
 
     @Autowired EntityManager em;
     @Autowired CommentService commentService;

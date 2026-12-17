@@ -59,4 +59,13 @@ public class AuthController {
         return ResponseEntity.ok(ResponseDto.of(LOGOUT_SUCCESS));
     }
 
+    //모든 기기에서 로그아웃
+    @PostMapping("/logout-all")
+    @Operation(summary = "모든 기기에서 로그아웃", description = "로그인 필요. 이 회원의 모든 Access·Refresh Token(이 요청의 토큰 포함)을 무효화하고 이 기기의 Refresh 쿠키를 지운다. "
+            + "다른 기기도 다음 요청부터 401이 되어 다시 로그인해야 한다.")
+    public ResponseEntity<ResponseDto<Void>> logoutAll(HttpServletResponse response) {
+        authService.logoutAll(response);
+        return ResponseEntity.ok(ResponseDto.of(LOGOUT_ALL_SUCCESS));
+    }
+
 }

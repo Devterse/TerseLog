@@ -1,4 +1,4 @@
-# 로컬 개발용 MariaDB·Redis. 스프링 앱은 IntelliJ나 ./gradlew bootRun으로 실행한다.
+# 로컬 개발용 MariaDB·Redis·Mailpit(메일 확인). 스프링 앱은 IntelliJ나 ./gradlew bootRun으로 실행한다.
 # 값은 같은 폴더의 .env에서 읽는다(cp .env.example .env). 포트는 이 PC(127.0.0.1)에서만 접속할 수 있다.
 name: terselog
 
@@ -38,6 +38,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # 로컬 메일 서버(받은 메일을 밖으로 보내지 않고 웹 화면에 모아 둔다). 비밀번호 재설정 메일을 http://localhost:8025 에서 확인한다
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   mariadb-data:

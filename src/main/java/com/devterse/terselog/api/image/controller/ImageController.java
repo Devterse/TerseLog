@@ -9,15 +9,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import static com.devterse.terselog.api.image.constants.ImageCode.IMAGE_DELETED;
 import static com.devterse.terselog.api.image.constants.ImageCode.IMAGE_UPLOADED;
 
-@Tag(name = "이미지", description = "게시글 본문에 넣을 이미지 업로드")
+@Tag(name = "이미지", description = "게시글 본문에 넣을 이미지 업로드·삭제")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/images")
@@ -32,5 +35,15 @@ public class ImageController {
                     + "서버가 동시에 처리하는 이미지 수를 넘으면 503(i017)이니 잠시 후 다시 시도한다. 응답 url(/images/...)을 본문에 넣어 쓴다.")
     public ResponseEntity<ResponseDto<ImageResponse>> upload(@RequestPart("file") MultipartFile file) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(IMAGE_UPLOADED, imageService.upload(file)));
+    }
+
+    @DeleteMapping("/{filename}")
+    @Operation(summary = "이미지 삭제",
+            description = "업로드 응답 url의 마지막 부분(파일 이름)으로 지운다. 올린 본인 또는 ADMIN만 가능하다. "
+                    + "게시글 본문에서 쓰는 이미지는 409(i019)이니 글에서 먼저 지운다. 없으면 404(i018). "
+                    + "업로드 한도는 되돌리지 않는다. 글에 쓰이지 않는 이미지는 하루가 지나면 서버가 자동으로 지운다.")
+    public ResponseEntity<ResponseDto<Void>> delete(@PathVariable String filename) {
+        imageService.delete(filename);
+        return ResponseEntity.ok(ResponseDto.of(IMAGE_DELETED));
     }
 }

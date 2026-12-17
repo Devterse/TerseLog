@@ -15,4 +15,11 @@ public interface ImageStorage {
      * @param filename 서버가 만든 파일 이름(UUID + 확장자). 경로 구분자를 포함하지 않는다
      */
     String store(InputStream content, String filename) throws IOException;
+
+    /**
+     * 파일을 지운다. 없으면 아무 일도 하지 않는다(멱등: 삭제 API와 정리 작업이 겹쳐도 된다).
+     *
+     * @param filename store에 넘긴 파일 이름
+     */
+    void delete(String filename) throws IOException;
 }

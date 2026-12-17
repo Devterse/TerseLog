@@ -41,6 +41,9 @@
 | POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
+| POST | `/password-reset` | 비밀번호 재설정 메일 요청 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
+| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화) | 공개 |
+| POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |
 
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
@@ -49,7 +52,8 @@
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |
-| PUT | `/{id}` | 회원 수정 | 본인·ADMIN |
+| PUT | `/{id}` | 프로필(닉네임) 수정 | 본인·ADMIN |
+| PATCH | `/{id}/account` | 아이디·이메일 변경 (요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 바꿀 때는 관리자 자신의 비밀번호) | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
 | DELETE | `/{id}` | 회원 탈퇴 (익명화, 글·댓글 유지. 마지막 관리자면 409 `u016`) | 본인·ADMIN |
 | PATCH | `/{id}/role` | 권한 변경 (`{"role":"USER"}` 또는 `"ADMIN"`. 자신의 권한은 403 `u015`, 같은 역할이면 변경 없이 200, 관리자 권한을 회수하면 대상의 기존 토큰 무효화) | ADMIN |
@@ -68,7 +72,7 @@
 |---|---|---|---|
 | GET | `/board/{boardId}` | 게시글 목록 (검색·정렬·페이징, 본문 대신 앞 100자 미리보기, 없는 게시판이면 404) | 공개 |
 | GET | `/{postId}` | 게시글 조회 | 공개 |
-| POST | `/board/{boardId}` | 게시글 등록 (`data`는 새 게시글 id, 게시판 글쓰기 권한이 없으면 403) | 로그인 |
+| POST | `/board/{boardId}` | 게시글 등록 (`data`는 새 게시글 id, 게시판 글쓰기 권한이 없으면 403, 회원별 1분 10개를 넘으면 429 `p013`) | 로그인 |
 | PUT | `/{postId}` | 게시글 수정 | 작성자·ADMIN |
 | DELETE | `/{postId}` | 게시글 삭제 (댓글·좋아요 함께 삭제) | 작성자·ADMIN |
 | POST | `/{postId}/likes` | 좋아요 (`liked`, `likeCnt` 반환) | 로그인 |
@@ -89,7 +93,7 @@
 |---|---|---|---|
 | GET | `/` | 댓글 목록 (대댓글 수 포함) | 공개 |
 | GET | `/{commentId}/replies` | 대댓글 목록(오래된 순) | 공개 |
-| POST | `/` | 댓글·대댓글 등록 (`data`는 새 댓글 id) | 로그인 |
+| POST | `/` | 댓글·대댓글 등록 (`data`는 새 댓글 id, 회원별 1분 10개를 넘으면 429 `c010`) | 로그인 |
 | PUT | `/{commentId}` | 댓글 수정 | 작성자·ADMIN |
 | DELETE | `/{commentId}` | 댓글 삭제 (대댓글이 있으면 삭제 표시만) | 작성자·ADMIN |
 
@@ -97,10 +101,12 @@
 
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}` | 로그인 |
+| POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}`(공개 주소를 설정하면 `https://api.../images/...`) | 로그인 |
 | GET | `/images/{파일 이름}` | 업로드한 이미지 파일 | 공개 |
+| DELETE | `/api/v1/images/{파일 이름}` | 이미지 삭제 (올린 본인·ADMIN). 게시글 본문에서 쓰는 이미지는 409, 업로드 한도는 되돌리지 않음 | 로그인 |
 
-이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 서버 기준 경로이므로 클라이언트가 API 주소를 앞에 붙여 씁니다.
+이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 `app.image.public-base-url`(운영 `APP_IMAGE_PUBLIC_BASE_URL`)을 설정하면 그 주소를 붙인 절대 주소이고, 비우면 서버 기준 경로라 클라이언트가 API 주소를 앞에 붙여 씁니다.
+글에 쓰이지 않는 이미지(업로드 후 글을 저장하지 않았거나, 글을 고치거나 지워 더 쓰이지 않게 된 이미지)는 올린 지 하루가 지나면 매일 새벽(한국 04:00) 정리 작업이 지웁니다(`app.image.orphan-grace`, `app.image.cleanup-cron`).
 
 ### 채팅
 | 종류 | 경로 | 설명 |
@@ -118,14 +124,15 @@
 ### 사전 준비
 - JDK 17 (기본 JDK 버전이 달라도 Gradle toolchain이 17로 빌드합니다)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (MariaDB·Redis를 컨테이너로 띄웁니다). 설치하고 **실행 중**이어야 합니다.
-- 로컬에 MariaDB/Redis가 이미 3306/6379 포트로 떠 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
+- 로컬에 MariaDB/Redis가 이미 3306/6379 포트로(또는 다른 프로그램이 1025/8025 포트를) 쓰고 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
 
 ### 처음 실행 (새 PC)
 ```bash
 # 1. 로컬 설정 파일 만들기 (.env는 git에 올라가지 않습니다)
 cp .env.example .env
 
-# 2. MariaDB(11.4)·Redis(7) 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
+# 2. MariaDB(11.4)·Redis(7)·Mailpit 실행. 포트는 이 PC(127.0.0.1)에서만 열립니다
+#    Mailpit은 로컬 메일 서버입니다. 비밀번호 재설정 메일은 밖으로 나가지 않고 http://localhost:8025 에서 볼 수 있습니다
 docker compose up -d
 
 # 3. 두 서비스가 healthy인지 확인
@@ -176,6 +183,9 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_CORS_ALLOWED_ORIGIN_PATTERNS` | X (쉼표 구분. 비우면 교차 출처 요청 불허, `*` 패턴은 거부) |
 | `SPRINGDOC_ENABLED` | X (기본 `false`. `true`면 운영에서도 Swagger UI와 API 문서를 연다) |
 | `APP_IMAGE_UPLOAD_DIR` | X (기본 실행 위치의 `uploads/images`. 컨테이너라면 볼륨을 붙인 경로로 지정) |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | X (비밀번호 재설정 메일 SMTP. 없으면 재설정 요청은 503. STARTTLS 필수) |
+| `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
+| `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
 
 ```bash
@@ -201,7 +211,7 @@ com.devterse.terselog
     ├── board/    게시판
     ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
     ├── comment/  댓글·대댓글
-    ├── image/    이미지 업로드 (저장소 인터페이스 + 로컬 디스크 구현)
+    ├── image/    이미지 업로드·삭제, 글에 쓰이지 않는 이미지 정리 (저장소 인터페이스 + 로컬 디스크 구현)
     ├── chat/     채팅방·메시지, Redis Pub/Sub
     ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
     └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정

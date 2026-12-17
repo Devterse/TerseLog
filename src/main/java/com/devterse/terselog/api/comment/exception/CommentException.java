@@ -21,4 +21,9 @@ public class CommentException extends CustomException {
         return new CommentException(COMMENT_DELETE_FORBIDDEN);
     }
 
+    // 회원별 등록 횟수 제한 초과(CommentCreateRateLimiter)
+    public static CommentException createRateLimited() {
+        return new CommentException(COMMENT_CREATE_RATE_LIMITED);
+    }
+
 }

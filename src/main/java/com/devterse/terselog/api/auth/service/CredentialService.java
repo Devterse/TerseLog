@@ -1,0 +1,98 @@
+package com.devterse.terselog.api.auth.service;
+
+import com.devterse.terselog.api.auth.dto.request.AccountChange;
+import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.exception.AuthException;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
+import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
+import com.devterse.terselog.api.common.security.SecurityUtil;
+import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.exception.UserException;
+import com.devterse.terselog.api.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 자격 증명 관리: 비밀번호 변경과 계정(로그인 아이디·이메일) 변경. 둘 다 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
+ * (CLAUDE.md 패키지 구조 규칙: A의 흐름이 B의 정책·저장소를 쓰면 B로 옮긴다). URL은 회원 아래 그대로다.
+ * 응답 코드(u004·u008·u009·u010·u013 등)는 API 계약이라 바꾸지 않고 user의 코드를 쓴다(auth → user는 허용 방향).
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CredentialService {
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final AttemptLimitRepository attemptLimitRepository;
+    private final SessionRevocationService sessionRevocationService;
+
+    //비밀번호 변경 (본인만)
+    @Transactional
+    public void changePassword(Long id, ChangePassword request) {
+        if (!SecurityUtil.isCurrentUser(id)) {
+            throw AuthException.accessDenied();
+        }
+        User user = userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
+        verifyCurrentPassword(user, request.getCurrentPassword());
+
+        user.changePassword(passwordEncoder.encode(request.getNewPassword()));
+        // 기존 세션을 모두 끊는다: Access Token은 버전 불일치로, Refresh Token은 일괄 삭제로 무효화한다.
+        // 일괄 삭제는 커밋 후에 실행하므로 롤백(@Version 충돌 등)되면 세션이 끊기지 않는다.
+        // 커밋과 일괄 삭제 사이에 /refresh로 새로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
+        // 회원 정보 수정과 동시에 실행되면 User의 @Version으로 한쪽이 409가 되어 password·tokenVersion이 덮어써지지 않는다.
+        user.increaseTokenVersion();
+        sessionRevocationService.deleteRefreshTokensAfterCommit(id);
+    }
+
+    //계정(로그인 아이디·이메일) 변경 (본인 또는 관리자)
+    //탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게, 요청한 사람(호출자)의 현재 비밀번호를 확인한다.
+    //관리자가 타인의 계정을 바꿀 때는 대상의 비밀번호를 모르므로 관리자 자신의 비밀번호를 확인한다.
+    //세션은 끊지 않는다: 인증은 userId로 하므로(username은 인증 조회에 쓰지 않음) 기존 토큰이 계속 유효해도 문제가 없다.
+    @Transactional
+    public void changeAccount(Long id, AccountChange request) {
+        if (!SecurityUtil.isOwnerOrAdmin(id)) {
+            throw AuthException.accessDenied();
+        }
+        Long actorId = SecurityUtil.getLoginUserId();
+        User actor = userRepository.findByIdAndDeletedFalse(actorId).orElseThrow(UserException::notFound);
+        verifyCurrentPassword(actor, request.getCurrentPassword());
+
+        User user = actorId.equals(id) ? actor : userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
+        if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
+                || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
+            throw UserException.duplicate();
+        }
+        user.changeAccount(request.getUsername(), request.getEmail());
+    }
+
+    /**
+     * 현재 비밀번호를 확인한다. 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하지 못하게, 비교 전에 시도를 먼저 센다
+     * (로그인 잠금과 같은 한도·기간, 비밀번호 변경·계정 변경이 같은 키를 쓴다). 실패는 여기서 이미 셌으므로 따로 기록하지 않고,
+     * 확인에 성공하면 초기화한다.
+     * <p>
+     * 한도를 처음 넘으면 그 회원의 모든 세션을 끊는다. 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하는 것을 막기 위해서다
+     * (탈취자도 쫓겨나고, 본인은 다시 로그인한 뒤 잠금이 풀리면 바꿀 수 있다).
+     * 이 요청은 429 예외로 롤백되므로 세션 무효화는 별도 트랜잭션(REQUIRES_NEW)으로 먼저 커밋한다.
+     * 무효화에 실패해도(동시 수정 충돌 등) Refresh Token만이라도 지우고 잠금 응답은 그대로 보낸다.
+     */
+    private void verifyCurrentPassword(User user, String currentPassword) {
+        Long userId = user.getId();
+        String attemptKey = AttemptLimitRepository.passwordChangeKey(userId);
+        AttemptResult attempt = attemptLimitRepository.attempt(attemptKey);
+        if (attempt != AttemptResult.ALLOWED) {
+            if (attempt == AttemptResult.LOCKED_NOW) {
+                log.warn("현재 비밀번호 확인 시도 한도 초과: userId={}", userId);
+                sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
+            }
+            throw UserException.passwordChangeLocked();
+        }
+        if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
+            throw UserException.passwordIncorrect();
+        }
+        attemptLimitRepository.reset(attemptKey);
+    }
+}

@@ -33,4 +33,16 @@ public class AuthException extends CustomException {
     public static AuthException refreshTokenReused() {
         return new AuthException(REFRESH_TOKEN_REUSED);
     }
+
+    public static AuthException passwordResetTokenInvalid() {
+        return new AuthException(PASSWORD_RESET_TOKEN_INVALID);
+    }
+
+    public static AuthException passwordResetRateLimited() {
+        return new AuthException(PASSWORD_RESET_RATE_LIMITED);
+    }
+
+    public static AuthException passwordResetUnavailable() {
+        return new AuthException(PASSWORD_RESET_UNAVAILABLE);
+    }
 }

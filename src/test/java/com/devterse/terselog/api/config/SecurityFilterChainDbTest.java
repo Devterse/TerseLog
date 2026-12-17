@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -85,6 +86,12 @@ class SecurityFilterChainDbTest {
         String stale = "Bearer " + jwtUtil.createAccessToken(member.getId(), member.getUsername(), Set.of("USER"), member.getTokenVersion() + 1);
 
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", stale)));
+    }
+
+    @Test
+    @DisplayName("모든 기기 로그아웃은 /api/v1/auth 아래지만 토큰이 없으면 401이다")
+    void logoutAll_noToken_401() throws Exception {
+        assertUnauthorized(mockMvc.perform(post("/api/v1/auth/logout-all")));
     }
 
     @Test

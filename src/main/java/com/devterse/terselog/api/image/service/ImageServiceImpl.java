@@ -1,9 +1,13 @@
 package com.devterse.terselog.api.image.service;
 
+import com.devterse.terselog.api.common.exception.CustomException;
+import com.devterse.terselog.api.common.security.SecurityCode;
 import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.image.constants.ImageType;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
+import com.devterse.terselog.api.image.entity.Image;
 import com.devterse.terselog.api.image.exception.ImageException;
+import com.devterse.terselog.api.image.repository.ImageRepository;
 import com.devterse.terselog.api.image.repository.ImageUploadQuotaRepository;
 import com.devterse.terselog.api.image.storage.ImageStorage;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -24,6 +29,11 @@ public class ImageServiceImpl implements ImageService {
     private final ImageStorage imageStorage;
     private final ImageSanitizer imageSanitizer;
     private final ImageUploadQuotaRepository quotaRepository;
+    private final ImageRepository imageRepository;
+    private final ImageReferenceChecker referenceChecker;
+
+    // 서버가 만드는 저장 이름(UUID + 판별한 확장자). 이 형식이 아니면 조회 없이 404다
+    private static final Pattern STORED_NAME_PATTERN = Pattern.compile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(jpg|png)$");
 
     /**
      * 이미지 업로드. 파일 크기는 multipart 설정(spring.servlet.multipart.max-file-size)이 먼저 막는다.
@@ -48,15 +58,64 @@ public class ImageServiceImpl implements ImageService {
             throw ImageException.dailyLimitExceeded();
         }
         String filename = UUID.randomUUID() + "." + type.getExtension();
+        // 기록을 파일보다 먼저 남긴다: 파일 저장 뒤 기록에 실패하면 지울 수 없는 파일이 남지만,
+        // 기록 뒤 파일 저장·기록 삭제가 모두 실패해도 파일 없는 기록은 정리 작업이 지운다(파일 삭제는 멱등)
+        Image image;
+        try {
+            image = imageRepository.save(Image.builder().storedName(filename).userId(userId).build());
+        } catch (RuntimeException e) {
+            releaseQuietly(userId, sanitized.length);   // 저장하지 못한 파일은 한도에서 빼 준다
+            throw e;
+        }
         try {
             return ImageResponse.of(imageStorage.store(new ByteArrayInputStream(sanitized), filename));
         } catch (IOException e) {
-            releaseQuietly(userId, sanitized.length);   // 저장하지 못한 파일은 한도에서 빼 준다
+            discardQuietly(image);
+            releaseQuietly(userId, sanitized.length);
             log.error("이미지 저장 실패: {}", filename, e);
             throw ImageException.uploadFailed();
         } catch (RuntimeException e) {
+            discardQuietly(image);
             releaseQuietly(userId, sanitized.length);
             throw e;
+        }
+    }
+
+    /**
+     * 이미지 삭제(올린 본인 또는 ADMIN). 게시글 본문에서 쓰는 이미지는 409로 막는다(글의 이미지가 깨지지 않게).
+     * 파일을 먼저 지우고 기록을 지운다: 기록 삭제가 실패해도 다시 요청하면 끝난다(파일 삭제는 멱등).
+     * 업로드 한도는 되돌리지 않는다(올렸다 지우기를 반복해 한도를 우회하지 못하게).
+     */
+    @Override
+    public void delete(String filename) {
+        Image image = findByStoredName(filename);
+        if (!SecurityUtil.isOwnerOrAdmin(image.getUserId())) {
+            throw CustomException.of(SecurityCode.ACCESS_DENIED);
+        }
+        if (referenceChecker.isReferenced(image.getStoredName())) {
+            throw ImageException.inUse();
+        }
+        try {
+            imageStorage.delete(image.getStoredName());
+        } catch (IOException e) {
+            log.error("이미지 파일 삭제 실패 imageId={}", image.getId(), e);
+            throw ImageException.deleteFailed();
+        }
+        imageRepository.delete(image);
+    }
+
+    private Image findByStoredName(String filename) {
+        if (filename == null || !STORED_NAME_PATTERN.matcher(filename).matches()) {
+            throw ImageException.notFound();
+        }
+        return imageRepository.findByStoredName(filename).orElseThrow(ImageException::notFound);
+    }
+
+    private void discardQuietly(Image image) {
+        try {
+            imageRepository.delete(image);
+        } catch (RuntimeException e) {
+            log.warn("이미지 기록 되돌리기 실패 imageId={}", image.getId(), e);   // 파일 없는 기록은 정리 작업이 지운다
         }
     }
 

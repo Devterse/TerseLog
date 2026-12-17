@@ -73,7 +73,7 @@ public class UserController {
 
     //사용자 수정
     @PutMapping("/{id}")
-    @Operation(summary = "회원 정보 수정", description = "본인 또는 ADMIN.")
+    @Operation(summary = "회원 프로필(닉네임) 수정", description = "본인 또는 ADMIN. 아이디·이메일은 계정 변경 API(PATCH /api/v1/users/{id}/account)로 바꾼다.")
     public ResponseEntity<ResponseDto<Void>> updateUser(@PathVariable Long id, @Valid @RequestBody UserEdit request) {
         userService.editUser(id, request);
         return ResponseEntity.ok(ResponseDto.of(USER_UPDATED));
