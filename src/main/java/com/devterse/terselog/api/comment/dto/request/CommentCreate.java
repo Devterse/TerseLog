@@ -9,7 +9,7 @@ import lombok.Getter;
 @Getter
 public class CommentCreate {
 
-    @Size(min = Comment.CONTENT_MIN_LENGTH, max = Comment.CONTENT_MAX_LENGTH, message = "내용은 {min}~{max}자까지 입력해주세요.")
+    @Size(max = Comment.CONTENT_MAX_LENGTH, message = "내용은 {max}자 이하로 입력해주세요.")   // 최소 길이는 @NotBlank(공백만 있는 댓글 거부)
     @NotBlank(message = "내용을 입력해주세요.")
     private final String content;
 
