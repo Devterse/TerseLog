@@ -52,4 +52,28 @@ class LocalImageStorageTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(LocalImageStorage.PUBLIC_BASE_URL_KEY);
     }
+
+    @Test
+    @DisplayName("delete는 파일을 지우고, 없는 파일이면 아무 일도 하지 않는다(멱등)")
+    void delete_idempotent() throws Exception {
+        LocalImageStorage storage = new LocalImageStorage(dir.toString(), "/images", "");
+        storage.store(new java.io.ByteArrayInputStream(new byte[]{1}), "d.png");
+
+        storage.delete("d.png");
+        storage.delete("d.png");
+
+        assertThat(Files.exists(dir.resolve("d.png"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("delete는 저장 폴더 밖의 파일 이름을 거부한다")
+    void delete_rejectsTraversal() throws Exception {
+        Path outside = Files.writeString(dir.resolveSibling(dir.getFileName() + "-outside.png"), "x");
+        LocalImageStorage storage = new LocalImageStorage(dir.toString(), "/images", "");
+
+        assertThatThrownBy(() -> storage.delete("../" + outside.getFileName()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(Files.exists(outside)).isTrue();
+        Files.delete(outside);
+    }
 }

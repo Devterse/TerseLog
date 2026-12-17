@@ -38,4 +38,16 @@ public class ImageException extends CustomException {
     public static ImageException processingBusy() {
         return new ImageException(IMAGE_PROCESSING_BUSY);
     }
+
+    public static ImageException notFound() {
+        return new ImageException(IMAGE_NOT_FOUND);
+    }
+
+    public static ImageException inUse() {
+        return new ImageException(IMAGE_IN_USE);
+    }
+
+    public static ImageException deleteFailed() {
+        return new ImageException(IMAGE_DELETE_FAILED);
+    }
 }

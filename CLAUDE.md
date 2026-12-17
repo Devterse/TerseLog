@@ -37,11 +37,11 @@ com.devterse.terselog
     ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순, 게시판별 글쓰기 권한)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
-    ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
+    ├── image/    이미지 업로드·삭제·고아 정리(ImageStorage 인터페이스 + LocalImageStorage)
     ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
     │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter)
-    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
+    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
 `controller / service(XxxService + XxxServiceImpl) / repository(XxxRepository + XxxRepositoryCustom + XxxRepositoryImpl) / entity / dto/request / dto/response / constants / exception`
@@ -175,7 +175,11 @@ com.devterse.terselog
 - `ImageSanitizer`가 디코드 후 같은 형식으로 다시 인코딩해 EXIF(GPS 등)·텍스트 청크·덧붙은 데이터를 지운다. JPEG는 품질 0.9로 다시 쓰고 EXIF Orientation을 픽셀에 반영하며, PNG는 투명도를 유지한다. 디코드 전에 헤더 크기로 `app.image.max-pixels`(기본 16,777,216 = 4096²)를 넘으면 413(`i015`), 디코드 실패는 400(`i014`, CMYK JPEG 포함). 디코드·인코딩은 `Semaphore`로 동시 `app.image.max-concurrent-decodes`(기본 2)개까지만 실행하고, `app.image.decode-wait-timeout`(3s) 안에 차례가 오지 않으면 503(`i017`, 서버 전체 처리 용량 부족이라 회원별 한도의 429와 구분). 이미지 설정의 기본값은 `@Value`가 아니라 `application.properties`에만 둔다.
 - 회원별 업로드 한도(`ImageUploadQuotaRepository`): Redis Hash `image:upload:{userId}`(`count`, `bytes`)를 Lua 하나로 확인·증가하고, TTL `app.image.quota-window`는 첫 업로드부터 건다. 용량은 다시 인코딩한 저장 크기로 센다. 초과 시 429(`i016`). 저장 실패 시 되돌리고, Redis 장애 시 업로드는 실패한다.
 - 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
-- 한계: 글에 쓰이지 않은 이미지를 지우는 정리 작업과 이미지 삭제 API가 없다. 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).
+- 업로드 기록(`Image`, `tb_image`, `V5__image.sql`): 저장 이름(유니크 `uk_image_stored_name`)과 업로더 `userId`를 남긴다. image는 user를 모르므로 연관관계 없이 id만 두고 무결성은 FK(`fk_image_user`)로 지킨다. 업로드는 **기록 → 파일** 순서로 저장하고(파일 저장 실패 시 기록 삭제 + 한도 되돌림), 삭제는 **파일 → 기록** 순서다(파일 삭제는 멱등이라 중간 실패는 재시도·정리 작업이 마무리한다). V5 전에 올린 파일은 기록이 없어 삭제·정리 대상이 아니다.
+- 이미지 삭제(`DELETE /api/v1/images/{저장 이름}`, 로그인): 올린 본인 또는 ADMIN만(아니면 403 `a013`), 저장 이름 형식(UUID.jpg|png)이 아니거나 기록이 없으면 404(`i018`), 게시글 본문에서 쓰면 409(`i019`), 파일 삭제 실패는 500(`i020`). 성공 200(`i002`). 업로드 한도는 되돌리지 않는다(올렸다 지우기로 한도 우회 방지).
+- 사용 여부 확인: image의 `ImageReferenceChecker` 인터페이스를 config의 `ImageReferenceConfig`가 `PostRepository.existsByContentContaining`(본문 LIKE, 전체 스캔)으로 조립한다(image ↔ post 의존 없음). 이미지를 쓰는 곳이 늘면 이 조립만 바꾼다.
+- 고아 이미지 정리(`ImageOrphanCleaner`, `@Scheduled`, `SchedulingConfig`): `app.image.cleanup-cron`(UTC, 기본 매일 19:00 = 한국 04:00, `-`면 끔)마다 올린 지 `app.image.orphan-grace`(24h)가 지났고 어떤 본문에도 없는 이미지를 지운다. id 순서로 `app.image.cleanup-batch-size`(100)개씩 읽고, 한 건 실패는 건너뛴다. 여러 서버가 동시에 돌아도 멱등이다. 한계: 이미지 수 × 게시글 전체 LIKE 비용(야간 1회 전제), 확인과 삭제 사이에 그 이미지를 새로 넣은 글이 저장되면 깨진다(유예 시간이 지난 이미지를 다시 쓰는 드문 경우).
+- 한계: 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).
 
 ### 채팅
 - 흐름: `/ws-chat`(SockJS) 연결(토큰 없음, Origin만 검사) → STOMP CONNECT(`Authorization: Bearer`, stompjs `connectHeaders`) 시 `WebSocketAuthInterceptor`가 JWT 검증 → `/pub/chat/message` → `ChatServiceImpl`(멤버 확인 → 저장 → 이벤트) → 커밋 후 `ChatRedisPublisher`(`@TransactionalEventListener(AFTER_COMMIT)`) → Redis `chat:room:{id}` → `ChatRedisSubscriber` → `/sub/chat/room/{id}`

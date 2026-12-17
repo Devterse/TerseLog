@@ -55,10 +55,7 @@ public class LocalImageStorage implements ImageStorage {
 
     @Override
     public String store(InputStream content, String filename) throws IOException {
-        Path target = uploadDir.resolve(filename).normalize();
-        if (!target.getParent().equals(uploadDir)) {   // 파일 이름은 서버가 만들지만, 저장 폴더 밖으로 나가지 않는지 한 번 더 막는다
-            throw new IllegalArgumentException("잘못된 파일 이름입니다: " + filename);
-        }
+        Path target = resolveInUploadDir(filename);
         Files.createDirectories(uploadDir);
         try {
             Files.copy(content, target);   // 같은 이름이 있으면 덮어쓰지 않고 실패한다(UUID라 사실상 없음)
@@ -73,5 +70,19 @@ public class LocalImageStorage implements ImageStorage {
             throw e;
         }
         return urlPrefix + "/" + filename;
+    }
+
+    @Override
+    public void delete(String filename) throws IOException {
+        Files.deleteIfExists(resolveInUploadDir(filename));
+    }
+
+    // 파일 이름은 서버가 만들지만, 저장 폴더 밖으로 나가지 않는지 한 번 더 막는다
+    private Path resolveInUploadDir(String filename) {
+        Path target = uploadDir.resolve(filename).normalize();
+        if (!uploadDir.equals(target.getParent())) {
+            throw new IllegalArgumentException("잘못된 파일 이름입니다: " + filename);
+        }
+        return target;
     }
 }

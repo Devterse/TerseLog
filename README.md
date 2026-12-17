@@ -103,8 +103,10 @@
 |---|---|---|---|
 | POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}`(공개 주소를 설정하면 `https://api.../images/...`) | 로그인 |
 | GET | `/images/{파일 이름}` | 업로드한 이미지 파일 | 공개 |
+| DELETE | `/api/v1/images/{파일 이름}` | 이미지 삭제 (올린 본인·ADMIN). 게시글 본문에서 쓰는 이미지는 409, 업로드 한도는 되돌리지 않음 | 로그인 |
 
 이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 `app.image.public-base-url`(운영 `APP_IMAGE_PUBLIC_BASE_URL`)을 설정하면 그 주소를 붙인 절대 주소이고, 비우면 서버 기준 경로라 클라이언트가 API 주소를 앞에 붙여 씁니다.
+글에 쓰이지 않는 이미지(업로드 후 글을 저장하지 않았거나, 글을 고치거나 지워 더 쓰이지 않게 된 이미지)는 올린 지 하루가 지나면 매일 새벽(한국 04:00) 정리 작업이 지웁니다(`app.image.orphan-grace`, `app.image.cleanup-cron`).
 
 ### 채팅
 | 종류 | 경로 | 설명 |
@@ -209,7 +211,7 @@ com.devterse.terselog
     ├── board/    게시판
     ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
     ├── comment/  댓글·대댓글
-    ├── image/    이미지 업로드 (저장소 인터페이스 + 로컬 디스크 구현)
+    ├── image/    이미지 업로드·삭제, 글에 쓰이지 않는 이미지 정리 (저장소 인터페이스 + 로컬 디스크 구현)
     ├── chat/     채팅방·메시지, Redis Pub/Sub
     ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
     └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
