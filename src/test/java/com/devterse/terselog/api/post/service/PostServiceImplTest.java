@@ -57,6 +57,7 @@ class PostServiceImplTest {
     @Mock PostViewRepository postViewRepository;
     @Mock PostLikeRepository postLikeRepository;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock PostCreateRateLimiter postCreateRateLimiter;
     @InjectMocks PostServiceImpl postService;
 
     Post post;
@@ -515,5 +516,17 @@ class PostServiceImplTest {
                 .isInstanceOfSatisfying(BoardException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_NOT_FOUND));
         verify(postRepository, never()).getList(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("등록 횟수 한도를 넘으면 429(p013)이고 게시판 조회·저장을 하지 않는다")
+    void save_rateLimited() {
+        TestAuth.login(1L, Role.USER);
+        org.mockito.Mockito.doThrow(PostException.createRateLimited()).when(postCreateRateLimiter).check(1L);
+
+        assertThatThrownBy(() -> postService.save(10L, PostCreate.builder().title("t").content("c").build()))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_CREATE_RATE_LIMITED));
+        org.mockito.Mockito.verifyNoInteractions(boardRepository, postRepository);
     }
 }

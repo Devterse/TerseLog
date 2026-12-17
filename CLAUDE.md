@@ -40,7 +40,7 @@ com.devterse.terselog
     ├── image/    이미지 업로드(ImageStorage 인터페이스 + LocalImageStorage)
     ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
-    │             security(SecurityUtil, CustomUserDetails, SecurityCode)
+    │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter)
     └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공)
 ```
 도메인 패키지 내부:
@@ -128,6 +128,7 @@ com.devterse.terselog
 - 조회수는 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`). Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
 - 댓글 삭제: 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다. 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다. 삭제 표시된 댓글은 수정·삭제·답글 대상에서 404다. commentCnt는 삭제되지 않은 댓글 수다. 게시글 삭제의 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)은 트랜잭션 처음에 `PostRepository.findByIdForUpdate`로 게시글 행을 배타 락으로 잡는다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
+- **등록 횟수 제한**(도배 방지): 게시글·댓글(대댓글 포함) 등록은 회원별 고정 창으로 센다. 공통 도구 `common.ratelimit.RateLimiter`(Redis `rate:{key}`, Lua INCR + 첫 요청에만 PEXPIRE)를 각 도메인의 `PostCreateRateLimiter`·`CommentCreateRateLimiter`(설정 `app.post|comment.create-rate-limit`·`-rate-window`, 기본 1분 10개)가 감싸고, 서비스가 DB 작업·게시글 락 **전에** `check(userId)`를 부른다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다. Redis 오류 시에는 허용한다(fail-open, 이미지 업로드 한도는 실패). 새 등록 API에 제한이 필요하면 같은 방식으로 도메인 래퍼를 둔다.
 - 좋아요(`PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`): 좋아요·취소는 멱등이다. 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 - 게시글 목록(게시판 목록)은 엔티티 대신 `QPostSummaryResponse` 프로젝션으로 읽고, 본문은 DB에서 `PostSummaryResponse.CONTENT_HEAD_LENGTH`(300자)만 잘라 미리보기(100자)를 만든다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).

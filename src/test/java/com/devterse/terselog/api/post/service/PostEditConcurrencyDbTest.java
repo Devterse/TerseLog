@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
+import com.devterse.terselog.api.comment.service.CommentCreateRateLimiter;
 import com.devterse.terselog.api.comment.service.CommentPostDeletionListener;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
@@ -61,6 +62,9 @@ class PostEditConcurrencyDbTest {
     @Autowired PostService postService;
     @Autowired CommentService commentService;
     @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
+    @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
+    @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;
+
 
     Long boardId;
     Long postId;

@@ -44,6 +44,7 @@ class PostLikeDbTest {
     @Autowired EntityManager em;
     @Autowired PostService postService;
     @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
+    @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
 
     Board board;
     User author;
