@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.user.dto.request;
 
+import com.devterse.terselog.api.auth.dto.request.AccountChange;
 import com.devterse.terselog.api.auth.dto.request.ChangePassword;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -88,7 +89,7 @@ class UserRequestValidationTest {
         // when, then
         assertThat(fields(UserJoin.builder().username("user").email("a@t.com").nickname(nickname).password(of(8)).build()))
                 .containsExactly("nickname");
-        assertThat(fields(UserEdit.builder().username("user").email("a@t.com").nickname(nickname).build()))
+        assertThat(fields(UserEdit.builder().nickname(nickname).build()))
                 .containsExactly("nickname");
     }
 
@@ -101,12 +102,18 @@ class UserRequestValidationTest {
     }
 
     @Test
-    @DisplayName("UserEdit: 이메일 형식 오류와 아이디 규칙 위반은 위반, 정상은 통과")
-    void edit() {
-        assertThat(fields(UserEdit.builder().username("user").email("a@t.com").nickname("닉네임").build())).isEmpty();
-        assertThat(fields(UserEdit.builder().username("user").email("bad").nickname("닉네임").build())).containsExactly("email");
-        assertThat(fields(UserEdit.builder().username("u").email("a@t.com").nickname("닉네임").build())).containsExactly("username");
-        assertThat(fields(UserEdit.builder().username("User01").email("a@t.com").nickname("닉네임").build())).containsExactly("username");
+    @DisplayName("AccountChange: 이메일 형식 오류·아이디 규칙 위반·현재 비밀번호 누락은 위반, 정상은 통과")
+    void accountChange() {
+        assertThat(fields(account("pw", "user", "a@t.com"))).isEmpty();
+        assertThat(fields(account("pw", "user", "bad"))).containsExactly("email");
+        assertThat(fields(account("pw", "u", "a@t.com"))).containsExactly("username");
+        assertThat(fields(account("pw", "User01", "a@t.com"))).containsExactly("username");
+        assertThat(fields(account("", "user", "a@t.com"))).containsExactly("currentPassword");
+        assertThat(fields(account(null, "user", "a@t.com"))).containsExactly("currentPassword");
+    }
+
+    private static AccountChange account(String currentPassword, String username, String email) {
+        return AccountChange.builder().currentPassword(currentPassword).username(username).email(email).build();
     }
 
     @ParameterizedTest(name = "{0}자")
@@ -199,9 +206,9 @@ class UserRequestValidationTest {
     }
 
     @Test
-    @DisplayName("익명화 이메일(deleted-{id})은 UserJoin·UserEdit 이메일 검증을 통과하지 못한다")
+    @DisplayName("익명화 이메일(deleted-{id})은 UserJoin·AccountChange 이메일 검증을 통과하지 못한다")
     void withdrawnEmail_failsEmailValidation() {
         assertThat(fields(join("user", "deleted-1", of(8)))).contains("email");
-        assertThat(fields(UserEdit.builder().username("user").email("deleted-1").nickname("닉네임").build())).containsExactly("email");
+        assertThat(fields(account("pw", "user", "deleted-1"))).containsExactly("email");
     }
 }

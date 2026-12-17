@@ -87,10 +87,15 @@ public class User extends BaseEntity {
         this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
 
-    public void edit(String username, String email, String nickname) {
+    // 닉네임은 공개 프로필이라 본인 확인 없이 바꾼다(UserServiceImpl.editUser)
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
+    // 로그인 아이디·이메일은 계정 식별 정보라 현재 비밀번호를 확인한 뒤에만 바꾼다(auth CredentialService.changeAccount)
+    public void changeAccount(String username, String email) {
         this.username = username;
         this.email = email;
-        this.nickname = nickname;
     }
 
     public void changePassword(String password) {

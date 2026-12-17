@@ -164,7 +164,7 @@ done
 | 3 | `UserServiceImpl` → `ChatMemberRepository` | `UserWithdrawnEvent` → chat `ChatMemberWithdrawalListener` |
 | 4 | `WebSocketAuthInterceptor` → chat | 경로·멤버 규칙을 chat `ChatChannelInterceptor`로 분리(auth는 인증만) |
 | 5 | `PostServiceImpl` → `CommentRepository` | `PostDeletingEvent` → comment `CommentPostDeletionListener`(게시글 행 락 뒤, 좋아요 삭제 앞) |
-| 6 | `UserServiceImpl` → auth | 비밀번호 변경을 auth `PasswordChangeService`로 이동, 탈퇴 시 Refresh 삭제는 이벤트 리스너, `SecurityUtil`·`CustomUserDetails`·`SecurityCode`는 `common.security`로 이동 |
+| 6 | `UserServiceImpl` → auth | 비밀번호 변경을 auth `CredentialService`로 이동, 탈퇴 시 Refresh 삭제는 이벤트 리스너, `SecurityUtil`·`CustomUserDetails`·`SecurityCode`는 `common.security`로 이동 |
 | 7 | `BoardServiceImpl` → `PostRepository` | 인정된 예외로 기록 |
 | 8 | `AuthorResponse`가 post에 있음 | `user.dto.response`로 이동 |
 | 9 | `CookieUtil`·`IdGenerator`가 common에 있음 | `auth.security`, `chat.service`로 이동 |

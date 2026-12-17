@@ -100,7 +100,7 @@ public class UserServiceImpl implements UserService {
         eventPublisher.publishEvent(new UserWithdrawnEvent(id));
     }
 
-    //사용자 수정 (본인 또는 관리자)
+    //프로필(닉네임) 수정 (본인 또는 관리자). 아이디·이메일은 현재 비밀번호 확인이 필요해 auth(CredentialService)가 바꾼다
     @Override
     @Transactional
     public void editUser(Long id, UserEdit request) {
@@ -109,15 +109,11 @@ public class UserServiceImpl implements UserService {
         }
         User user = findUser(id);
 
-        if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
-                || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
-            throw UserException.duplicate();
-        }
         if (userRepository.existsByNicknameAndIdNot(request.getNickname(), id)) {
             throw UserException.nicknameDuplicate();
         }
 
-        user.edit(request.getUsername(), request.getEmail(), request.getNickname());
+        user.changeNickname(request.getNickname());
     }
 
     @Override

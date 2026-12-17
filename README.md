@@ -49,7 +49,8 @@
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |
-| PUT | `/{id}` | 회원 수정 | 본인·ADMIN |
+| PUT | `/{id}` | 프로필(닉네임) 수정 | 본인·ADMIN |
+| PATCH | `/{id}/account` | 아이디·이메일 변경 (요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 바꿀 때는 관리자 자신의 비밀번호) | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
 | DELETE | `/{id}` | 회원 탈퇴 (익명화, 글·댓글 유지. 마지막 관리자면 409 `u016`) | 본인·ADMIN |
 | PATCH | `/{id}/role` | 권한 변경 (`{"role":"USER"}` 또는 `"ADMIN"`. 자신의 권한은 403 `u015`, 같은 역할이면 변경 없이 200, 관리자 권한을 회수하면 대상의 기존 토큰 무효화) | ADMIN |
