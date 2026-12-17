@@ -33,7 +33,7 @@ public class PostController {
     private final PostService postService;
 
     @GetMapping("/board/{boardId}")
-    @Operation(summary = "게시글 목록", description = "검색(searchType: TITLE·CONTENT, 없으면 둘 다), 정렬(sortType, 기본 RECENT), 페이징(page는 1부터, size 최대 100). 본문 대신 앞 100자 미리보기(preview)를 준다.")
+    @Operation(summary = "게시글 목록", description = "검색(searchType: TITLE·CONTENT, 없으면 둘 다), 정렬(sortType, 기본 RECENT), 페이징(page는 1부터, size 최대 100). 본문 대신 마크다운 기호를 걷어낸 앞 100자 미리보기(preview, 일반 텍스트)를 준다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @Valid @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
         Page<PostSummaryResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
@@ -49,7 +49,7 @@ public class PostController {
     }
 
     @PostMapping("/board/{boardId}")
-    @Operation(summary = "게시글 등록", description = "data는 새 게시글 id.")
+    @Operation(summary = "게시글 등록", description = "본문은 마크다운 원문이다(서버는 HTML을 거르지 않으며, 화면에 그릴 때 프론트가 거른다). data는 새 게시글 id.")
     public ResponseEntity<ResponseDto<Long>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
         Long postId = postService.save(boardId, postCreate);
         return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(POST_CREATED, postId));

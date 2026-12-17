@@ -13,15 +13,17 @@ import java.time.LocalDateTime;
 
 /**
  * 게시글 목록용 응답. 본문 전체(최대 10,000자) 대신 앞부분 미리보기만 담아 목록 응답 크기를 줄인다.
- * 본문 전체는 게시글 조회(PostResponse)에서 내려준다.
+ * 본문 전체(마크다운 원문)는 게시글 조회(PostResponse)에서 내려준다.
+ * 미리보기는 마크다운 기호를 걷어낸 일반 텍스트다(MarkdownPlainText). 프론트는 {@code {{ }}}로 출력한다(v-html 금지).
  */
 @Getter
 public class PostSummaryResponse {
 
     public static final int PREVIEW_LENGTH = 100;   // 미리보기 최대 글자 수(코드 포인트 기준)
-    // 목록 쿼리가 DB에서 읽는 본문 앞부분 길이(문자 수). 공백 압축 후에도 PREVIEW_LENGTH가 남도록 여유를 둔다.
-    // 앞부분에 공백·줄바꿈이 이보다 길게 몰려 있으면 미리보기가 PREVIEW_LENGTH보다 짧아질 수 있다
-    public static final int CONTENT_HEAD_LENGTH = PREVIEW_LENGTH * 3;
+    // 목록 쿼리가 DB에서 읽는 본문 앞부분 길이(문자 수). 마크다운 기호·이미지 주소·코드 블록을 걷어낸 뒤에도
+    // PREVIEW_LENGTH가 남도록 여유를 둔다(한 페이지 최대 100행 × 1,000자). 앞부분이 코드 블록·이미지로만 채워져 있으면
+    // 미리보기가 PREVIEW_LENGTH보다 짧거나 비어 있을 수 있다
+    public static final int CONTENT_HEAD_LENGTH = PREVIEW_LENGTH * 10;
 
     private final Long id;
     private final String title;
@@ -73,9 +75,10 @@ public class PostSummaryResponse {
         return new PostSummaryResponse(post);
     }
 
-    // 줄바꿈·연속 공백을 한 칸으로 줄이고 앞부분만 자른다. 이모지 등이 반으로 잘리지 않도록 코드 포인트 단위로 자른다
+    // 마크다운 기호를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄여 앞부분만 자른다.
+    // 이모지 등이 반으로 잘리지 않도록 코드 포인트 단위로 자른다
     static String preview(String content) {
-        String text = content.replaceAll("\\s+", " ").strip();
+        String text = MarkdownPlainText.toPlainText(content).replaceAll("\\s+", " ").strip();
         if (text.codePointCount(0, text.length()) <= PREVIEW_LENGTH) {
             return text;
         }
