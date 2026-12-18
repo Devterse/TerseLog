@@ -1,0 +1,66 @@
+# 인증(auth) 동작 명세
+
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 auth 기능의 상세 동작(키 형식, 순서, 응답 코드, 한계)을 적는다.
+auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문서도 고친다.
+
+## Refresh Token
+- UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다.
+- HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
+- 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남긴다.
+  - 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015).
+  - grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게).
+  - 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게).
+- `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
+- `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다.
+- 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다.
+- Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
+- 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
+
+## 모든 기기 로그아웃
+- `POST /api/v1/auth/logout-all`(로그인 필요): `AuthService.logoutAll`이 `SessionRevocationService.revokeAllSessions`(tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제)를 부르고 이 기기의 Refresh 쿠키를 지운다(200 `a016`).
+- `/api/v1/auth/**`는 공개라 `SecurityConfig`에서 이 경로만 먼저 `authenticated()`로 둔다.
+
+## 비밀번호 재설정
+- `PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개.
+- 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지).
+- 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 센다(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
+- 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}"`(TTL `token-ttl` 30m)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
+- SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`).
+- Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, 최대 3s)를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
+- 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르면 400(`a018`). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 초기화한다.
+- 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다.
+
+## 가입 이메일 인증
+- `EmailVerificationService`·`EmailVerificationController`, `/api/v1/auth/email-verification` 공개, `app.email-verification.*`.
+- `User.emailVerified`(V6, 기존 회원은 true로 채움)가 false면 로그인은 비밀번호 확인 **뒤에** 403(`a022`)이다(인증 여부로 계정 존재가 드러나지 않게, 시도 기록은 성공처럼 정리).
+- 가입은 미인증으로 저장하고 user가 `UserJoinedEvent`만 발행하면, auth가 같은 트랜잭션의 동기 리스너(`MANDATORY`)로 받아 **커밋 후**(`afterCommit`) 토큰 발급 + `@Async` 메일을 보낸다(롤백되면 안 보냄, 커밋 후 실패는 로그만).
+- 토큰은 비밀번호 재설정과 같은 방식(`OneTimeTokens`: 256비트, SHA-256 해시만 Redis `emailverify:token:{hash}` → `"{userId}:{이메일(소문자) SHA-256}"`, TTL `token-ttl` 24h, GETDEL 1회용)이고, 발급 뒤 이메일을 바꿨으면 400(`a025`).
+- 재발송(`{email}`)은 가입·인증 여부와 관계없이 같은 200(`a023`), IP·이메일 고정 창 제한(429 `a026`), 메일 설정이 없으면 503(`a027`).
+- 이메일 변경(`User.changeAccount`가 대소문자 무시로 비교해 바뀌면 미인증으로 돌리고 true 반환)은 `onEmailChanged`로 새 주소에 커밋 후 메일을 보낸다(현재 세션 유지).
+- 비밀번호 재설정 확인도 이메일 인증으로 본다(남이 내 이메일로 먼저 가입한 계정을 되찾는 경로).
+- `required=false`면 가입·이메일 변경 즉시 인증 처리하고 메일을 보내지 않는다. 관리자 부트스트랩은 인증된 상태로 만든다.
+- prod는 `required`(기본 true)면 SMTP·`APP_EMAIL_VERIFICATION_LINK_BASE`(https)·`APP_MAIL_FROM`이 없을 때 `ProdEnvironmentValidator`가 기동을 막는다.
+- 한계: 미인증 계정을 자동으로 지우지 않는다(이메일 선점은 재설정으로 되찾음).
+
+## 로그인 잠금
+- `AttemptLimitRepository`(비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지).
+- 키는 클라이언트 IP를 포함한다.
+  - 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다.
+  - 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다.
+- 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다.
+- IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다.
+- TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다.
+- 로그인 요청(`LoginRequest`)은 길이 상한만 검증한다.
+- Redis 장애 시 로그인은 실패한다(fail-closed, `CLAUDE.md` "Redis 장애 정책").
+- 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
+
+## 비밀번호 변경·계정 변경
+- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN)은 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u008·u009·u010·u013 유지).
+- 둘 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게. 관리자가 타인의 계정을 바꿀 때는 관리자 자신의 비밀번호).
+- 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다).
+- 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경 공용, 초과 시 429 `u013`).
+- 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다.
+- `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
+
+## JWT 필터 등록
+- `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
