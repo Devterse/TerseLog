@@ -59,21 +59,24 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional  // 조회수 벌크 UPDATE(쓰기 쿼리)를 실행하므로 readOnly 사용 불가
     public PostResponse get(Long postId, String clientIp) {
-        // 없는 글이면 조회 기록 키(TTL)를 Redis에 남기지 않도록 존재부터 확인한다
-        if (!postRepository.existsById(postId)) {
-            throw PostException.notFound();
-        }
+        // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)를 Redis에 남기지 않는다
+        PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
         Optional<Long> loginUserId = SecurityUtil.findLoginUserId();
-        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId).orElse(VIEWER_IP_PREFIX + clientIp);
-        if (postViewRepository.markViewed(postId, viewerKey)
-                && postRepository.incrementViewCount(postId) == 0) {
-            throw PostException.notFound();
-        }
         boolean liked = loginUserId
                 .map(userId -> postLikeRepository.existsByPostIdAndUserId(postId, userId))
                 .orElse(false);
-        // 증가된 조회수를 포함해 다시 조회
-        return postRepository.findDetailById(postId).orElseThrow(PostException::notFound).withLiked(liked);
+        PostResponse response = detail.withLiked(liked);
+
+        // 조회수 UPDATE는 마지막에 실행해 게시글 행 락을 트랜잭션 끝까지만 짧게 잡는다
+        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId).orElse(VIEWER_IP_PREFIX + clientIp);
+        if (!postViewRepository.markViewed(postId, viewerKey)) {
+            return response;
+        }
+        if (postRepository.incrementViewCount(postId) == 0) {   // 읽은 뒤 사이에 삭제됨
+            throw PostException.notFound();
+        }
+        // 다시 조회하지 않고 읽은 값에 이번 증가분만 더한다(그사이 다른 조회자의 증가분은 다음 조회에 보인다)
+        return response.withViewCnt(response.getViewCnt() + 1);
     }
 
     @Override
@@ -130,14 +133,18 @@ public class PostServiceImpl implements PostService {
     @Transactional
     public PostLikeResponse like(Long postId) {
         Long userId = SecurityUtil.getLoginUserId();
-        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        // 게시글 행 락을 먼저 잡는다. 엔티티는 필요 없으므로 잠근 시점의 좋아요 수만 읽는다
+        int likeCnt = postRepository.findLikeCountByIdForUpdate(postId).orElseThrow(PostException::notFound);
 
-        if (!postLikeRepository.existsByPostIdAndUserId(postId, userId)) {
-            User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
-            postLikeRepository.save(PostLike.builder().post(post).user(user).build());
-            postRepository.incrementLikeCount(postId);   // INSERT를 먼저 flush하므로 중복이면 여기서 제약 위반이 난다
+        if (postLikeRepository.existsByPostIdAndUserId(postId, userId)) {
+            return PostLikeResponse.of(true, likeCnt);
         }
-        return PostLikeResponse.of(true, postRepository.findLikeCountById(postId));
+        Post post = postRepository.getReferenceById(postId);   // 위에서 잠근 글이므로 조회 없이 참조만 쓴다
+        User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
+        postLikeRepository.save(PostLike.builder().post(post).user(user).build());
+        postRepository.incrementLikeCount(postId);   // INSERT를 먼저 flush하므로 중복이면 여기서 제약 위반이 난다
+        // 행 락을 잡고 있어 그사이 다른 변경이 없으므로 다시 읽지 않고 증가분을 더한다
+        return PostLikeResponse.of(true, likeCnt + 1);
     }
 
     /** 좋아요 취소. 누르지 않은 상태면 아무것도 바꾸지 않는다(멱등). */
@@ -146,12 +153,14 @@ public class PostServiceImpl implements PostService {
     public PostLikeResponse unlike(Long postId) {
         Long userId = SecurityUtil.getLoginUserId();
         // 좋아요와 같은 순서(게시글 행 락 -> 좋아요 행)로 락을 잡아 서로 데드락이 나지 않게 한다
-        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        int likeCnt = postRepository.findLikeCountByIdForUpdate(postId).orElseThrow(PostException::notFound);
 
-        if (postLikeRepository.deleteByPostIdAndUserId(postId, userId) > 0) {
-            postRepository.decrementLikeCount(postId);
+        if (postLikeRepository.deleteByPostIdAndUserId(postId, userId) == 0) {
+            return PostLikeResponse.of(false, likeCnt);
         }
-        return PostLikeResponse.of(false, postRepository.findLikeCountById(postId));
+        postRepository.decrementLikeCount(postId);
+        // 행 락을 잡고 있어 다시 읽지 않고 감소분을 뺀다(decrementLikeCount와 같이 0 아래로 내리지 않는다)
+        return PostLikeResponse.of(false, Math.max(0, likeCnt - 1));
     }
 
     // 글을 쓸(옮길) 게시판. 없으면 404, 글쓰기 권한(BoardWritePermission)이 없으면 403

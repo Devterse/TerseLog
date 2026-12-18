@@ -242,7 +242,7 @@ com.devterse.terselog
 3. 여러 트랜잭션이 공유 락을 쥔 채 서로의 배타 락을 기다리면서 데드락이 났습니다.
 
 **해결**
-- 좋아요와 취소 모두 트랜잭션 시작 시 게시글 행을 먼저 배타 락으로 잡도록 했습니다(`PostRepository.findByIdForUpdate`, `SELECT ... FOR UPDATE`). 락을 잡는 순서가 통일되어 같은 글의 좋아요 처리가 차례로 실행됩니다.
+- 좋아요와 취소 모두 트랜잭션 시작 시 게시글 행을 먼저 배타 락으로 잡도록 했습니다(`SELECT ... FOR UPDATE`, 지금은 본문을 읽지 않고 좋아요 수만 읽는 `PostRepository.findLikeCountByIdForUpdate`). 락을 잡는 순서가 통일되어 같은 글의 좋아요 처리가 차례로 실행됩니다.
 - 락을 잡은 뒤 "이미 눌렀는지" 확인하므로 같은 요청이 동시에 와도 한 건만 저장됩니다(멱등). `(post_id, user_id)` 유니크 제약은 최후의 안전장치로 둡니다.
 - 혹시 남는 락 충돌(`PessimisticLockingFailureException`)은 500 대신 409로 응답하도록 공통 예외 처리를 추가했습니다.
 

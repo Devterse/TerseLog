@@ -84,4 +84,9 @@ public class PostResponse {
     public PostResponse withLiked(boolean liked) {
         return new PostResponse(id, title, content, viewCnt, commentCnt, likeCnt, liked, board, user, createAt, updateAt);
     }
+
+    /** viewCnt만 바꾼 사본(조회수를 올린 뒤 다시 읽지 않고 응답에 반영할 때) */
+    public PostResponse withViewCnt(int viewCnt) {
+        return new PostResponse(id, title, content, viewCnt, commentCnt, likeCnt, liked, board, user, createAt, updateAt);
+    }
 }

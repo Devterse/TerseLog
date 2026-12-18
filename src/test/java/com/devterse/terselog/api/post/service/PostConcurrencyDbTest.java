@@ -9,7 +9,9 @@ import com.devterse.terselog.api.comment.service.CommentService;
 import com.devterse.terselog.api.comment.service.CommentServiceImpl;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
+import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -59,6 +62,7 @@ class PostConcurrencyDbTest {
     @Autowired TransactionTemplate tx;
     @Autowired PostService postService;
     @Autowired CommentService commentService;
+    @Autowired PostRepository postRepository;
     @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
     @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
     @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;
@@ -171,5 +175,101 @@ class PostConcurrencyDbTest {
                 .setParameter("id", postId).getSingleResult();
         assertThat(rows).isEqualTo(THREADS);
         assertThat(reloadPost().getLikeCnt()).isEqualTo(THREADS);
+    }
+
+    @Test
+    @DisplayName("서로 다른 회원이 동시에 좋아요하면 응답 좋아요 수가 1부터 N까지 겹치지 않고 최종 like_cnt와 같다")
+    void concurrentLikes_responseCountsAreSequential() throws Exception {
+        // given
+        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<PostLikeResponse>> results = new ArrayList<>();
+        for (Long userId : userIds) {
+            results.add(pool.submit(() -> {
+                TestAuth.login(userId, Role.USER);
+                start.await();
+                try {
+                    return postService.like(postId);
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            }));
+        }
+
+        // when
+        start.countDown();
+        List<Integer> counts = new ArrayList<>();
+        for (Future<PostLikeResponse> f : results) {
+            counts.add(f.get(60, TimeUnit.SECONDS).getLikeCnt());
+        }
+        pool.shutdown();
+
+        // then: 행 락으로 직렬화되므로 응답이 겹치거나 빠지지 않는다
+        assertThat(counts).containsExactlyInAnyOrder(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+        assertThat(reloadPost().getLikeCnt()).isEqualTo(THREADS);
+    }
+
+    @Test
+    @DisplayName("findLikeCountByIdForUpdate는 실제 like_cnt를 읽고 없는 글이면 empty다")
+    void findLikeCountByIdForUpdate_readsValue() {
+        // given
+        tx.executeWithoutResult(s -> postRepository.incrementLikeCount(postId));
+
+        // when, then
+        tx.executeWithoutResult(s -> {
+            assertThat(postRepository.findLikeCountByIdForUpdate(postId)).contains(1);
+            assertThat(postRepository.findLikeCountByIdForUpdate(-1L)).isEmpty();
+        });
+    }
+
+    @Test
+    @DisplayName("lockById는 있으면 id를 돌려주고 없는 글이면 empty다")
+    void lockById_readsId() {
+        tx.executeWithoutResult(s -> {
+            assertThat(postRepository.lockById(postId)).contains(postId);
+            assertThat(postRepository.lockById(-1L)).isEmpty();
+        });
+    }
+
+    @Test
+    @DisplayName("findLikeCountByIdForUpdate와 lockById는 다른 트랜잭션의 같은 글 락을 커밋까지 기다린다")
+    void lockQueries_blockOtherTransaction() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int variant = 0; variant < 2; variant++) {
+                CountDownLatch locked = new CountDownLatch(1);
+                CountDownLatch release = new CountDownLatch(1);
+                int v = variant;
+                // 락을 잡고 대기하는 트랜잭션
+                Future<?> holder = pool.submit(() -> tx.executeWithoutResult(s -> {
+                    if (v == 0) {
+                        postRepository.findLikeCountByIdForUpdate(postId);
+                    } else {
+                        postRepository.lockById(postId);
+                    }
+                    locked.countDown();
+                    try {
+                        release.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }));
+                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+                // 같은 락을 요청하는 다른 트랜잭션은 해제 전까지 끝나지 않는다
+                Future<?> waiter = pool.submit(() -> tx.executeWithoutResult(s -> postRepository.lockById(postId)));
+                try {
+                    waiter.get(1, TimeUnit.SECONDS);
+                    org.junit.jupiter.api.Assertions.fail("락이 걸려 있는데 다른 트랜잭션이 바로 끝났다");
+                } catch (TimeoutException expected) {
+                    // 기다리는 것이 정상
+                }
+                release.countDown();
+                waiter.get(30, TimeUnit.SECONDS);
+                holder.get(30, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

@@ -185,26 +185,32 @@ class PostServiceImplTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
     }
 
+    private PostResponse detail(int viewCnt) {
+        PostResponse base = PostResponse.of(post);
+        return base.withViewCnt(viewCnt);
+    }
+
     @Test
-    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고 조회수를 먼저 증가시킨 뒤 게시글을 조회해 반환한다")
-    void get_firstView_incrementsViewCountThenFetches() {
-        given(postRepository.existsById(100L)).willReturn(true);
+    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, 읽은 뒤 마지막에 조회수를 올리며 응답 조회수는 읽은 값+1이다")
+    void get_firstView_incrementsViewCountLast() {
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
 
         var response = postService.get(100L, "1.2.3.4");
 
         assertThat(response.getTitle()).isEqualTo("t");
-        InOrder order = inOrder(postRepository);
-        order.verify(postRepository).incrementViewCount(100L);
+        assertThat(response.getViewCnt()).isEqualTo(6);
+        InOrder order = inOrder(postRepository, postViewRepository);
         order.verify(postRepository).findDetailById(100L);
+        order.verify(postViewRepository).markViewed(100L, "ip:1.2.3.4");
+        order.verify(postRepository).incrementViewCount(100L);
+        verify(postRepository, never()).existsById(any());
     }
 
     @Test
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
-        given(postRepository.existsById(100L)).willReturn(true);
         given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
         given(postRepository.incrementViewCount(100L)).willReturn(1);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
@@ -217,12 +223,12 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true다")
+    @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true이고 첫 조회의 증가된 조회수와 함께 반영된다")
     void get_loginUser_liked() {
-        given(postRepository.existsById(100L)).willReturn(true);
         // given
-        given(postViewRepository.markViewed(100L, "user:7")).willReturn(false);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
+        given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
+        given(postRepository.incrementViewCount(100L)).willReturn(1);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(2)));
         given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
         TestAuth.login(7L, Role.USER);
 
@@ -231,31 +237,65 @@ class PostServiceImplTest {
 
         // then
         assertThat(response.isLiked()).isTrue();
+        assertThat(response.getViewCnt()).isEqualTo(3);
     }
 
     @Test
     @DisplayName("비로그인 조회는 좋아요 여부를 조회하지 않고 liked=false다")
     void get_anonymous_notLiked() {
-        given(postRepository.existsById(100L)).willReturn(true);
-        // given
         given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
 
-        // when
         var response = postService.get(100L, "1.2.3.4");
 
-        // then
         assertThat(response.isLiked()).isFalse();
         verify(postLikeRepository, never()).existsByPostIdAndUserId(any(), any());
     }
 
     @Test
-    @DisplayName("처음 누른 좋아요는 저장하고 좋아요 수를 원자적으로 올린다")
+    @DisplayName("같은 조회자의 재조회는 조회수를 올리지 않고 읽은 값 그대로 반환한다")
+    void get_repeatView_doesNotIncrement() {
+        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        var response = postService.get(100L, "1.2.3.4");
+
+        assertThat(response.getTitle()).isEqualTo("t");
+        assertThat(response.getViewCnt()).isEqualTo(5);
+        verify(postRepository, never()).incrementViewCount(any());
+    }
+
+    @Test
+    @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록(Redis 키)·조회수 증가를 하지 않는다")
+    void get_notFound() {
+        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
+        verify(postViewRepository, never()).markViewed(any(), any());
+        verify(postRepository, never()).incrementViewCount(any());
+    }
+
+    @Test
+    @DisplayName("읽은 뒤 조회수 증가 중 글이 삭제되면(0건 갱신) POST_NOT_FOUND")
+    void get_deletedDuringIncrement() {
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
+        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
+        given(postRepository.incrementViewCount(100L)).willReturn(0);
+
+        assertThatThrownBy(() -> postService.get(100L, "1.2.3.4"))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("처음 누른 좋아요는 잠근 값+1을 응답하고 저장 뒤 좋아요 수를 올린다")
     void like_first() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(4));
         given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(false);
-        given(postRepository.findLikeCountById(100L)).willReturn(1);
+        given(postRepository.getReferenceById(100L)).willReturn(post);
         TestAuth.login(7L, Role.USER);
 
         // when
@@ -263,19 +303,20 @@ class PostServiceImplTest {
 
         // then
         assertThat(response.isLiked()).isTrue();
-        assertThat(response.getLikeCnt()).isEqualTo(1);
-        InOrder order = inOrder(postLikeRepository, postRepository);
+        assertThat(response.getLikeCnt()).isEqualTo(5);
+        InOrder order = inOrder(postRepository, postLikeRepository);
+        order.verify(postRepository).findLikeCountByIdForUpdate(100L);
         order.verify(postLikeRepository).save(any(PostLike.class));
         order.verify(postRepository).incrementLikeCount(100L);
+        verify(postRepository, never()).findByIdForUpdate(any());
     }
 
     @Test
-    @DisplayName("이미 누른 좋아요는 다시 저장하지 않고 좋아요 수도 그대로다")
+    @DisplayName("이미 누른 좋아요는 잠근 값을 그대로 응답하고 저장·증가를 하지 않는다")
     void like_alreadyLiked_idempotent() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(3));
         given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
-        given(postRepository.findLikeCountById(100L)).willReturn(3);
         TestAuth.login(7L, Role.USER);
 
         // when
@@ -292,7 +333,7 @@ class PostServiceImplTest {
     @DisplayName("없는 글에 좋아요하면 POST_NOT_FOUND")
     void like_notFound() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.empty());
         TestAuth.login(7L, Role.USER);
 
         // when, then
@@ -303,12 +344,11 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("좋아요를 취소하면 지운 행이 있을 때만 좋아요 수를 내린다")
+    @DisplayName("좋아요를 취소하면 지운 행이 있을 때 좋아요 수를 내리고 잠근 값-1을 응답한다")
     void unlike_liked() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(3));
         given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(1);
-        given(postRepository.findLikeCountById(100L)).willReturn(0);
         TestAuth.login(7L, Role.USER);
 
         // when
@@ -316,16 +356,31 @@ class PostServiceImplTest {
 
         // then
         assertThat(response.isLiked()).isFalse();
+        assertThat(response.getLikeCnt()).isEqualTo(2);
         verify(postRepository).decrementLikeCount(100L);
     }
 
     @Test
-    @DisplayName("누르지 않은 좋아요를 취소하면 좋아요 수를 바꾸지 않는다")
+    @DisplayName("잠근 값이 0이어도 취소 응답은 0 아래로 내려가지 않는다")
+    void unlike_zeroBoundary() {
+        // given
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(0));
+        given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(1);
+        TestAuth.login(7L, Role.USER);
+
+        // when
+        PostLikeResponse response = postService.unlike(100L);
+
+        // then
+        assertThat(response.getLikeCnt()).isZero();
+    }
+
+    @Test
+    @DisplayName("누르지 않은 좋아요를 취소하면 좋아요 수를 바꾸지 않고 잠근 값을 응답한다")
     void unlike_notLiked_idempotent() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(2));
         given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(0);
-        given(postRepository.findLikeCountById(100L)).willReturn(2);
         TestAuth.login(7L, Role.USER);
 
         // when
@@ -340,7 +395,7 @@ class PostServiceImplTest {
     @DisplayName("없는 글의 좋아요를 취소하면 POST_NOT_FOUND")
     void unlike_notFound() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
+        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.empty());
         TestAuth.login(7L, Role.USER);
 
         // when, then
@@ -348,57 +403,6 @@ class PostServiceImplTest {
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
         verify(postLikeRepository, never()).deleteByPostIdAndUserId(any(), any());
-    }
-
-    @Test
-    @DisplayName("같은 조회자의 재조회는 조회수를 올리지 않고 게시글만 반환한다")
-    void get_repeatView_doesNotIncrement() {
-        given(postRepository.existsById(100L)).willReturn(true);
-        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
-
-        var response = postService.get(100L, "1.2.3.4");
-
-        assertThat(response.getTitle()).isEqualTo("t");
-        verify(postRepository, never()).incrementViewCount(any());
-    }
-
-    @Test
-    @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록·조회수 증가·게시글 조회를 하지 않는다")
-    void get_notFound() {
-        given(postRepository.existsById(999L)).willReturn(false);
-
-        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postViewRepository, never()).markViewed(any(), any());
-        verify(postRepository, never()).incrementViewCount(any());
-        verify(postRepository, never()).findDetailById(any());
-    }
-
-    @Test
-    @DisplayName("존재 확인 후 조회수 증가 중 글이 삭제되면(0건 갱신) POST_NOT_FOUND")
-    void get_deletedDuringIncrement() {
-        given(postRepository.existsById(999L)).willReturn(true);
-        given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.incrementViewCount(999L)).willReturn(0);
-
-        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postRepository, never()).findDetailById(any());
-    }
-
-    @Test
-    @DisplayName("없는 게시글 재조회도 POST_NOT_FOUND다")
-    void get_notFound_repeatView() {
-        given(postRepository.existsById(999L)).willReturn(true);
-        given(postViewRepository.markViewed(999L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
-
-        assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
     }
 
     private Board adminBoard() {

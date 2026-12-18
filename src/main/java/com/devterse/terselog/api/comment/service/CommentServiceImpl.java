@@ -61,8 +61,9 @@ public class CommentServiceImpl implements CommentService {
     public Long addComment(Long postId, CommentCreate request) {
         commentCreateRateLimiter.check(SecurityUtil.getLoginUserId());   // 게시글 행 락·DB 작업 전에 센다
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
-        // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다
-        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다. 엔티티는 필요 없으므로 락만 잡는다
+        postRepository.lockById(postId).orElseThrow(PostException::notFound);
+        Post post = postRepository.getReferenceById(postId);   // 위에서 잠근 글이므로 조회 없이 참조만 쓴다
         User user = userRepository.getReferenceById(SecurityUtil.getLoginUserId());   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
 
         Comment parent = null;
@@ -92,7 +93,7 @@ public class CommentServiceImpl implements CommentService {
     @Transactional
     public void edit(Long postId, Long commentId, CommentEdit commentEdit) {
         // 삭제와 같은 순서(게시글 행 -> 댓글 행)로 락을 잡는다. 잡지 않으면 동시 소프트 삭제를 수정의 전체 컬럼 UPDATE가 되돌린다
-        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        postRepository.lockById(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
@@ -107,7 +108,7 @@ public class CommentServiceImpl implements CommentService {
     @Transactional
     public void delete(Long postId, Long commentId) {
         // 등록과 같은 순서(게시글 행 -> 댓글 행)로 락을 잡아, 대댓글 등록과 부모 댓글 삭제가 엇갈려도 데드락이 나지 않게 한다
-        postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        postRepository.lockById(postId).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
