@@ -16,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -74,6 +76,38 @@ class PasswordResetServiceTest {
         service.request(" user@example.com ", "1.2.3.4");
 
         verify(mailer).send(1L, "user@example.com", "tok");
+    }
+
+    @Test
+    @DisplayName("Redis 장애(DataAccessException)로 토큰 발급이 실패해도 메일 없이 정상 반환한다(가입 여부 비노출)")
+    void request_existing_redisFailure() {
+        given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
+        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new RedisConnectionFailureException("down"));
+
+        service.request("user@example.com", "1.2.3.4");
+
+        verify(mailer, never()).send(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("다른 DataAccessException(타임아웃)도 같은 방식으로 삼키고 메일을 보내지 않는다")
+    void request_existing_queryTimeout() {
+        given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
+        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new QueryTimeoutException("timeout"));
+
+        service.request("user@example.com", "1.2.3.4");
+
+        verify(mailer, never()).send(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("DataAccessException이 아닌 예외는 삼키지 않고 전파하며 메일도 보내지 않는다")
+    void request_existing_otherExceptionPropagates() {
+        given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
+        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new IllegalStateException("bug"));
+
+        assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4")).isInstanceOf(IllegalStateException.class);
+        verify(mailer, never()).send(any(), any(), any());
     }
 
     @Test
