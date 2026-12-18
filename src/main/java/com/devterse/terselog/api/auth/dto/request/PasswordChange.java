@@ -8,7 +8,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 @Getter
-public class ChangePassword {
+public class PasswordChange {
 
     @NotBlank(message = "현재 비밀번호를 입력해주세요.")
     @Size(max = User.PASSWORD_MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
@@ -20,7 +20,7 @@ public class ChangePassword {
     private final String newPassword;
 
     @Builder
-    public ChangePassword(String currentPassword, String newPassword) {
+    public PasswordChange(String currentPassword, String newPassword) {
         this.currentPassword = currentPassword;
         this.newPassword = newPassword;
     }

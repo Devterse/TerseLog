@@ -2,7 +2,7 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.common.security.SecurityCode;
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
-import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.dto.request.PasswordChange;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
@@ -73,7 +73,7 @@ class CredentialServiceTest {
         TestAuth.login(99L, Role.ADMIN);
 
         assertDenied(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("new").build()));
+                PasswordChange.builder().currentPassword("old").newPassword("new").build()));
         assertThat(user.getPassword()).isEqualTo("enc");
     }
 
@@ -85,7 +85,7 @@ class CredentialServiceTest {
         given(passwordEncoder.encode("new")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
 
-        credentialService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("new").build());
+        credentialService.changePassword(1L, PasswordChange.builder().currentPassword("old").newPassword("new").build());
 
         assertThat(user.getPassword()).isEqualTo("enc2");
     }
@@ -98,7 +98,7 @@ class CredentialServiceTest {
         given(passwordEncoder.encode("newpassword")).willReturn("enc2");
         TestAuth.login(1L, Role.USER);
 
-        credentialService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+        credentialService.changePassword(1L, PasswordChange.builder().currentPassword("old").newPassword("newpassword").build());
 
         verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
     }
@@ -112,7 +112,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
         int before = user.getTokenVersion();
 
-        credentialService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+        credentialService.changePassword(1L, PasswordChange.builder().currentPassword("old").newPassword("newpassword").build());
 
         assertThat(user.getTokenVersion()).isEqualTo(before + 1);
     }
@@ -126,7 +126,7 @@ class CredentialServiceTest {
         int before = user.getTokenVersion();
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build()))
                 .isInstanceOf(UserException.class);
 
         assertThat(user.getTokenVersion()).isEqualTo(before);
@@ -138,7 +138,7 @@ class CredentialServiceTest {
         TestAuth.login(99L, Role.ADMIN);
 
         assertDenied(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()));
 
         assertThat(user.getTokenVersion()).isZero();
     }
@@ -151,7 +151,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build()))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
         assertThat(user.getPassword()).isEqualTo("enc");
@@ -164,7 +164,7 @@ class CredentialServiceTest {
         TestAuth.login(99L, Role.ADMIN);
 
         assertDenied(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()));
         verifyNoInteractions(sessionRevocationService);
     }
 
@@ -179,7 +179,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         // when
-        credentialService.changePassword(1L, ChangePassword.builder().currentPassword("old").newPassword("newpassword").build());
+        credentialService.changePassword(1L, PasswordChange.builder().currentPassword("old").newPassword("newpassword").build());
 
         // then
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(loginAttemptRepository, passwordEncoder);
@@ -197,7 +197,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build()))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
 
@@ -214,7 +214,7 @@ class CredentialServiceTest {
 
         // when, then
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()))
                 .isInstanceOfSatisfying(UserException.class, e -> {
                     assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED);
                     assertThat(e.getCodeData().getCode()).isEqualTo("u013");
@@ -237,7 +237,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
 
@@ -254,7 +254,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("bad").newPassword("newpassword").build()))
+                PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build()))
                 .isInstanceOf(UserException.class);
 
         verifyNoInteractions(sessionRevocationService);
@@ -266,7 +266,7 @@ class CredentialServiceTest {
         TestAuth.login(99L, Role.ADMIN);
 
         assertDenied(() -> credentialService.changePassword(1L,
-                ChangePassword.builder().currentPassword("old").newPassword("newpassword").build()));
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()));
 
         verifyNoInteractions(loginAttemptRepository);
     }

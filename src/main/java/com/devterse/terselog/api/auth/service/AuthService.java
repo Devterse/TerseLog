@@ -2,7 +2,7 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
-import com.devterse.terselog.api.auth.dto.request.AuthRequest;
+import com.devterse.terselog.api.auth.dto.request.LoginRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.jwt.JwtConfig;
@@ -55,7 +55,7 @@ public class AuthService {
      * 회원 키에 IP를 넣어 남의 아이디로 일부러 틀려도 공격자의 IP에서만 잠긴다. 있는 회원·없는 회원을 같게 처리해
      * 응답으로 계정 존재 여부가 드러나지 않는다.
      */
-    public AuthResponse login(AuthRequest request, String clientIp, HttpServletResponse response) {
+    public AuthResponse login(LoginRequest request, String clientIp, HttpServletResponse response) {
         String username = request.getUsername();
         // 여러 아이디를 돌아가며 대입하는 것을 막는 IP 전체 한도. 잠기면 회원 키는 세지 않는다
         if (!attemptLimitRepository.tryIpAttempt(clientIp)) {

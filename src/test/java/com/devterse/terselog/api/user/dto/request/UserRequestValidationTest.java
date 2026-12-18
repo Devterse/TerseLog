@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.user.dto.request;
 
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
-import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.dto.request.PasswordChange;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -118,30 +118,30 @@ class UserRequestValidationTest {
 
     @ParameterizedTest(name = "{0}자")
     @ValueSource(ints = {8, 64})
-    @DisplayName("ChangePassword 새 비밀번호 8자·64자는 통과한다")
+    @DisplayName("PasswordChange 새 비밀번호 8자·64자는 통과한다")
     void changePassword_valid(int len) {
-        assertThat(fields(ChangePassword.builder().currentPassword("x").newPassword(of(len)).build())).isEmpty();
+        assertThat(fields(PasswordChange.builder().currentPassword("x").newPassword(of(len)).build())).isEmpty();
     }
 
     @ParameterizedTest(name = "{0}자")
     @ValueSource(ints = {7, 65})
-    @DisplayName("ChangePassword 새 비밀번호 7자·65자는 위반이다")
+    @DisplayName("PasswordChange 새 비밀번호 7자·65자는 위반이다")
     void changePassword_invalid(int len) {
-        assertThat(fields(ChangePassword.builder().currentPassword("x").newPassword(of(len)).build()))
+        assertThat(fields(PasswordChange.builder().currentPassword("x").newPassword(of(len)).build()))
                 .containsExactly("newPassword");
     }
 
     @ParameterizedTest(name = "{0}자")
     @ValueSource(ints = {1, 64})
-    @DisplayName("ChangePassword 현재 비밀번호 64자 이하는 통과한다")
+    @DisplayName("PasswordChange 현재 비밀번호 64자 이하는 통과한다")
     void changePassword_currentValid(int len) {
-        assertThat(fields(ChangePassword.builder().currentPassword(of(len)).newPassword(of(8)).build())).isEmpty();
+        assertThat(fields(PasswordChange.builder().currentPassword(of(len)).newPassword(of(8)).build())).isEmpty();
     }
 
     @Test
-    @DisplayName("ChangePassword 현재 비밀번호 65자는 위반이다(bcrypt 비용 증폭 방지)")
+    @DisplayName("PasswordChange 현재 비밀번호 65자는 위반이다(bcrypt 비용 증폭 방지)")
     void changePassword_currentTooLong() {
-        assertThat(fields(ChangePassword.builder().currentPassword(of(65)).newPassword(of(8)).build()))
+        assertThat(fields(PasswordChange.builder().currentPassword(of(65)).newPassword(of(8)).build()))
                 .containsExactly("currentPassword");
     }
 
@@ -155,11 +155,11 @@ class UserRequestValidationTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"가가가가가가가가가가가가가가가가가가가가가가가abc", "가가가가가가가가가가가가가가가가가가가가가가가가"})
-    @DisplayName("비밀번호가 72바이트면 UserJoin·ChangePassword 모두 통과한다")
+    @DisplayName("비밀번호가 72바이트면 UserJoin·PasswordChange 모두 통과한다")
     void bcryptBytes_boundaryValid(String pw) {
         assertThat(pw.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSize(72);
         assertThat(fields(join("user", "a@t.com", pw))).isEmpty();
-        assertThat(fields(ChangePassword.builder().currentPassword("x").newPassword(pw).build())).isEmpty();
+        assertThat(fields(PasswordChange.builder().currentPassword("x").newPassword(pw).build())).isEmpty();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -168,7 +168,7 @@ class UserRequestValidationTest {
     void bcryptBytes_boundaryInvalid(String pw) {
         assertThat(pw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isGreaterThan(72);
         assertThat(fields(join("user", "a@t.com", pw))).containsExactly("password");
-        assertThat(fields(ChangePassword.builder().currentPassword("x").newPassword(pw).build()))
+        assertThat(fields(PasswordChange.builder().currentPassword("x").newPassword(pw).build()))
                 .containsExactly("newPassword");
     }
 
@@ -189,20 +189,20 @@ class UserRequestValidationTest {
     }
 
     @Test
-    @DisplayName("AuthRequest는 73바이트 이상이어도 64자 이하면 바이트 위반이 없다(길이 상한만 적용)")
+    @DisplayName("LoginRequest는 73바이트 이상이어도 64자 이하면 바이트 위반이 없다(길이 상한만 적용)")
     void authRequest_noByteLimit() {
-        var req = com.devterse.terselog.api.auth.dto.request.AuthRequest.builder()
+        var req = com.devterse.terselog.api.auth.dto.request.LoginRequest.builder()
                 .username("user").password(KO23 + "abcd").build();
         assertThat(req.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isGreaterThan(72);
         assertThat(validator.validate(req)).isEmpty();
     }
 
     @Test
-    @DisplayName("ChangePassword 현재 비밀번호는 길이 제한 없이 비어있지만 않으면 된다")
+    @DisplayName("PasswordChange 현재 비밀번호는 길이 제한 없이 비어있지만 않으면 된다")
     void changePassword_currentNotBlank() {
-        assertThat(fields(ChangePassword.builder().currentPassword("").newPassword(of(8)).build()))
+        assertThat(fields(PasswordChange.builder().currentPassword("").newPassword(of(8)).build()))
                 .containsExactly("currentPassword");
-        assertThat(fields(ChangePassword.builder().currentPassword("short").newPassword(of(8)).build())).isEmpty();
+        assertThat(fields(PasswordChange.builder().currentPassword("short").newPassword(of(8)).build())).isEmpty();
     }
 
     @Test

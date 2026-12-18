@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
-import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.dto.request.PasswordChange;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
@@ -33,7 +33,7 @@ public class CredentialService {
 
     //비밀번호 변경 (본인만)
     @Transactional
-    public void changePassword(Long id, ChangePassword request) {
+    public void changePassword(Long id, PasswordChange request) {
         if (!SecurityUtil.isCurrentUser(id)) {
             throw AuthException.accessDenied();
         }

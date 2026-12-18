@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.Parameter;
-import com.devterse.terselog.api.auth.dto.request.AuthRequest;
+import com.devterse.terselog.api.auth.dto.request.LoginRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.service.AuthService;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
@@ -30,7 +30,7 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 IP에서 같은 아이디로 정해진 횟수를 넘게 시도하거나, 같은 IP의 전체 실패가 정해진 횟수를 넘으면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정).")
     @SecurityRequirements
-    public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody AuthRequest request,
+    public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest httpRequest, HttpServletResponse response) {
         // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
         AuthResponse authResponse = authService.login(request, httpRequest.getRemoteAddr(), response);
