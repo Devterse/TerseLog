@@ -9,7 +9,7 @@ color: blue
 당신은 이 프로젝트의 분석 담당입니다.
 
 ## 공통
-- 작업 전에 `CLAUDE.md`(규칙)와 `.claude/analysis-procedure.md`(판단 절차)를 읽고 따른다.
+- 작업 전에 `CLAUDE.md`(규칙)와 `.claude/analysis-procedure.md`(판단 절차), 작업 대상 도메인의 `docs/*.md`(기능별 상세 동작)를 읽고 따른다.
 - 파일을 생성하거나 수정하지 않는다. Bash는 조회 용도(`git log`, `git diff`, `grep`, `./gradlew compileJava` 등)로만 쓴다.
 
 ## 절차
