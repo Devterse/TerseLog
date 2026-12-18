@@ -19,6 +19,8 @@
 ## 조회수
 - 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
 - Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
+- 처리 순서(`PostServiceImpl.get`): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → 조회 기록 SET NX → 첫 조회면 조회수 원자 UPDATE. UPDATE를 마지막에 두어 게시글 행 락을 트랜잭션 끝에만 짧게 잡는다. 읽은 뒤 UPDATE 사이에 글이 지워져 갱신 행이 0이면 404다.
+- 조회수를 올린 요청의 응답 `viewCnt`는 다시 읽지 않고 **읽은 값 + 1**이다. 그사이 다른 조회자가 올린 증가분은 이 응답에 빠질 수 있고 다음 조회에 보인다.
 
 ## 본문 형식과 XSS
 - 게시글 본문은 **마크다운 원문**으로 저장하고 서버는 HTML을 거르지 않는다(저장 시 변환·정화 없음).
@@ -33,11 +35,15 @@
 
 ## 좋아요
 - `PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`. 좋아요·취소는 멱등이다.
+- 게시글 행 락은 엔티티 대신 네이티브 `SELECT like_cnt ... FOR UPDATE`(`PostRepository.findLikeCountByIdForUpdate`)로 잡고(본문 TEXT를 읽지 않음), 응답 `likeCnt`는 잠근 값으로 계산한다: 좋아요는 INSERT했으면 +1, 취소는 지웠으면 -1(0 아래로 내리지 않음), 바뀐 게 없으면 잠근 값 그대로. 락을 잡고 있어 그사이 다른 변경이 없으므로 다시 읽지 않는다.
 - 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 
 ## 게시글 삭제
 - 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
 - 순서: 댓글 → 좋아요 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
+
+## 댓글 변경의 게시글 행 락
+- 댓글 등록·수정·삭제는 게시글 엔티티가 필요 없으므로 네이티브 `SELECT id ... FOR UPDATE`(`PostRepository.lockById`)로 게시글 행 락만 잡는다(없는 글이면 404 `p003`). 등록의 `Comment.post`는 `getReferenceById` 참조다. 게시글 수정·삭제는 엔티티가 필요해 `findByIdForUpdate`를 쓴다. 락 순서(게시글 행 먼저)는 모두 같다.
 
 ## 댓글 삭제
 - 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다.

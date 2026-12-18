@@ -66,7 +66,7 @@ class CommentServiceImplTest {
         comment = newComment(null, 1000L, author);
         ReflectionTestUtils.setField(comment, "id", 1000L);
         // 등록·삭제는 게시글 행 락을 먼저 잡는다. 수정·조회 테스트에서는 쓰지 않으므로 lenient
-        lenient().when(postRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(post));
+        lenient().when(postRepository.lockById(100L)).thenReturn(Optional.of(100L));
     }
 
     @AfterEach
@@ -87,7 +87,8 @@ class CommentServiceImplTest {
     private void stubAdd() {
         User u = comment.getUser();
         given(userRepository.getReferenceById(1L)).willReturn(u);
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.lockById(100L)).willReturn(Optional.of(100L));
+        given(postRepository.getReferenceById(100L)).willReturn(post);
         given(commentRepository.save(any(Comment.class))).willAnswer(i -> i.getArgument(0));
         TestAuth.login(1L, Role.USER);
     }
@@ -164,7 +165,7 @@ class CommentServiceImplTest {
         commentService.edit(100L, 1000L, CommentEdit.builder().content("수정된 댓글 내용입니다").build());
 
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(postRepository).lockById(100L);
         order.verify(commentRepository).findCommentById(1000L);
     }
 
@@ -173,7 +174,8 @@ class CommentServiceImplTest {
     void addComment_parentNotFound() {
         User u = comment.getUser();
         given(userRepository.getReferenceById(1L)).willReturn(u);
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.of(post));
+        given(postRepository.lockById(100L)).willReturn(Optional.of(100L));
+        given(postRepository.getReferenceById(100L)).willReturn(post);
         given(commentRepository.findCommentById(7777L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
@@ -196,7 +198,7 @@ class CommentServiceImplTest {
 
         // then
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(postRepository).lockById(100L);
         order.verify(commentRepository).save(any(Comment.class));
         order.verify(postRepository).incrementCommentCount(100L);
     }
@@ -205,7 +207,7 @@ class CommentServiceImplTest {
     @DisplayName("없는 게시글에 댓글을 달면 POST_NOT_FOUND이고 저장되지 않는다")
     void addComment_postNotFound() {
         // given
-        given(postRepository.findByIdForUpdate(100L)).willReturn(Optional.empty());
+        given(postRepository.lockById(100L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         // when, then
@@ -227,7 +229,7 @@ class CommentServiceImplTest {
 
         // then
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).findByIdForUpdate(100L);
+        order.verify(postRepository).lockById(100L);
         order.verify(commentRepository).findCommentById(1000L);
         order.verify(postRepository).decrementCommentCount(100L, 1);
     }
