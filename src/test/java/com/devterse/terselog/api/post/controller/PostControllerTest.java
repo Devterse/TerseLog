@@ -39,7 +39,7 @@ class PostControllerTest {
     @DisplayName("게시글 등록 성공 시 HTTP 201과 p001 코드를 반환한다")
     void create_returns201() throws Exception {
         org.mockito.BDDMockito.given(service.save(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.any())).willReturn(77L);
-        mockMvc.perform(post("/api/v1/posts/board/1").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"t\",\"content\":\"c\"}"))
+        mockMvc.perform(post("/api/v1/boards/1/posts").contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"t\",\"content\":\"c\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value(201))
                 .andExpect(jsonPath("$.code").value("p001"))
@@ -49,14 +49,14 @@ class PostControllerTest {
     @Test
     @DisplayName("게시글 등록 시 필수값이 비어 있으면 201이 아니다")
     void create_invalid() throws Exception {
-        mockMvc.perform(post("/api/v1/posts/board/1").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mockMvc.perform(post("/api/v1/boards/1/posts").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().is4xxClientError());
     }
 
     @Test
     @DisplayName("목록 검색어 101자는 400이고 서비스를 호출하지 않는다")
     void getList_keywordTooLong() throws Exception {
-        mockMvc.perform(get("/api/v1/posts/board/1").param("keyValue", "a".repeat(101)))
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("keyValue", "a".repeat(101)))
                 .andExpect(status().isBadRequest());
         verify(service, never()).getList(eq(1L), any(PostSearch.class), any(Pageable.class));
     }
@@ -65,7 +65,7 @@ class PostControllerTest {
     @DisplayName("목록 검색어 100자는 200이고 p000 코드를 반환한다")
     void getList_keyword100() throws Exception {
         given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class))).willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
-        mockMvc.perform(get("/api/v1/posts/board/1").param("keyValue", "a".repeat(100)))
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("keyValue", "a".repeat(100)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200));
     }
@@ -76,7 +76,7 @@ class PostControllerTest {
         given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class)))
                 .willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(1, 10), 25));
 
-        mockMvc.perform(get("/api/v1/posts/board/1").param("page", "2"))
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("page", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("p000"))
                 .andExpect(jsonPath("$.status").value(200))

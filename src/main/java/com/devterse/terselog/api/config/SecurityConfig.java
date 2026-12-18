@@ -114,6 +114,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록
                 .requestMatchers(HttpMethod.GET, "/api/v1/boards/**", "/api/v1/posts/**").permitAll() // 게시판/게시글/댓글 조회
                 .requestMatchers(HttpMethod.GET, imageUrlPath + "/**").permitAll()          // 업로드한 이미지 파일(업로드는 로그인 필요)
+                .requestMatchers(HttpMethod.POST, "/api/v1/boards/*/posts").authenticated() // 게시글 등록(로그인 회원, 게시판 글쓰기 권한은 서비스가 확인). 아래 게시판 ADMIN 규칙보다 먼저
                 .requestMatchers("/api/v1/boards/**").hasRole(Role.ADMIN.name())             // 게시판 등록/수정/삭제
                 .requestMatchers("/ws-chat/**").permitAll()                                  // 인증은 STOMP CONNECT에서 WebSocketAuthInterceptor가 처리
                 .requestMatchers(HttpMethod.GET, OpenApiConfig.DOC_PATHS).permitAll()        // API 문서(Swagger UI). prod는 기본으로 꺼져 404

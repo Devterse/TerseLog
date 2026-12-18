@@ -71,13 +71,13 @@
 | POST | `/` | 게시판 등록 (`data`는 새 게시판 id) | ADMIN |
 | PUT | `/{boardId}` | 게시판 수정 | ADMIN |
 | DELETE | `/{boardId}` | 게시판 삭제 (게시글이 있으면 409) | ADMIN |
+| GET | `/{boardId}/posts` | 게시글 목록 (검색·정렬·페이징, 본문 대신 마크다운 기호를 걷어낸 앞 100자 미리보기, 없는 게시판이면 404) | 공개 |
+| POST | `/{boardId}/posts` | 게시글 등록 (`data`는 새 게시글 id, 게시판 글쓰기 권한이 없으면 403, 회원별 1분 10개를 넘으면 429 `p013`) | 로그인 |
 
 ### 게시글 `/api/v1/posts`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/board/{boardId}` | 게시글 목록 (검색·정렬·페이징, 본문 대신 마크다운 기호를 걷어낸 앞 100자 미리보기, 없는 게시판이면 404) | 공개 |
 | GET | `/{postId}` | 게시글 조회 | 공개 |
-| POST | `/board/{boardId}` | 게시글 등록 (`data`는 새 게시글 id, 게시판 글쓰기 권한이 없으면 403, 회원별 1분 10개를 넘으면 429 `p013`) | 로그인 |
 | PUT | `/{postId}` | 게시글 수정 | 작성자·ADMIN |
 | DELETE | `/{postId}` | 게시글 삭제 (댓글·좋아요 함께 삭제) | 작성자·ADMIN |
 | POST | `/{postId}/likes` | 좋아요 (`liked`, `likeCnt` 반환) | 로그인 |
