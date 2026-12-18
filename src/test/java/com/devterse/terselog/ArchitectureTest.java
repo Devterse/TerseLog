@@ -1,26 +1,47 @@
 package com.devterse.terselog;
 
 import com.devterse.terselog.api.board.service.BoardServiceImpl;
+import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.repository.PostRepository;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaParameterizedType;
+import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
 import com.tngtech.archunit.library.freeze.ViolationLineMatcher;
 
+import jakarta.persistence.Entity;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.RequestMapping;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 
 /**
- * 패키지 구조 규칙(CLAUDE.md "패키지 구조 규칙")을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
+ * CLAUDE.md "패키지 구조 규칙"과 "자동 검사와 예외"의 규칙을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
+ * <ul>
+ *   <li>패키지 구조: 소속, 계층 방향, 도메인 패키지 순환, 엔티티 → DTO 금지</li>
+ *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}</li>
+ * </ul>
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
  * 계층 규칙이 그것을 잡는다. 그래도 계층표·계층 정의를 잘못 고쳐 순환이 허용되는 경우를 막기 위해 도메인 패키지 순환 규칙을
@@ -114,6 +135,70 @@ class ArchitectureTest {
             noClasses().that().resideInAPackage(API + "*.entity..")
                     .should().dependOnClassesThat().resideInAPackage(API + "*.dto..")
                     .as("엔티티는 DTO(요청·응답)를 모르고 값만 받는다");
+
+    /** 시각은 UTC 기준이다. JVM 시간대를 따르는 인자 없는 {@code LocalDateTime.now()} 대신 {@code UtcTime.now()}를 쓴다. */
+    @ArchTest
+    static final ArchRule noLocalDateTimeNow =
+            noClasses().should().callMethod(LocalDateTime.class, "now")
+                    .as("인자 없는 LocalDateTime.now()를 쓰지 않는다(UTC 기준: UtcTime.now() 사용)");
+
+    /** 로그는 {@code @Slf4j}로 남긴다. */
+    @ArchTest
+    static final ArchRule noStandardStreams =
+            NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS
+                    .as("System.out/System.err를 쓰지 않는다(@Slf4j 로그 사용)");
+
+    /** 엔티티 상태 변경은 setter가 아니라 의미 있는 메서드({@code edit()} 등)로 한다. Lombok {@code @Setter}가 만든 메서드도 잡는다. */
+    @ArchTest
+    static final ArchRule entitiesHaveNoPublicSetters =
+            methods().that().areDeclaredInClassesThat().areAnnotatedWith(Entity.class)
+                    .and().arePublic()
+                    .should().haveNameNotMatching("set[A-Z_0-9].*")
+                    .as("엔티티에는 set으로 시작하는 public 메서드가 없다(상태 변경은 edit() 같은 의미 있는 메서드로)");
+
+    /**
+     * 컨트롤러({@code @Controller}, {@code @RestController} 포함)의 HTTP 요청 매핑 메서드는 {@code ResponseEntity<ResponseDto<T>>}를 반환한다
+     * (공통 응답 형식). 타입 인자까지 확인한다. {@code @MessageMapping}(STOMP)은 요청 매핑이 아니라서 대상이 아니다.
+     * {@code @GetMapping} 등은 {@code @RequestMapping}의 메타 어노테이션이므로 직접 붙은 {@code @RequestMapping}과 함께 본다.
+     */
+    @ArchTest
+    static final ArchRule controllersReturnResponseDto =
+            methods().that().areDeclaredInClassesThat(isController())
+                    .and(isRequestMapping())
+                    .should(returnResponseEntityOfResponseDto())
+                    .as("컨트롤러의 HTTP 요청 매핑 메서드는 ResponseEntity<ResponseDto<...>>를 반환한다");
+
+    private static DescribedPredicate<JavaClass> isController() {
+        return DescribedPredicate.describe("@Controller 클래스",
+                type -> type.isAnnotatedWith(Controller.class) || type.isMetaAnnotatedWith(Controller.class));
+    }
+
+    private static DescribedPredicate<JavaMethod> isRequestMapping() {
+        return DescribedPredicate.describe("HTTP 요청 매핑 메서드",
+                method -> method.isAnnotatedWith(RequestMapping.class) || method.isMetaAnnotatedWith(RequestMapping.class));
+    }
+
+    private static ArchCondition<JavaMethod> returnResponseEntityOfResponseDto() {
+        return new ArchCondition<>("ResponseEntity<ResponseDto<...>>를 반환한다") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                if (!isResponseEntityOfResponseDto(method.getReturnType())) {
+                    events.add(SimpleConditionEvent.violated(method,
+                            method.getFullName() + " 반환 타입이 ResponseEntity<ResponseDto<...>>가 아니다: "
+                                    + method.getReturnType().getName() + " in " + method.getSourceCodeLocation()));
+                }
+            }
+        };
+    }
+
+    private static boolean isResponseEntityOfResponseDto(JavaType returnType) {
+        if (!(returnType instanceof JavaParameterizedType entity)
+                || !entity.toErasure().isEquivalentTo(ResponseEntity.class)
+                || entity.getActualTypeArguments().size() != 1) {
+            return false;
+        }
+        return entity.getActualTypeArguments().get(0).toErasure().isEquivalentTo(ResponseDto.class);
+    }
 
     private static LayeredArchitecture definedLayers() {
         LayeredArchitecture architecture = layeredArchitecture().consideringOnlyDependenciesInLayers();
