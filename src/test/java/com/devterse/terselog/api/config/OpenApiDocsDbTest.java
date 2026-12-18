@@ -37,7 +37,7 @@ class OpenApiDocsDbTest {
         // when, then
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security", empty()))
-                .andExpect(jsonPath("$.paths['/api/v1/posts/board/{boardId}'].get.security", empty()))
+                .andExpect(jsonPath("$.paths['/api/v1/boards/{boardId}/posts'].get.security", empty()))
                 .andExpect(jsonPath("$.paths['/api/v1/users/me'].get", not(hasKey("security"))));
     }
 

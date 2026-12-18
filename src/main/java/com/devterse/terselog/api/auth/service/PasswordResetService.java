@@ -11,6 +11,7 @@ import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,10 +56,22 @@ public class PasswordResetService {
                 properties.emailRequestLimit(), properties.requestWindow())) {
             throw AuthException.passwordResetRateLimited();
         }
-        userRepository.findByEmailAndDeletedFalse(email.strip()).ifPresent(user -> {
-            String token = tokenRepository.issue(user.getId(), user.getTokenVersion(), properties.tokenTtl());
-            mailer.send(user.getId(), user.getEmail(), token);   // 비동기(응답 시간으로 가입 여부가 드러나지 않게)
-        });
+        userRepository.findByEmailAndDeletedFalse(email.strip()).ifPresent(this::issueAndSend);
+    }
+
+    /**
+     * 토큰을 저장하고 메일을 보낸다. Redis 장애로 저장에 실패하면 메일을 보내지 않고 정상 반환한다
+     * (500을 주면 가입된 이메일만 응답이 달라져 가입 여부가 드러난다). Redis 접근 실패만 잡고 그 밖의 예외는 전파한다.
+     */
+    private void issueAndSend(User user) {
+        String token;
+        try {
+            token = tokenRepository.issue(user.getId(), user.getTokenVersion(), properties.tokenTtl());
+        } catch (DataAccessException e) {
+            log.warn("비밀번호 재설정 토큰 발급 실패로 메일을 보내지 않음: userId={}, 원인={}", user.getId(), e.getClass().getName(), e);
+            return;
+        }
+        mailer.send(user.getId(), user.getEmail(), token);   // 비동기(응답 시간으로 가입 여부가 드러나지 않게)
     }
 
     @Transactional

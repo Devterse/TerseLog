@@ -8,7 +8,7 @@ import lombok.Getter;
 
 // 형식(Pattern)은 검증하지 않는다(규칙 도입 전 회원). 길이만 제한해 과도한 입력이 DB 조회·Redis 키로 쓰이지 않게 한다
 @Getter
-public class AuthRequest {
+public class LoginRequest {
 
     @NotBlank(message = "username을 입력해주세요.")
     @Size(max = User.USERNAME_MAX_LENGTH, message = "username은 {max}자 이하로 입력해주세요.")
@@ -20,7 +20,7 @@ public class AuthRequest {
     private final String password;
 
     @Builder
-    public AuthRequest(String username, String password) {
+    public LoginRequest(String username, String password) {
         this.username = username;
         this.password = password;
     }

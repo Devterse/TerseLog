@@ -9,7 +9,7 @@ import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
-import com.devterse.terselog.api.auth.dto.request.AuthRequest;
+import com.devterse.terselog.api.auth.dto.request.LoginRequest;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -109,7 +109,7 @@ class AuthServiceTest {
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        var result = authService.login(new AuthRequest("alice", "pw"), IP, response);
+        var result = authService.login(new LoginRequest("alice", "pw"), IP, response);
 
         assertThat(result).isNotNull();
         ArgumentCaptor<RefreshTokenOwner> owner = ArgumentCaptor.forClass(RefreshTokenOwner.class);
@@ -137,7 +137,7 @@ class AuthServiceTest {
         given(jwtUtil.createAccessToken(anyLong(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
 
-        authService.login(new AuthRequest("alice", "pw"), IP, new MockHttpServletResponse());
+        authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse());
 
         verify(loginAttemptRepository).reset(key);
         verify(loginAttemptRepository).undoIpAttempt(IP);
@@ -158,7 +158,7 @@ class AuthServiceTest {
         given(userRepository.findById(1L)).willReturn(Optional.of(unverified));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "pw"), IP, response))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, response))
                 .isInstanceOfSatisfying(AuthException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.auth.constants.AuthCode.EMAIL_NOT_VERIFIED));
 
@@ -176,7 +176,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt("login:fail:name:ghost:ip:" + IP)).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
-        assertThatThrownBy(() -> authService.login(new AuthRequest(" Ghost ", "bad"), IP, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> authService.login(new LoginRequest(" Ghost ", "bad"), IP, new MockHttpServletResponse()))
                 .isInstanceOf(BadCredentialsException.class);
 
         verify(loginAttemptRepository, never()).reset(any());
@@ -192,7 +192,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
-        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "bad"), IP, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "bad"), IP, new MockHttpServletResponse()))
                 .isInstanceOf(BadCredentialsException.class);
 
         verify(loginAttemptRepository, never()).reset(any());
@@ -207,7 +207,7 @@ class AuthServiceTest {
         given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(false);
 
-        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "pw"), IP, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.LOGIN_LOCKED));
 
         verifyNoInteractions(authenticationManager, refreshTokenRepository);
@@ -220,7 +220,7 @@ class AuthServiceTest {
     void login_ipLocked_doesNotCountUserKey() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(false);
 
-        assertThatThrownBy(() -> authService.login(new AuthRequest("alice", "pw"), IP, new MockHttpServletResponse()))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.LOGIN_LOCKED));
 
         verify(loginAttemptRepository, never()).tryAttempt(any());

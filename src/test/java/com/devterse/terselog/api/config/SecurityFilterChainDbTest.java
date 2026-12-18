@@ -1,6 +1,9 @@
 package com.devterse.terselog.api.config;
 
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
+import com.devterse.terselog.api.board.constants.BoardWritePermission;
+import com.devterse.terselog.api.board.entity.Board;
+import com.devterse.terselog.api.board.repository.BoardRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -23,6 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -39,6 +43,7 @@ class SecurityFilterChainDbTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
     @Autowired JwtUtil jwtUtil;
+    @Autowired BoardRepository boardRepository;
 
     String userToken;
     String adminToken;
@@ -131,7 +136,7 @@ class SecurityFilterChainDbTest {
     @DisplayName("게시판·게시글 GET은 토큰 없이도 인증에 막히지 않는다")
     void publicGets_notBlocked() throws Exception {
         mockMvc.perform(get("/api/v1/boards")).andExpect(status().isOk());
-        mockMvc.perform(get("/api/v1/posts/board/999999999"))
+        mockMvc.perform(get("/api/v1/boards/999999999/posts"))
                 .andExpect(status().is(org.hamcrest.Matchers.not(401)))
                 .andExpect(status().is(org.hamcrest.Matchers.not(403)));
     }
@@ -139,9 +144,69 @@ class SecurityFilterChainDbTest {
     @Test
     @DisplayName("같은 경로라도 게시글 쓰기(POST)·삭제(DELETE)는 토큰이 없으면 401이다")
     void postWrites_requireAuth() throws Exception {
-        assertUnauthorized(mockMvc.perform(post("/api/v1/posts/board/1")
+        assertUnauthorized(mockMvc.perform(post("/api/v1/boards/1/posts")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"t\",\"content\":\"c\"}")));
         assertUnauthorized(mockMvc.perform(delete("/api/v1/posts/1")));
+    }
+
+    private Board saveBoard(BoardWritePermission permission) {
+        return boardRepository.saveAndFlush(Board.builder().name("b" + UUID.randomUUID().toString().substring(0, 8))
+                .description("d").writePermission(permission).build());
+    }
+
+    private static final String POST_BODY = "{\"title\":\"t\",\"content\":\"c\"}";
+
+    @Test
+    @DisplayName("일반 회원은 USER 게시판에 글을 등록할 수 있다(201, 게시판 ADMIN matcher보다 앞선 authenticated 규칙)")
+    void boardPost_user_createsInUserBoard_201() throws Exception {
+        Board board = saveBoard(BoardWritePermission.USER);
+
+        mockMvc.perform(post("/api/v1/boards/" + board.getId() + "/posts").header("Authorization", userToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(POST_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value(201));
+    }
+
+    @Test
+    @DisplayName("일반 회원이 ADMIN 전용 게시판에 글을 등록하면 403 p012다")
+    void boardPost_user_adminBoard_403() throws Exception {
+        Board board = saveBoard(BoardWritePermission.ADMIN);
+
+        mockMvc.perform(post("/api/v1/boards/" + board.getId() + "/posts").header("Authorization", userToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(POST_BODY))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("p012"))
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("일반 회원은 게시판 수정·삭제도 403 a013이다")
+    void boardWrites_user_403() throws Exception {
+        Board board = saveBoard(BoardWritePermission.USER);
+        String body = "{\"name\":\"x\",\"description\":\"d\",\"writePermission\":\"USER\"}";
+
+        mockMvc.perform(put("/api/v1/boards/" + board.getId()).header("Authorization", userToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a013"));
+        mockMvc.perform(delete("/api/v1/boards/" + board.getId()).header("Authorization", userToken))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a013"));
+    }
+
+    @Test
+    @DisplayName("비로그인이 게시판별 글 목록을 조회하면 200, 없는 게시판은 404 b003이다")
+    void boardPosts_publicList() throws Exception {
+        Board board = saveBoard(BoardWritePermission.USER);
+
+        mockMvc.perform(get("/api/v1/boards/" + board.getId() + "/posts")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/boards/999999999/posts"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("b003"));
+    }
+
+    @Test
+    @DisplayName("옛 URL(GET /api/v1/posts/board/1)은 404다")
+    void oldBoardPostsUrl_404() throws Exception {
+        mockMvc.perform(get("/api/v1/posts/board/1")).andExpect(status().isNotFound());
     }
 
     @Test

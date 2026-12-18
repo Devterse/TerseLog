@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.auth.controller;
 
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
-import com.devterse.terselog.api.auth.dto.request.ChangePassword;
+import com.devterse.terselog.api.auth.dto.request.PasswordChange;
 import com.devterse.terselog.api.auth.service.CredentialService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,7 +32,7 @@ public class CredentialController {
     // 비밀번호 변경
     @PatchMapping("/{id}/password")
     @Operation(summary = "비밀번호 변경", description = "본인만. 변경하면 기존 Access/Refresh Token이 모두 무효가 된다.")
-    public ResponseEntity<ResponseDto<Void>> changePassword(@PathVariable Long id, @Valid @RequestBody ChangePassword request) {
+    public ResponseEntity<ResponseDto<Void>> changePassword(@PathVariable Long id, @Valid @RequestBody PasswordChange request) {
         credentialService.changePassword(id, request);
         return ResponseEntity.ok(ResponseDto.of(USER_PW_UPDATED));
     }
