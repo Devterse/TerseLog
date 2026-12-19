@@ -133,9 +133,10 @@ public class CommentServiceImpl implements CommentService {
         postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
     }
 
-    //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다
+    //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다.
+    //작성자는 권한 확인에 id만 쓰므로 조인하지 않는다(LAZY 프록시의 id는 조회 없이 읽힌다)
     private Comment findComment(Long postId, Long commentId) {
-        return commentRepository.findCommentById(commentId)
+        return commentRepository.findById(commentId)
                 .filter(c -> c.getPost().getId().equals(postId))
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(CommentException::notFound);

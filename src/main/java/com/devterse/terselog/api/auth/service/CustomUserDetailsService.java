@@ -58,6 +58,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .username(user.getUsername())
                 .password(user.getPassword())
                 .tokenVersion(user.getTokenVersion())
+                .emailVerified(user.isEmailVerified())
                 .authorities(user.getRoles().stream()
                         .map(role -> new SimpleGrantedAuthority(AuthConstants.ROLE_PREFIX + role.name()))
                         .collect(Collectors.toSet()))
