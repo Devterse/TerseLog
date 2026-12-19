@@ -6,7 +6,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -27,7 +26,7 @@ public class EmailVerificationTokenRepository {
 
         /** 토큰을 발급한 이메일과 같은지(대소문자 무시) */
         public boolean issuedFor(String email) {
-            return emailHash.equals(hashEmail(email));
+            return emailHash.equals(OneTimeTokens.emailHash(email));
         }
     }
 
@@ -36,7 +35,7 @@ public class EmailVerificationTokenRepository {
     /** 새 토큰을 만들어 저장하고 원문을 돌려준다 */
     public String issue(Long userId, String email, Duration ttl) {
         String token = OneTimeTokens.newToken();
-        redisTemplate.opsForValue().set(key(token), userId + SEPARATOR + hashEmail(email), ttl);
+        redisTemplate.opsForValue().set(key(token), userId + SEPARATOR + OneTimeTokens.emailHash(email), ttl);
         return token;
     }
 
@@ -54,10 +53,6 @@ public class EmailVerificationTokenRepository {
         } catch (NumberFormatException e) {
             return Optional.empty();
         }
-    }
-
-    private static String hashEmail(String email) {
-        return OneTimeTokens.sha256Hex(email.strip().toLowerCase(Locale.ROOT));
     }
 
     private static String key(String token) {

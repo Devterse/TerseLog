@@ -26,6 +26,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -65,7 +66,7 @@ class PasswordResetRedisFailureDbTest {
         String s = UUID.randomUUID().toString().substring(0, 8);
         User user = userRepository.saveAndFlush(User.builder().username("f" + s).email(s + "@fail.test").nickname("f" + s)
                 .password(passwordEncoder.encode("oldpassword1")).roles(Set.of(Role.USER)).build());
-        given(tokenRepository.issue(anyLong(), anyInt(), any(Duration.class))).willThrow(new RedisConnectionFailureException("down"));
+        given(tokenRepository.issue(anyLong(), anyInt(), anyString(), any(Duration.class))).willThrow(new RedisConnectionFailureException("down"));
 
         // when
         MvcResult existing = requestReset(user.getEmail());
@@ -77,7 +78,7 @@ class PasswordResetRedisFailureDbTest {
         String existingBody = existing.getResponse().getContentAsString();
         assertThat(existingBody).contains("\"a017\"");
         assertThat(existingBody).isEqualTo(unknown.getResponse().getContentAsString());
-        verify(tokenRepository).issue(anyLong(), anyInt(), any(Duration.class));
+        verify(tokenRepository).issue(anyLong(), anyInt(), anyString(), any(Duration.class));
         verify(mailSender, never()).send(any(org.springframework.mail.SimpleMailMessage.class));
     }
 }

@@ -24,10 +24,12 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개.
 - 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지).
 - 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 센다(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
-- 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}"`(TTL `token-ttl` 30m)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
+- 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
 - SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`).
 - Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, 최대 3s)를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
-- 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르면 400(`a018`). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 초기화한다.
+- 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
+  - 이메일 바인딩 이유: 계정 변경(이메일 변경)은 세션을 유지하려고 tokenVersion을 올리지 않으므로, tokenVersion만 보면 이메일을 바꾼 뒤에도 바꾸기 전 링크가 유효했다. 그러면 ① 재설정 요청 → 이메일을 남의 주소로 변경 → 옛 링크로 확인해 확인하지 않은 새 이메일이 인증되고(확인은 이메일 인증으로도 본다), ② 옛 메일함을 빼앗긴 회원이 이메일을 바꿔도 바꾸기 전 링크로 비밀번호를 바꿔 계정을 가져갈 수 있었다. 이메일 대소문자만 바꾼 경우는 같은 이메일로 본다.
+  - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 초기화한다.
 - 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다.
 
 ## 가입 이메일 인증
