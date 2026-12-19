@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -37,7 +38,8 @@ public class ImageServiceImpl implements ImageService {
 
     /**
      * 이미지 업로드. 파일 크기는 multipart 설정(spring.servlet.multipart.max-file-size)이 먼저 막는다.
-     * 형식을 매직 바이트로 판별한 뒤 디코드·재인코딩해 메타데이터와 덧붙은 데이터를 지운 결과만 저장한다.
+     * 형식을 앞부분 매직 바이트로 판별한 뒤 디코드·재인코딩해 메타데이터와 덧붙은 데이터를 지운 결과만 저장한다.
+     * 파일 전체는 동시 디코드 차례(permit)를 얻은 뒤에 읽는다(대기 중인 요청의 원본이 힙에 쌓이지 않게, {@link ImageSanitizer}).
      * 회원별 업로드 한도는 저장할(재인코딩한) 크기로 센다. 원래 파일 이름은 쓰지 않고 UUID와 판별한 형식의 확장자로 저장한다.
      */
     @Override
@@ -50,9 +52,8 @@ public class ImageServiceImpl implements ImageService {
             throw ImageException.dailyLimitExceeded();
         }
 
-        byte[] original = readBytes(file);
-        ImageType type = ImageType.detect(original).orElseThrow(ImageException::unsupportedType);
-        byte[] sanitized = imageSanitizer.sanitize(original, type);
+        ImageType type = ImageType.detect(readHeader(file)).orElseThrow(ImageException::unsupportedType);
+        byte[] sanitized = imageSanitizer.sanitize(file, type);
 
         if (!quotaRepository.tryReserve(userId, sanitized.length)) {
             throw ImageException.dailyLimitExceeded();
@@ -127,9 +128,10 @@ public class ImageServiceImpl implements ImageService {
         }
     }
 
-    private byte[] readBytes(MultipartFile file) {
-        try {
-            return file.getBytes();
+    /** 형식 판별에 필요한 앞부분만 읽는다(파일 전체는 permit 안에서 읽는다) */
+    private byte[] readHeader(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(ImageType.SIGNATURE_LENGTH);
         } catch (IOException e) {
             log.error("업로드 파일 읽기 실패", e);
             throw ImageException.uploadFailed();
