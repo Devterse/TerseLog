@@ -30,10 +30,6 @@ public class JwtUtil {
     public record AccessTokenClaims(Long userId, int tokenVersion) {
     }
 
-    /** 인증 클레임과 만료 시각. 연결이 유지되는 동안 만료를 다시 확인해야 하는 곳(STOMP 세션)에서 쓴다 */
-    public record ExpiringAccessToken(AccessTokenClaims claims, Instant expiresAt) {
-    }
-
     public String createAccessToken(Long userId, String username, Set<String> roles, int tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
@@ -61,19 +57,6 @@ public class JwtUtil {
      */
     public AccessTokenClaims parseAccessToken(String token) throws JwtException {
         return toAccessTokenClaims(parseClaims(token));
-    }
-
-    /**
-     * {@link #parseAccessToken(String)}와 같이 검증하고 만료 시각(exp)도 함께 반환한다.
-     * exp 클레임이 없으면 JwtException 발생
-     */
-    public ExpiringAccessToken parseAccessTokenWithExpiry(String token) throws JwtException {
-        Claims claims = parseClaims(token);
-        Date expiration = claims.getExpiration();
-        if (expiration == null) {
-            throw new MalformedJwtException("exp 클레임이 없습니다.");
-        }
-        return new ExpiringAccessToken(toAccessTokenClaims(claims), expiration.toInstant());
     }
 
     private Claims parseClaims(String token) throws JwtException {

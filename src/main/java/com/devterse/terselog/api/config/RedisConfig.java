@@ -1,13 +1,9 @@
 package com.devterse.terselog.api.config;
 
-import com.devterse.terselog.api.chat.constants.ChatChannelType;
-import com.devterse.terselog.api.chat.redis.ChatRedisSubscriber;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.listener.PatternTopic;
-import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import tools.jackson.databind.ObjectMapper;
@@ -29,13 +25,5 @@ public class RedisConfig {
         redisTemplate.setHashKeySerializer(keySerializer);
         redisTemplate.setHashValueSerializer(valueSerializer);
         return redisTemplate;
-    }
-
-    @Bean
-    public RedisMessageListenerContainer container(RedisConnectionFactory connectionFactory, ChatRedisSubscriber redisSubscriber) {
-        RedisMessageListenerContainer container = new RedisMessageListenerContainer();
-        container.setConnectionFactory(connectionFactory);
-        container.addMessageListener(redisSubscriber, new PatternTopic(ChatChannelType.ROOM.getChannelPattern()));
-        return container;
     }
 }
