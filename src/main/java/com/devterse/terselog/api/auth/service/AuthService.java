@@ -13,12 +13,12 @@ import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
 import com.devterse.terselog.api.auth.security.CookieUtil;
-import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -48,7 +48,7 @@ public class AuthService {
 
     /**
      * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급.
-     * 비밀번호 비교에 쓴 해시와 같은 조회 결과(principal)의 tokenVersion으로 발급한다.
+     * 비밀번호 비교에 쓴 해시와 같은 조회 결과(principal)의 tokenVersion으로 발급하고, 이메일 인증 여부도 그 결과로 판단한다.
      * 다시 조회하면 비교 도중 비밀번호가 바뀐 경우 옛 비밀번호로 새 버전의 토큰을 받을 수 있다.
      * <p>
      * 시도는 비밀번호 비교 전에 두 키로 센다: 같은 IP의 전체 시도(IP 한도)와 같은 IP의 이 아이디 시도(회원 한도).
@@ -62,7 +62,7 @@ public class AuthService {
             throw AuthException.loginLocked();
         }
         // 있는 회원은 id로 센다(아이디 변형으로 잠금 우회 방지). 비밀번호 비교 전에 먼저 세서 동시 요청도 한도를 넘지 못한다
-        Long userId = userRepository.findByUsername(username).map(User::getId).orElse(null);
+        Long userId = userRepository.findIdByUsername(username).map(UserRepository.UserIdOnly::getId).orElse(null);
         String attemptKey = AttemptLimitRepository.key(userId, username, clientIp);
         if (!attemptLimitRepository.tryAttempt(attemptKey)) {
             // 비밀번호를 비교하지 않았으므로 IP 합계에서 되돌린다(잠긴 계정 재시도로 같은 IP의 다른 사용자까지 잠기지 않게)
@@ -77,8 +77,9 @@ public class AuthService {
         attemptLimitRepository.reset(attemptKey);
         attemptLimitRepository.undoIpAttempt(clientIp);
         CustomUserDetails principal = (CustomUserDetails) authentication.getPrincipal();
-        // 이메일을 인증하지 않은 회원은 토큰을 주지 않는다. 비밀번호가 맞은 뒤에만 알려 주므로 인증 여부로 계정 존재가 드러나지 않는다
-        if (!userRepository.findById(principal.getUserId()).map(User::isEmailVerified).orElse(false)) {
+        // 이메일을 인증하지 않은 회원은 토큰을 주지 않는다. 비밀번호가 맞은 뒤에만 알려 주므로 인증 여부로 계정 존재가 드러나지 않는다.
+        // 인증 여부도 비밀번호 비교에 쓴 같은 조회 결과(principal)로 판단한다(tokenVersion과 같은 이유, 다시 조회하지 않는다)
+        if (!principal.isEmailVerified()) {
             throw AuthException.emailNotVerified();
         }
         return issueTokens(principal, Instant.now(), response);
@@ -91,7 +92,7 @@ public class AuthService {
      * 회원이 없으면(탈퇴와 경쟁한 토큰) 계정 존재 여부를 드러내지 않도록 404 대신 같은 401로 응답한다.
      * <p>
      * 폐기한 토큰은 {@code refresh:used:{token}}으로 표시하고, 표시된 토큰이 grace 뒤에 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
-     * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL 직후에 남기고, 이후 검증에 실패하면 지운다.
+     * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL과 같은 Lua 실행 안에서 남기고, 이후 검증에 실패하면 지운다.
      * 최초 로그인 시각(세션 시작)은 로테이션해도 유지하고, {@code app.jwt.refresh-absolute-max}가 지나면 재로그인하게 한다.
      * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(새 Path와 옛 {@code /} 모두).
      * 단, grace 안의 재사용(동시 갱신)은 쿠키를 지우지 않는다. 먼저 성공한 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게 한다.
@@ -112,15 +113,26 @@ public class AuthService {
         if (refreshToken == null) {
             throw AuthException.refreshTokenInvalid();
         }
-        // GETDEL로 조회와 폐기를 한 번에 처리해, 같은 토큰의 동시 요청 중 하나만 성공한다
-        Optional<RefreshTokenOwner> found = refreshTokenRepository.deleteAndGetOwner(refreshToken);
+        // GETDEL로 조회와 폐기를 한 번에 처리해, 같은 토큰의 동시 요청 중 하나만 성공한다.
+        // 폐기 표시도 같은 Lua 실행 안에서 남긴다. 따로 남기면 그 사이 같은 쿠키로 온 동시 요청이 값도 표시도 못 보고
+        // 일반 401로 쿠키를 지워, 먼저 성공한 요청이 심은 새 쿠키까지 지운다
+        Instant now = Instant.now();
+        Optional<RefreshTokenOwner> found;
+        try {
+            found = refreshTokenRepository.rotateAndGetOwner(refreshToken, now, jwtUtil.getRefreshTtl());
+        } catch (DataAccessException e) {
+            // 스크립트는 Redis에서 실행됐는데 응답만 잃었을 수 있다(타임아웃). 표시가 남으면 grace 뒤 재시도를 재사용으로 판단해
+            // 현재 세션까지 끊으므로 지운다. 요청은 그대로 실패시킨다(Refresh는 fail-closed)
+            clearRotatedMark(refreshToken, e);
+            throw e;
+        }
         if (found.isEmpty()) {
             Optional<RotatedToken> rotated = refreshTokenRepository.findRotated(refreshToken);
             if (rotated.isEmpty()) {
                 throw AuthException.refreshTokenInvalid();
             }
             // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
-            if (Instant.now().isBefore(rotated.get().rotatedAt().plus(jwtConfig.getRefreshReuseGrace()))) {
+            if (now.isBefore(rotated.get().rotatedAt().plus(jwtConfig.getRefreshReuseGrace()))) {
                 return Optional.empty();
             }
             // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
@@ -130,10 +142,6 @@ public class AuthService {
             throw AuthException.refreshTokenReused();
         }
         RefreshTokenOwner owner = found.get();
-        Instant now = Instant.now();
-        // 폐기 표시는 GETDEL 바로 뒤에 남긴다. 검증(DB 조회) 뒤에 남기면 그 사이 같은 쿠키로 온 동시 요청이 표시를 못 보고
-        // 일반 401로 쿠키를 지워, 먼저 성공한 요청이 심은 새 쿠키까지 지운다
-        refreshTokenRepository.markRotated(refreshToken, new RotatedToken(owner.userId(), now), jwtUtil.getRefreshTtl());
         try {
             CustomUserDetails user = loadValidUser(owner, now);
             return Optional.of(issueTokens(user, owner.sessionStartedAt(), response));

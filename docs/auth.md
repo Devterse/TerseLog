@@ -9,7 +9,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남긴다.
   - 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015).
   - grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게).
-  - 폐기 표시(`refresh:used`)는 GETDEL 바로 뒤에 남기고(검증 중 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게).
+  - 폐기 표시(`refresh:used`)는 GETDEL과 **같은 Lua 실행 안에서** 남기고(`RefreshTokenRepository.rotateAndGetOwner`, 두 명령 사이나 검증 중에 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). 값 형식이 깨진 토큰은 Lua가 형식을 확인해 표시를 남기지 않고 401(a007)이다. 표시를 남긴 뒤의 회원 Set SREM 실패는 warn만 남기고 로테이션을 계속한다(예외로 나가면 표시가 지워지지 않아 grace 뒤 재시도가 재사용으로 판정된다). 스크립트 호출 자체가 Redis 오류로 실패하면(실행됐는데 응답만 잃었을 수 있다) 표시를 지우고 요청은 실패시킨다(fail-closed). 로그아웃은 표시 없이 GETDEL만 한다.
 - `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
 - `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다.
 - 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다.
@@ -29,12 +29,13 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, 최대 3s)를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
 - 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
   - 이메일 바인딩 이유: 계정 변경(이메일 변경)은 세션을 유지하려고 tokenVersion을 올리지 않으므로, tokenVersion만 보면 이메일을 바꾼 뒤에도 바꾸기 전 링크가 유효했다. 그러면 ① 재설정 요청 → 이메일을 남의 주소로 변경 → 옛 링크로 확인해 확인하지 않은 새 이메일이 인증되고(확인은 이메일 인증으로도 본다), ② 옛 메일함을 빼앗긴 회원이 이메일을 바꿔도 바꾸기 전 링크로 비밀번호를 바꿔 계정을 가져갈 수 있었다. 이메일 대소문자만 바꾼 경우는 같은 이메일로 본다.
-  - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 초기화한다.
+  - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 **커밋 후** 초기화한다(롤백되면 풀지 않음. Redis 접근 실패는 warn 로그(userId·예외 클래스명)만 남기고 재설정은 성공으로 끝나며, 잠금은 TTL로 풀린다).
+- 한계(응답 시간): 메일은 비동기지만, 계정이 있을 때만 토큰 저장(Redis SET)과 회원 roles 조회(EAGER)를 동기로 해 응답 시간이 약 1ms 다를 수 있다(추정, IP·이메일 횟수 제한 때문에 반복 측정으로 구분하기 어렵다). 인증 메일 재발송도 같다(인증이 필요한 계정일 때만 토큰 저장). 횟수 제한으로 대량 조회를 막고 감수한다.
 - 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다.
 
 ## 가입 이메일 인증
 - `EmailVerificationService`·`EmailVerificationController`, `/api/v1/auth/email-verification` 공개, `app.email-verification.*`.
-- `User.emailVerified`(V6, 기존 회원은 true로 채움)가 false면 로그인은 비밀번호 확인 **뒤에** 403(`a022`)이다(인증 여부로 계정 존재가 드러나지 않게, 시도 기록은 성공처럼 정리).
+- `User.emailVerified`(V6, 기존 회원은 true로 채움)가 false면 로그인은 비밀번호 확인 **뒤에** 403(`a022`)이다(인증 여부로 계정 존재가 드러나지 않게, 시도 기록은 성공처럼 정리). 인증 여부는 비밀번호 비교에 쓴 같은 조회 결과(`CustomUserDetails.emailVerified`)로 판단하고 회원을 다시 조회하지 않는다(토큰 인증은 이 값을 보지 않는다).
 - 가입은 미인증으로 저장하고 user가 `UserJoinedEvent`만 발행하면, auth가 같은 트랜잭션의 동기 리스너(`MANDATORY`)로 받아 **커밋 후**(`afterCommit`) 토큰 발급 + `@Async` 메일을 보낸다(롤백되면 안 보냄, 커밋 후 실패는 로그만).
 - 토큰은 비밀번호 재설정과 같은 방식(`OneTimeTokens`: 256비트, SHA-256 해시만 Redis `emailverify:token:{hash}` → `"{userId}:{이메일(소문자) SHA-256}"`, TTL `token-ttl` 24h, GETDEL 1회용)이고, 발급 뒤 이메일을 바꿨으면 400(`a025`).
 - 재발송(`{email}`)은 가입·인증 여부와 관계없이 같은 200(`a023`), IP·이메일 고정 창 제한(429 `a026`), 메일 설정이 없으면 503(`a027`).
@@ -50,7 +51,8 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
   - 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다.
   - 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다.
 - 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다.
-- IP는 컨트롤러가 `getRemoteAddr()`로 넘긴다.
+- IP는 컨트롤러가 `getRemoteAddr()`로 넘기고, 키에 넣을 때 `common.web.ClientIp.normalize`로 정규화한다(앞뒤 공백 제거, 비면 `unknown`. 가입·재설정·인증 메일 재발송 횟수 제한도 같은 도구를 쓴다).
+- 로그인 한 번의 회원 조회: 잠금 키용 id(`UserRepository.findIdByUsername`, id만) → 비밀번호 비교용 회원(`CustomUserDetailsService.loadUserByUsername`, roles 포함). 미인증 확인은 두 번째 결과를 쓴다. 한계(응답 시간): 없는 회원은 roles 조회가 없어 있는 회원만 쿼리가 한 번 더 나간다(1ms 미만 차이로 추정, 응답 시간은 bcrypt 비교가 지배적이고 두 경우 모두 비교한다).
 - TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다.
 - 로그인 요청(`LoginRequest`)은 길이 상한만 검증한다.
 - Redis 장애 시 로그인은 실패한다(fail-closed, `CLAUDE.md` "Redis 장애 정책").

@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -70,15 +71,18 @@ class AuthServiceTest {
                 refreshTokenRepository, loginAttemptRepository, userRepository, sessionRevocationService);
     }
 
-    private User registered(Long id) {
-        User u = User.builder().username("alice").email("a@a.com").password("pw").emailVerified(true).build();
-        org.springframework.test.util.ReflectionTestUtils.setField(u, "id", id);
-        return u;
-    }
-
     private CustomUserDetails user(int tokenVersion) {
         return new CustomUserDetails(1L, "alice", "enc",
-                List.of(new SimpleGrantedAuthority("ROLE_USER")), tokenVersion);
+                List.of(new SimpleGrantedAuthority("ROLE_USER")), tokenVersion, true);
+    }
+
+    private CustomUserDetails unverifiedUser() {
+        return new CustomUserDetails(1L, "alice", "enc",
+                List.of(new SimpleGrantedAuthority("ROLE_USER")), 0, false);
+    }
+
+    private static UserRepository.UserIdOnly idOnly(Long id) {
+        return () -> id;
     }
 
     private void stubIssue() {
@@ -105,7 +109,6 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(anyString())).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(userRepository.findById(1L)).willReturn(Optional.of(registered(1L)));
         given(jwtUtil.createAccessToken(eq(1L), eq("alice"), eq(Set.of("USER")), eq(4))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -130,11 +133,10 @@ class AuthServiceTest {
         CustomUserDetails principal = user(0);
         String key = "login:fail:user:1:ip:" + IP;
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
+        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(userRepository.findById(1L)).willReturn(Optional.of(registered(1L)));
         given(jwtUtil.createAccessToken(anyLong(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
 
@@ -147,16 +149,13 @@ class AuthServiceTest {
     @Test
     @DisplayName("비밀번호가 맞아도 이메일을 인증하지 않았으면 a022(403)이고 토큰을 발급하지 않는다(시도 기록은 성공처럼 정리)")
     void login_emailNotVerified() {
-        CustomUserDetails principal = user(0);
+        CustomUserDetails principal = unverifiedUser();
         String key = "login:fail:user:1:ip:" + IP;
-        User unverified = User.builder().username("alice").email("a@a.com").password("pw").build();
-        org.springframework.test.util.ReflectionTestUtils.setField(unverified, "id", 1L);
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(unverified));
+        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(userRepository.findById(1L)).willReturn(Optional.of(unverified));
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, response))
@@ -166,6 +165,7 @@ class AuthServiceTest {
         verify(loginAttemptRepository).reset(key);
         verify(loginAttemptRepository).undoIpAttempt(IP);
         verifyNoInteractions(jwtUtil, refreshTokenRepository);
+        verify(userRepository, never()).findById(any());
         assertThat(response.getHeaders("Set-Cookie")).isEmpty();
     }
 
@@ -173,7 +173,7 @@ class AuthServiceTest {
     @DisplayName("회원이 없으면 정규화한 입력값+IP 키로 세고, 인증 실패 시 초기화·IP 되돌리기를 하지 않는다")
     void login_unknownUser_usesNameKey() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername(" Ghost ")).willReturn(Optional.empty());
+        given(userRepository.findIdByUsername(" Ghost ")).willReturn(Optional.empty());
         given(loginAttemptRepository.tryAttempt("login:fail:name:ghost:ip:" + IP)).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
@@ -189,7 +189,7 @@ class AuthServiceTest {
     @DisplayName("비밀번호가 틀리면 같은 예외를 그대로 던지고 초기화·IP 되돌리기를 하지 않는다")
     void login_badCredentials() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
+        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
@@ -205,7 +205,7 @@ class AuthServiceTest {
     @DisplayName("회원 키가 잠겼으면 인증을 시도하지 않고 LOGIN_LOCKED(429)로 거부하며, 비교하지 않은 시도는 IP 합계에서 되돌린다")
     void login_userKeyLocked() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
+        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(false);
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse()))
@@ -233,7 +233,7 @@ class AuthServiceTest {
     @DisplayName("refresh는 토큰을 폐기 표시하고, 세션 시작을 유지한 새 owner를 저장하며 쿠키 maxAge는 TTL 초 단위다")
     void refresh_rotates() {
         Instant start = secondsAgo(Duration.ofDays(1));
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 5, start)));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 5, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
         given(jwtUtil.createAccessToken(eq(1L), eq("alice"), eq(Set.of("USER")), eq(5))).willReturn("access");
         stubIssue();
@@ -243,9 +243,7 @@ class AuthServiceTest {
 
         assertThat(result).isNotNull();
         verify(refreshTokenRepository).save("new", new RefreshTokenOwner(1L, 5, start), Duration.ofDays(7));
-        ArgumentCaptor<RotatedToken> rotated = ArgumentCaptor.forClass(RotatedToken.class);
-        verify(refreshTokenRepository).markRotated(eq("old"), rotated.capture(), eq(Duration.ofDays(7)));
-        assertThat(rotated.getValue().userId()).isEqualTo(1L);
+        verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(Instant.class), eq(Duration.ofDays(7)));
         assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
         assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new").contains("Max-Age=604800");
     }
@@ -254,7 +252,7 @@ class AuthServiceTest {
     @DisplayName("절대 만료까지 남은 시간이 Refresh TTL보다 짧으면 토큰 TTL과 쿠키 Max-Age를 그 시간 이하로 줄인다")
     void refresh_ttlCappedByAbsoluteExpiry() {
         Instant start = secondsAgo(ABSOLUTE_MAX.minusHours(1));
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
@@ -274,7 +272,7 @@ class AuthServiceTest {
     @DisplayName("세션 시작 후 절대 만료가 지났으면 REFRESH_TOKEN_INVALID(401)이고 새 토큰을 저장하지 않는다")
     void refresh_absoluteExpired() {
         Instant start = secondsAgo(ABSOLUTE_MAX.plusSeconds(1));
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
@@ -283,14 +281,14 @@ class AuthServiceTest {
         verify(refreshTokenRepository, never()).save(anyString(), any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         InOrder order = inOrder(refreshTokenRepository);
-        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
     @DisplayName("refresh owner 버전 0, DB 버전 1이면 REFRESH_TOKEN_INVALID(401)이고 저장하지 않는다")
     void refresh_versionMismatch() {
-        given(refreshTokenRepository.deleteAndGetOwner("old"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
 
@@ -300,14 +298,14 @@ class AuthServiceTest {
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         verify(jwtUtil, never()).createRefreshToken();
         InOrder order = inOrder(refreshTokenRepository);
-        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
     @DisplayName("refresh 중 회원이 없으면(UserException) REFRESH_TOKEN_INVALID(401)이고 저장하지 않는다")
     void refresh_userGone_401() {
-        given(refreshTokenRepository.deleteAndGetOwner("old"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willThrow(com.devterse.terselog.api.user.exception.UserException.notFound());
 
@@ -317,28 +315,28 @@ class AuthServiceTest {
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         verify(jwtUtil, never()).createRefreshToken();
         InOrder order = inOrder(refreshTokenRepository);
-        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
     @DisplayName("검증·발급에 성공하면 폐기 표시를 지우지 않는다")
     void refresh_success_keepsRotatedMark() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
 
         authService.refreshAccessToken("old", new MockHttpServletResponse());
 
-        verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         verify(refreshTokenRepository, never()).deleteRotated(any());
     }
 
     @Test
     @DisplayName("새 토큰 저장(save)에서 예외가 나면 폐기 표시를 지우고 같은 예외를 다시 던진다")
     void refresh_saveFails_clearsMarkAndRethrows() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
@@ -349,14 +347,14 @@ class AuthServiceTest {
                 .isSameAs(redisDown);
 
         InOrder order = inOrder(refreshTokenRepository);
-        order.verify(refreshTokenRepository).markRotated(eq("old"), any(), any());
+        order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
 
     @Test
     @DisplayName("폐기 표시 삭제가 예외를 던져도 원래 401(a007)이 그대로 응답된다")
     void refresh_deleteRotatedFails_keepsOriginal401() {
-        given(refreshTokenRepository.deleteAndGetOwner("old"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
         doThrow(new RuntimeException("redis down")).when(refreshTokenRepository).deleteRotated("old");
@@ -371,9 +369,52 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("폐기 표시를 남긴 뒤 회원 Set 제거가 Redis 오류로 실패해도 로테이션은 성공하고 새 토큰을 발급한다")
+    void refresh_sremFails_stillRotates() {
+        org.springframework.data.redis.core.StringRedisTemplate template = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        org.springframework.data.redis.core.SetOperations<String, String> setOps = mock(org.springframework.data.redis.core.SetOperations.class);
+        org.springframework.data.redis.core.ValueOperations<String, String> valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
+        given(template.opsForSet()).willReturn(setOps);
+        given(template.opsForValue()).willReturn(valueOps);
+        given(template.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willAnswer(inv -> {
+                    var script = (org.springframework.data.redis.core.script.RedisScript<?>) inv.getArgument(0);
+                    return script.getResultType() == String.class ? "1:0:" + Instant.now().getEpochSecond() : 0L;
+                });
+        given(setOps.remove("refresh:user:1", "old")).willThrow(new RedisConnectionFailureException("down"));
+        RefreshTokenRepository realRepository = new RefreshTokenRepository(template);
+        AuthService service = new AuthService(jwtUtil, jwtConfig, customUserDetailsService, authenticationManager,
+                realRepository, loginAttemptRepository, userRepository, sessionRevocationService);
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
+        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        stubIssue();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        var result = service.refreshAccessToken("old", response);
+
+        assertThat(result).isNotNull();
+        assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new");
+        verify(template, never()).delete(anyString());
+    }
+
+    @Test
+    @DisplayName("로테이션 스크립트 호출이 Redis 오류로 실패하면 남았을 수 있는 폐기 표시를 지우고 요청은 실패한다")
+    void refresh_rotateScriptFails_clearsMarkAndFails() {
+        RedisConnectionFailureException failure = new RedisConnectionFailureException("timeout");
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willThrow(failure);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        assertThatThrownBy(() -> authService.refreshAccessToken("old", response)).isSameAs(failure);
+
+        verify(refreshTokenRepository).deleteRotated("old");
+        verify(refreshTokenRepository, never()).findRotated(any());
+        verify(sessionRevocationService, never()).revokeAllSessionsOrDeleteRefresh(any());
+    }
+
+    @Test
     @DisplayName("폐기 직후(grace 안) 같은 토큰이 다시 오면 a007만 응답하고 회원의 토큰을 일괄 삭제하지 않는다")
     void refresh_reuseWithinGrace() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minusSeconds(1))));
 
@@ -382,14 +423,13 @@ class AuthServiceTest {
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
-        verify(refreshTokenRepository, never()).markRotated(anyString(), any(), any());
         assertThat(response.getHeaders("Set-Cookie")).as("grace 안 동시 갱신은 쿠키를 지우지 않는다").isEmpty();
     }
 
     @Test
     @DisplayName("grace가 지난 뒤 폐기된 토큰이 다시 오면 탈취로 보고 일괄 삭제 후 a015(401)로 응답한다")
     void refresh_reuseAfterGrace() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minus(GRACE).minusSeconds(1))));
 
@@ -407,7 +447,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("grace 안의 재사용·모르는 토큰은 세션 무효화를 하지 않는다")
     void refresh_noRevokeWithinGraceOrUnknown() {
-        given(refreshTokenRepository.deleteAndGetOwner(anyString())).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(anyString(), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("recent"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now())));
         given(refreshTokenRepository.findRotated("unknown")).willReturn(Optional.empty());
@@ -423,14 +463,14 @@ class AuthServiceTest {
     @Test
     @DisplayName("refresh가 401(a007·a015·버전 불일치·절대 만료)이면 쓸 수 없는 쿠키를 삭제한다")
     void refresh_401_clearsCookies() {
-        given(refreshTokenRepository.deleteAndGetOwner("none")).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(eq("none"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("none")).willReturn(Optional.empty());
-        given(refreshTokenRepository.deleteAndGetOwner("old-version"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old-version"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
-        given(refreshTokenRepository.deleteAndGetOwner("expired"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("expired"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 1, secondsAgo(ABSOLUTE_MAX.plusDays(1)))));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
-        given(refreshTokenRepository.deleteAndGetOwner("reused")).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(eq("reused"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("reused"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minus(GRACE).minusSeconds(1))));
 
@@ -448,7 +488,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("refresh가 성공하면 삭제 쿠키가 아니라 새 쿠키(첫 번째)가 발급된다")
     void refresh_success_doesNotClearNewCookie() {
-        given(refreshTokenRepository.deleteAndGetOwner("old")).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
         stubIssue();
@@ -462,7 +502,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("폐기 표시도 없는 모르는 토큰은 a007이고 일괄 삭제하지 않는다")
     void refresh_unknownToken() {
-        given(refreshTokenRepository.deleteAndGetOwner("bad")).willReturn(Optional.empty());
+        given(refreshTokenRepository.rotateAndGetOwner(eq("bad"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("bad")).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.refreshAccessToken("bad", new MockHttpServletResponse()))
@@ -474,7 +514,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("같은 refresh 토큰으로 바로 두 번 호출하면 두 번째는 REFRESH_TOKEN_INVALID(grace 안)")
     void refresh_secondCallFails() {
-        given(refreshTokenRepository.deleteAndGetOwner("old"))
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any()))
                 .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now()))).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(1L, Instant.now())));
@@ -505,7 +545,7 @@ class AuthServiceTest {
         authService.logout("tok", response);
 
         verify(refreshTokenRepository).deleteAndGetOwner("tok");
-        verify(refreshTokenRepository, never()).markRotated(any(), any(), any());
+        verify(refreshTokenRepository, never()).rotateAndGetOwner(any(), any(), any());
         List<String> cookies = response.getHeaders("Set-Cookie");
         assertThat(cookies).hasSize(1);
         assertThat(cookies.get(0)).contains("Path=/api/v1/auth").contains("Max-Age=0");
@@ -557,7 +597,7 @@ class AuthServiceTest {
     @DisplayName("Redis 장애로 회원 시도를 못 세면 로그인은 실패하고 비밀번호 검증·토큰 발급을 하지 않는다")
     void login_redisDown_userAttempt_failsClosed() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
+        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 

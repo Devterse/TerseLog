@@ -3,6 +3,7 @@ package com.devterse.terselog.api.auth.repository;
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -26,7 +27,7 @@ import java.util.stream.IntStream;
  *       TTL은 저장한 토큰의 TTL이 집합의 남은 TTL보다 길 때만 늘린다(줄이지 않는다). 절대 만료가 가까운 세션의 토큰은 TTL이 짧아
  *       최근 토큰이 가장 늦게 만료된다는 보장이 없으므로, 집합 TTL은 지금까지 저장한 토큰 중 가장 늦은 만료 이상으로 유지한다.</li>
  *   <li>{@code refresh:used:{token}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).
- *       GETDEL 직후에 남기고, 이후 검증에 실패하면 지운다.</li>
+ *       GETDEL과 같은 Lua 실행 안에서 남기고({@link #rotateAndGetOwner}), 이후 검증에 실패하면 지운다.</li>
  * </ul>
  */
 @Slf4j
@@ -44,6 +45,23 @@ public class RefreshTokenRepository {
             end
             return current
             """, Long.class);
+
+    // 로테이션: 토큰 값을 GETDEL하고, 값이 RefreshTokenOwner 형식("{userId}:{tokenVersion}:{세션 시작 epoch초}", 부호 허용 정수 셋)이면
+    // 같은 실행 안에서 폐기 표시(refresh:used)를 남기고 값을 돌려준다. 표시 값은 RotatedToken 형식("{userId}:{폐기 epoch밀리초}")이다.
+    // 값이 없으면 nil, 형식이 깨졌으면 표시 없이 빈 문자열이다(Java에서 표시를 지우는 왕복과 그 실패 틈을 두지 않는다).
+    // 두 명령 사이에 같은 토큰으로 온 동시 요청이 값도 표시도 못 보고 일반 401(쿠키 삭제)이 되는 틈을 없앤다
+    private static final RedisScript<String> ROTATE_SCRIPT = new DefaultRedisScript<>("""
+            local value = redis.call('GETDEL', KEYS[1])
+            if not value then
+                return nil
+            end
+            local userId = string.match(value, '^([+-]?%d+):[+-]?%d+:[+-]?%d+$')
+            if not userId then
+                return ''
+            end
+            redis.call('SET', KEYS[2], userId .. ':' .. ARGV[1], 'PX', ARGV[2])
+            return value
+            """, String.class);
 
     private final StringRedisTemplate redisTemplate;
 
@@ -74,13 +92,9 @@ public class RefreshTokenRepository {
         }
     }
 
-    /** 로테이션으로 폐기된 토큰의 소유 회원과 폐기 시각 */
+    /** 로테이션으로 폐기된 토큰의 소유 회원과 폐기 시각. 값({@code userId:rotatedAtEpochMilli})은 ROTATE_SCRIPT가 만든다 */
     public record RotatedToken(Long userId, Instant rotatedAt) {
         private static final String SEPARATOR = ":";
-
-        private String toValue() {
-            return userId + SEPARATOR + rotatedAt.toEpochMilli();
-        }
 
         private static Optional<RotatedToken> parse(String value) {
             String[] parts = value.split(SEPARATOR, -1);
@@ -129,11 +143,43 @@ public class RefreshTokenRepository {
     }
 
     /**
-     * 로테이션으로 폐기한 토큰을 표시한다. 같은 토큰이 다시 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다.
-     * TTL은 Refresh TTL과 같게 둔다(그 뒤에는 원래 토큰도 만료됐을 시점이라 표시가 필요 없다).
+     * 로테이션용 조회·삭제. {@link #deleteAndGetOwner}처럼 GETDEL로 한 요청만 값을 받고, 값이 있으면 같은 Lua 실행 안에서
+     * 폐기 표시({@code refresh:used:{token}} → {@code "{userId}:{rotatedAt epoch밀리초}"}, TTL {@code usedTtl})를 남긴다.
+     * 같은 토큰이 다시 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다. TTL은 Refresh TTL과 같게 둔다
+     * (그 뒤에는 원래 토큰도 만료됐을 시점이라 표시가 필요 없다).
+     * 값의 형식이 맞지 않으면 표시를 남기지 않고 빈 값을 돌려준다(표시 없이 무효 처리하던 동작과 같게).
+     * <p>
+     * 표시를 남긴 뒤에는 Redis 오류로 예외를 던지지 않는다. 호출한 쪽은 예외면 표시를 지우지 못하므로, 남은 표시 때문에
+     * grace 뒤 재시도가 재사용으로 판정되어 모든 세션이 끊길 수 있다. 회원 Set의 SREM은 실패해도 해가 없다
+     * (토큰 값은 이미 지웠고, Set 멤버는 다음 저장의 만료 멤버 정리와 Set TTL로 사라진다).
      */
-    public void markRotated(String refreshToken, RotatedToken rotated, Duration ttl) {
-        redisTemplate.opsForValue().set(usedKey(refreshToken), rotated.toValue(), ttl);
+    public Optional<RefreshTokenOwner> rotateAndGetOwner(String refreshToken, Instant rotatedAt, Duration usedTtl) {
+        String value = redisTemplate.execute(ROTATE_SCRIPT, List.of(tokenKey(refreshToken), usedKey(refreshToken)),
+                String.valueOf(rotatedAt.toEpochMilli()), String.valueOf(usedTtl.toMillis()));
+        if (value == null) {
+            return Optional.empty();
+        }
+        if (value.isEmpty()) {
+            log.warn("Refresh Token 값 형식 오류로 무효 처리");
+            return Optional.empty();
+        }
+        Optional<RefreshTokenOwner> owner = RefreshTokenOwner.parse(value);
+        if (owner.isEmpty()) {
+            // Lua 형식 검사는 통과했지만 범위를 넘는 값(정수 범위 초과 등). 우리가 쓴 값에는 없으므로 표시만 지우고 무효로 본다
+            log.warn("Refresh Token 값 형식 오류로 무효 처리");
+            try {
+                deleteRotated(refreshToken);
+            } catch (DataAccessException e) {
+                log.warn("Refresh Token 폐기 표시 삭제 실패: {}", e.getClass().getSimpleName());
+            }
+            return owner;
+        }
+        try {
+            redisTemplate.opsForSet().remove(userKey(owner.get().userId()), refreshToken);
+        } catch (DataAccessException e) {
+            log.warn("Refresh Token 회원 Set 제거 실패(로테이션은 계속): userId={}, 원인={}", owner.get().userId(), e.getClass().getSimpleName());
+        }
+        return owner;
     }
 
     /** 폐기 표시 삭제. 표시한 뒤 검증(회원·버전·절대 만료)에 실패해 로테이션하지 못한 토큰에 쓴다 */
