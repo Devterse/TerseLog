@@ -27,6 +27,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -43,6 +46,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -191,10 +195,9 @@ class PostServiceImplTest {
     }
 
     @Test
-    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, 읽은 뒤 마지막에 조회수를 올리며 응답 조회수는 읽은 값+1이다")
-    void get_firstView_incrementsViewCountLast() {
-        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.incrementViewCount(100L)).willReturn(1);
+    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, 응답 조회수는 DB 값 + 반환된 증가분(이번 조회 포함)이다")
+    void get_firstView_addsPending() {
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
 
         var response = postService.get(100L, "1.2.3.4");
@@ -203,31 +206,60 @@ class PostServiceImplTest {
         assertThat(response.getViewCnt()).isEqualTo(6);
         InOrder order = inOrder(postRepository, postViewRepository);
         order.verify(postRepository).findDetailById(100L);
-        order.verify(postViewRepository).markViewed(100L, "ip:1.2.3.4");
-        order.verify(postRepository).incrementViewCount(100L);
+        order.verify(postViewRepository).recordView(100L, "ip:1.2.3.4");
         verify(postRepository, never()).existsById(any());
+    }
+
+    @Test
+    @DisplayName("중복 조회도 DB 값 + 아직 반영되지 않은 증가분을 응답한다")
+    void get_repeatView_returnsDbPlusPending() {
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(3L);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        var response = postService.get(100L, "1.2.3.4");
+
+        assertThat(response.getViewCnt()).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("Redis 장애(recordView가 0)면 DB 값 그대로 응답한다")
+    void get_redisDown_returnsDbValue() {
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(0L);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        var response = postService.get(100L, "1.2.3.4");
+
+        assertThat(response.getViewCnt()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("get은 DB에 조회수를 더하지 않는다(Redis에만 쌓는다)")
+    void get_doesNotWriteViewCountToDb() {
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        postService.get(100L, "1.2.3.4");
+
+        verify(postRepository, never()).addViewCount(any(), anyInt());
     }
 
     @Test
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
-        given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
-        given(postRepository.incrementViewCount(100L)).willReturn(1);
+        given(postViewRepository.recordView(100L, "user:7")).willReturn(1L);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
         TestAuth.login(7L, Role.USER);
 
         postService.get(100L, "1.2.3.4");
 
-        verify(postViewRepository).markViewed(100L, "user:7");
-        verify(postRepository).incrementViewCount(100L);
+        verify(postViewRepository).recordView(100L, "user:7");
     }
 
     @Test
-    @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true이고 첫 조회의 증가된 조회수와 함께 반영된다")
+    @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true이고 DB 값 + 증가분이 응답된다")
     void get_loginUser_liked() {
         // given
-        given(postViewRepository.markViewed(100L, "user:7")).willReturn(true);
-        given(postRepository.incrementViewCount(100L)).willReturn(1);
+        given(postViewRepository.recordView(100L, "user:7")).willReturn(1L);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(2)));
         given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
         TestAuth.login(7L, Role.USER);
@@ -243,7 +275,7 @@ class PostServiceImplTest {
     @Test
     @DisplayName("비로그인 조회는 좋아요 여부를 조회하지 않고 liked=false다")
     void get_anonymous_notLiked() {
-        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(0L);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
 
         var response = postService.get(100L, "1.2.3.4");
@@ -252,41 +284,41 @@ class PostServiceImplTest {
         verify(postLikeRepository, never()).existsByPostIdAndUserId(any(), any());
     }
 
-    @Test
-    @DisplayName("같은 조회자의 재조회는 조회수를 올리지 않고 읽은 값 그대로 반환한다")
-    void get_repeatView_doesNotIncrement() {
-        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(false);
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {" ", ""})
+    @DisplayName("비로그인 조회에서 IP가 null·공백이면 조회 기록 키는 ip:unknown이다")
+    void get_blankIp_usesUnknown(String clientIp) {
+        given(postViewRepository.recordView(100L, "ip:unknown")).willReturn(1L);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
 
-        var response = postService.get(100L, "1.2.3.4");
+        var response = postService.get(100L, clientIp);
 
-        assertThat(response.getTitle()).isEqualTo("t");
-        assertThat(response.getViewCnt()).isEqualTo(5);
-        verify(postRepository, never()).incrementViewCount(any());
+        assertThat(response.getViewCnt()).isEqualTo(6);
+        verify(postViewRepository).recordView(100L, "ip:unknown");
     }
 
     @Test
-    @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록(Redis 키)·조회수 증가를 하지 않는다")
+    @DisplayName("비로그인 조회에서 IP의 앞뒤 공백은 지우고 기록 키를 만든다")
+    void get_ipWithSpaces_isStripped() {
+        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        postService.get(100L, " 1.2.3.4 ");
+
+        verify(postViewRepository).recordView(100L, "ip:1.2.3.4");
+    }
+
+    @Test
+    @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록(Redis)을 남기지 않는다")
     void get_notFound() {
         given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postViewRepository, never()).markViewed(any(), any());
-        verify(postRepository, never()).incrementViewCount(any());
-    }
-
-    @Test
-    @DisplayName("읽은 뒤 조회수 증가 중 글이 삭제되면(0건 갱신) POST_NOT_FOUND")
-    void get_deletedDuringIncrement() {
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
-        given(postViewRepository.markViewed(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.incrementViewCount(100L)).willReturn(0);
-
-        assertThatThrownBy(() -> postService.get(100L, "1.2.3.4"))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
+        verify(postViewRepository, never()).recordView(any(), any());
+        verify(postRepository, never()).addViewCount(any(), anyInt());
     }
 
     @Test

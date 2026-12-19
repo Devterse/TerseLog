@@ -17,9 +17,16 @@ public final class RedisTestSupport {
     }
 
     public static JedisConnectionFactory connectOrSkip() {
+        return connectOrSkip(0);
+    }
+
+    /** 지정한 Redis DB 인덱스에 연결한다. 앱·측정 데이터가 있는 DB 0과 키가 섞이지 않게 격리할 때 쓴다 */
+    public static JedisConnectionFactory connectOrSkip(int database) {
         String host = envOrDefault("SPRING_DATA_REDIS_HOST", DEFAULT_HOST);
         int port = Integer.parseInt(envOrDefault("SPRING_DATA_REDIS_PORT", String.valueOf(DEFAULT_PORT)));
-        JedisConnectionFactory factory = new JedisConnectionFactory(new RedisStandaloneConfiguration(host, port));
+        RedisStandaloneConfiguration config = new RedisStandaloneConfiguration(host, port);
+        config.setDatabase(database);
+        JedisConnectionFactory factory = new JedisConnectionFactory(config);
         factory.afterPropertiesSet();
         Exception cause = null;
         try (var connection = factory.getConnection()) {

@@ -215,14 +215,14 @@ com.devterse.terselog
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. **엔티티는 DTO를 모른다**: 상태 변경 메서드는 요청 DTO 대신 값을 받고(`Post.edit(title, content, board)`, `Comment.edit(content)`), 서비스가 DTO에서 값을 꺼내 넘긴다. DTO는 API 형식이 바뀔 때, 엔티티는 도메인 규칙이 바뀔 때만 바뀌게 하기 위함이다. 반대 방향(`toEntity()`, 응답 DTO 생성자가 엔티티를 받음)은 허용한다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 삭제 정책: 하위 데이터가 있는 부모는 cascade 삭제 대신 409로 막고(게시판 `BOARD_HAS_POSTS`), 회원은 지우지 않고 탈퇴(익명화)한다(`docs/user.md`). 부모 삭제가 허용된 경우(게시글 삭제처럼 딸린 행이 부모의 일부인 경우)에는 딸린 행을 벌크 DELETE로 지우고 다른 도메인 행은 이벤트로 지운다(`docs/post.md` "게시글 삭제"). 벌크 DELETE 전에는 지울 엔티티를 영속성 컨텍스트에 올리지 않는다(삭제된 행을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 난다).
 - 작성자 등 연관을 함께 보여 주는 조회·목록(게시글 조회·목록, 댓글·대댓글 목록)은 엔티티 대신 **프로젝션**(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 필요한 컬럼만 읽는다(작성자 비밀번호 해시·roles 추가 조회 없음). 목록 뒤에 붙이는 값은 서비스가 사본으로 채운다(`withLiked`, `withReplyCount`). 수정·삭제처럼 엔티티가 필요한 곳만 엔티티로 읽는다.
-- 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다.
+- 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 네이티브 락 쿼리(`lockById`, 좋아요는 응답 수 계산용 `findLikeCountByIdForUpdate`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserServiceImpl.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
 - **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 DB 작업·락 **전에** `check()`를 부른다(상세 `docs/post.md`).
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 등록·좋아요에서 로그인 회원 엔티티가 필요하면 `userRepository.getReferenceById(SecurityUtil.getLoginUserId())`로 참조만 쓴다(JWT 필터가 존재·탈퇴·tokenVersion을 이미 확인).
-- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.**
+- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** 예외: readOnly는 MariaDB 드라이버가 연결 읽기 전용 전환에 SET 왕복 2번을 더하므로, 쿼리가 1~2개인 고빈도 조회(게시글 조회 `PostServiceImpl.get`)는 측정으로 차이를 확인한 경우에만 일반 `@Transactional`을 쓰고 이유를 주석으로 단다.
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
@@ -261,7 +261,7 @@ com.devterse.terselog
 | 게시글·댓글 등록·회원가입 횟수 제한(`RateLimiter`) | 허용 | 장애 동안 정상 사용자의 글쓰기·가입을 막는 피해가 짧은 도배 위험보다 크다 |
 | 인증 메일 재발송(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 같은 응답을 주므로 계정 존재가 드러나지 않고, 메일도 나가지 않아 남용할 수 없다 |
 | 비밀번호 재설정 요청(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 메일 없이 같은 200을 준다(응답 시간 한계는 `docs/auth.md`) |
-| 조회수 중복 방지(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다 |
+| 조회수 중복 방지·증가분 버퍼(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다. 반영(flush) 실패는 다음 주기에 재시도하고, Redis 재시작·유실 시 반영 전 증가분(최대 반영 주기분)은 사라진다(조회수는 표시용 값이라 정확성보다 가용성) |
 | 채팅 Pub/Sub | 메시지 저장은 커밋, 실시간 전달만 빠짐 | 미완성(보낸 사람 통지 없음, `docs/chat.md`) |
 
 - 새 기능은 이 원칙으로 분류해 위 표에 넣는다. `RateLimiter`는 fail-open이므로, 실패해야 하는 보안 제한(무차별 대입 방지 등)에는 그대로 쓰지 않는다.
@@ -272,7 +272,7 @@ com.devterse.terselog
 - 성능 개선은 **측정 → 원인 확인 → 개선 → 같은 조건으로 재측정** 순서로 한다. 개선 효과는 추정이 아니라 재측정값으로 말하고, 추정은 "추정"이라고 표시한다.
 - 측정 도구(k6 시나리오·실행 스크립트·결과)는 로컬 전용 `perf/`에 있고 저장소에 올리지 않는다(`.git/info/exclude`). 결과는 원본 파일과 대조한 값만 기준선 문서(`perf/BASELINE.md`)에 남긴다.
 - 측정 조건: 같은 데이터(`perf/seed.sql`)·같은 시나리오, 워밍업 후 본측정, **3회 반복 중앙값**. 측정 중에는 빌드·테스트 등 무거운 작업을 하지 않고 `caffeinate`로 잠자기를 막는다(잠자기로 오염된 결과는 버린다). Mac 한 대에서 재므로 절대값이 아니라 시나리오 사이 비율로 해석한다.
-- 측정이 의도대로 됐는지 확인한다(예: 조회수 UPDATE 수 = 요청 수, 실패율 0%). 확인되지 않은 결과로 판정하지 않는다.
+- 측정이 의도대로 됐는지 확인한다(예: 반영(flush) 뒤 view_cnt 증가 = 첫 조회 수, 실패율 0%). 확인되지 않은 결과로 판정하지 않는다.
 - 쿼리를 바꾸는 변경은 요청 1건의 SQL 수(p6spy)를 전후로 비교하고, 목록 쿼리는 `EXPLAIN`(필요하면 `ANALYZE`의 실제 읽은 행)을 확인한다.
 - 코드 변경 없이 측정 조건만 바꿀 때는 실행 인자(`--app.…`, `--spring.…`)로 덮어쓰고 `src/`는 바꾸지 않는다.
 
