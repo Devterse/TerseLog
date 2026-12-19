@@ -375,6 +375,21 @@ class CommentServiceImplTest {
     }
 
     @Test
+    @DisplayName("없는 게시글의 댓글 목록은 POST_NOT_FOUND이고 목록 쿼리를 호출하지 않는다")
+    void getParentComments_postNotFound() {
+        // given
+        Pageable pageable = PageRequest.of(0, 10);
+        given(postRepository.existsById(999L)).willReturn(false);
+
+        // when & then
+        assertThatThrownBy(() -> commentService.getParentComments(999L, pageable))
+                .isInstanceOfSatisfying(com.devterse.terselog.api.post.exception.PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.post.constants.PostCode.POST_NOT_FOUND));
+        verify(commentRepository, never()).findParentComments(any(), any());
+        verify(commentRepository, never()).countRepliesByParentIds(any());
+    }
+
+    @Test
     @DisplayName("해당 게시글의 댓글이면 대댓글 페이지를 반환한다")
     void getReplies_success() {
         // given

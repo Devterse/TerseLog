@@ -61,6 +61,14 @@
 ## 댓글 변경의 게시글 행 락
 - 댓글 등록·수정·삭제는 게시글 엔티티가 필요 없으므로 네이티브 `SELECT id ... FOR UPDATE`(`PostRepository.lockById`)로 게시글 행 락만 잡는다(없는 글이면 404 `p003`). 등록의 `Comment.post`는 `getReferenceById` 참조다. 게시글 수정·삭제는 엔티티가 필요해 `findByIdForUpdate`를 쓴다. 락 순서(게시글 행 먼저)는 모두 같다.
 
+## 댓글 목록
+- 부모 댓글 목록(`GET /posts/{postId}/comments`)은 최신순(`create_at DESC, id DESC`), 대댓글 목록(`GET /posts/{postId}/comments/{commentId}/replies`)은 대화 흐름대로 오래된 순(`create_at ASC, id ASC`)이다.
+- 없는 게시글의 댓글 목록은 404(`p003`), 그 게시글에 속하지 않은 댓글의 대댓글 목록은 404(`c003`)다.
+- 부모 댓글의 `replyCount`는 페이지에 담긴 부모 id로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
+- 깊이는 1단계다: 대댓글에 답글을 달면(`parentId`=대댓글 id) 그 대댓글의 최상위 댓글에 연결된다(최상위가 삭제 표시됐으면 404 `c003`).
+- 삭제 표시된 부모의 대댓글 목록은 계속 조회할 수 있다(부모 자체는 부모 댓글 목록에 `deleted=true`, user null로 남는다).
+- 대댓글 id로 대댓글 목록을 부르면 404가 아니라 200 빈 목록이다(대댓글에는 대댓글이 없으므로 틀린 답이 아니고, 404로 바꾸면 기존 응답의 의미가 바뀌어 현행 유지).
+
 ## 댓글 삭제
 - 대댓글이 있는 부모(`existsByParentId`로 확인)는 `softDelete()`(deleted=true, 본문 비움)로 남기고, 응답은 `Comment.DELETED_CONTENT`·user null로 가린다.
 - 대댓글·대댓글 없는 댓글은 `commentRepository.delete`로 직접 지우고, 삭제 표시된 부모의 마지막 대댓글이었으면(`existsByParentId`=false) 부모도 지운다.
