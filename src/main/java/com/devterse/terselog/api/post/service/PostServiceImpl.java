@@ -59,9 +59,7 @@ public class PostServiceImpl implements PostService {
      * 조회수는 DB에 바로 쓰지 않고 Redis 버퍼에 쌓아 PostViewCountFlusher가 주기적으로 반영한다(같은 글 행 락 경합 제거).
      */
     @Override
-    // DB에 쓰지 않지만 readOnly는 쓰지 않는다: MariaDB 드라이버가 연결을 읽기 전용으로 바꿨다 되돌리는 SET 왕복 2번이 요청마다 더해져
-    // 쿼리 1~2개짜리 조회에서는 처리량이 25% 떨어졌다(측정). 일반 트랜잭션이면 안쪽 리포지토리 호출도 이 트랜잭션에 합류해 전환이 없다
-    @Transactional
+    @Transactional(readOnly = true)
     public PostResponse get(Long postId, String clientIp) {
         // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)·증가분을 Redis에 남기지 않는다
         PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
