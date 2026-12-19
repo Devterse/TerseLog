@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 좋아요, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), 프록시와 실제 IP, CORS 허용 Origin |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -216,7 +216,7 @@ com.devterse.terselog
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 등록·좋아요에서 로그인 회원 엔티티가 필요하면 `userRepository.getReferenceById(SecurityUtil.getLoginUserId())`로 참조만 쓴다(JWT 필터가 존재·탈퇴·tokenVersion을 이미 확인).
-- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** 예외: readOnly는 MariaDB 드라이버가 연결 읽기 전용 전환에 SET 왕복 2번을 더하므로, 쿼리가 1~2개인 고빈도 조회(게시글 조회 `PostServiceImpl.get`)는 측정으로 차이를 확인한 경우에만 일반 `@Transactional`을 쓰고 이유를 주석으로 단다.
+- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** readOnly 때문에 MariaDB 드라이버가 연결 읽기 전용 전환 SET을 보내는 비용은 드라이버 속성 `readOnlyPropagatesToServer=false`로 없앴으므로(대가: 서버 쪽 READ ONLY 강제 없음, `docs/environment.md` "DB 접속 옵션") 성능을 이유로 readOnly를 빼지 않는다. 대신 readOnly 트랜잭션 안에서 쓰기 쿼리(`@Modifying`·네이티브 UPDATE/DELETE)를 부르지 않는다(DB가 거부하지 않는다).
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.

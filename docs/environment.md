@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, 프록시·CORS 설정의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, 프록시·CORS 설정의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -18,6 +18,11 @@
 - prod는 `app.admin.fail-on-invalid=true`라 관리자 설정이 잘못됐으면 기동하지 않는다.
 - Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다.
 - 메일 관련 prod 환경변수는 `docs/auth.md`(비밀번호 재설정·가입 이메일 인증), 이미지 공개 주소·업로드 폴더는 `docs/image.md`에 있다.
+
+## DB 접속 옵션
+- `spring.datasource.hikari.data-source-properties.readOnlyPropagatesToServer=false`(공통, 모든 프로필): `@Transactional(readOnly = true)`에서 MariaDB Connector/J가 연결을 READ ONLY로 바꿨다 되돌리는 SET을 서버로 보내지 않는다. prod는 URL을 `SPRING_DATASOURCE_URL`로 통째로 받으므로 URL 옵션이 아니라 드라이버 속성으로 준다.
+  - 이유: 기본값이면 readOnly 요청마다 SET 2번이 더해진다. 목록 1페이지 500건에서 SET(`Com_set_option`) 2000 → 1000(요청당 4 → 2), 처리량 1,641 → 1,990 req/s(+21%, VU 50, 3회 중앙값).
+  - 대가: 서버 쪽 READ ONLY 강제가 사라져 readOnly 트랜잭션에서 실수로 쓰기 쿼리를 보내도 DB가 거부하지 않는다. Hibernate의 readOnly(플러시 안 함, 엔티티 변경 미반영)는 그대로다.
 
 ## 프록시와 실제 IP
 - prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
