@@ -59,12 +59,13 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional
     public Long addComment(Long postId, CommentCreate request) {
-        commentCreateRateLimiter.check(SecurityUtil.getLoginUserId());   // 게시글 행 락·DB 작업 전에 센다
+        Long userId = SecurityUtil.getLoginUserId();
+        commentCreateRateLimiter.check(userId);   // 게시글 행 락·DB 작업 전에 센다
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
         // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다. 엔티티는 필요 없으므로 락만 잡는다
         postRepository.lockById(postId).orElseThrow(PostException::notFound);
         Post post = postRepository.getReferenceById(postId);   // 위에서 잠근 글이므로 조회 없이 참조만 쓴다
-        User user = userRepository.getReferenceById(SecurityUtil.getLoginUserId());   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
+        User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
 
         Comment parent = null;
         if (request.getParentId() != null) { //대댓글
