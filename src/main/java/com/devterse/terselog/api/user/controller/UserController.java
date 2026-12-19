@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 
 import static com.devterse.terselog.api.user.constants.UserCode.*;
 
-@Tag(name = "회원", description = "회원가입, 회원 정보, 탈퇴, 권한 변경")
+@Tag(name = "회원", description = "회원가입, 회원 정보, 권한 변경")
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/users")
@@ -62,15 +62,6 @@ public class UserController {
     public ResponseEntity<ResponseDto<PageResponse<UserResponse>>> getAllUsers(@ParameterObject PagingDto pagingDto) {
         Page<UserResponse> userList = userService.getAllUsers(pagingDto.toPageable());
         return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, PageResponse.of(userList)));
-    }
-
-    //사용자 삭제
-    @DeleteMapping("/{id}")
-    @Operation(summary = "회원 탈퇴", description = "본인 또는 ADMIN. 회원 정보를 익명화하고 글·댓글은 \"탈퇴한 회원\" 이름으로 남긴다. "
-            + "마지막 활성 관리자는 탈퇴할 수 없다(409 u016).")
-    public ResponseEntity<ResponseDto<Void>> deleteUser(@PathVariable Long id) {
-        userService.deleteUser(id);
-        return ResponseEntity.ok(ResponseDto.of(USER_DELETED));
     }
 
     //사용자 수정

@@ -2,6 +2,7 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
 import com.devterse.terselog.api.auth.dto.request.PasswordChange;
+import com.devterse.terselog.api.auth.dto.request.UserWithdraw;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
@@ -9,6 +10,7 @@ import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
+import com.devterse.terselog.api.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -16,9 +18,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 자격 증명 관리: 비밀번호 변경과 계정(로그인 아이디·이메일) 변경. 둘 다 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
+ * 자격 증명 관리: 비밀번호 변경, 계정(로그인 아이디·이메일) 변경, 탈퇴. 모두 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
  * (CLAUDE.md 패키지 구조 규칙: A의 흐름이 B의 정책·저장소를 쓰면 B로 옮긴다). URL은 회원 아래 그대로다.
- * 응답 코드(u004·u008·u009·u010·u013 등)는 API 계약이라 바꾸지 않고 user의 코드를 쓴다(auth → user는 허용 방향).
+ * 응답 코드(u004·u006·u008·u009·u010·u013 등)는 API 계약이라 바꾸지 않고 user의 코드를 쓴다(auth → user는 허용 방향).
  */
 @Slf4j
 @Service
@@ -30,6 +32,7 @@ public class CredentialService {
     private final AttemptLimitRepository attemptLimitRepository;
     private final SessionRevocationService sessionRevocationService;
     private final EmailVerificationService emailVerificationService;
+    private final UserService userService;
 
     //비밀번호 변경 (본인만)
     @Transactional
@@ -74,8 +77,30 @@ public class CredentialService {
     }
 
     /**
+     * 회원 탈퇴 (본인 또는 관리자). 되돌릴 수 없으므로 탈취한 Access Token만으로 계정을 익명화하지 못하게
+     * 계정 변경과 같이 요청한 사람(호출자)의 현재 비밀번호를 확인한 뒤 user의 탈퇴 로직({@link UserService#deleteUser})을 부른다.
+     * 관리자가 타인을 탈퇴시킬 때는 관리자 자신의 비밀번호를 확인한다.
+     * <p>
+     * 이 메서드에는 {@code @Transactional}을 붙이지 않는다(붙이면 안 된다). deleteUser는 READ_COMMITTED로 자기 트랜잭션을 시작해야
+     * 관리자 감소 작업의 락(lockAdminsAnd)이 맞게 동작한다. 바깥 트랜잭션이 있으면 REQUIRED 전파로 바깥의 격리 수준(기본 REPEATABLE READ)을
+     * 따르고, 비밀번호 확인에서 먼저 올린 호출자 엔티티를 락 조회가 그대로 돌려줘 락 뒤 호출자 재확인이 락 전 상태로 판단된다.
+     * 그래서 비밀번호 확인은 트랜잭션 밖(회원 조회는 리포지토리의 읽기 전용 트랜잭션)에서 끝내고, bcrypt 비교 동안 DB 락도 잡지 않는다.
+     * 확인 뒤 deleteUser의 순서(호출자 재확인 → 대상 404 → 마지막 관리자 409)는 그대로다.
+     */
+    public void withdraw(Long id, UserWithdraw request) {
+        if (!SecurityUtil.isOwnerOrAdmin(id)) {
+            throw AuthException.accessDenied();
+        }
+        Long actorId = SecurityUtil.getLoginUserId();
+        User actor = userRepository.findByIdAndDeletedFalse(actorId).orElseThrow(UserException::notFound);
+        verifyCurrentPassword(actor, request.getCurrentPassword());
+
+        userService.deleteUser(id);
+    }
+
+    /**
      * 현재 비밀번호를 확인한다. 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하지 못하게, 비교 전에 시도를 먼저 센다
-     * (로그인 잠금과 같은 한도·기간, 비밀번호 변경·계정 변경이 같은 키를 쓴다). 실패는 여기서 이미 셌으므로 따로 기록하지 않고,
+     * (로그인 잠금과 같은 한도·기간, 비밀번호 변경·계정 변경·탈퇴가 같은 키를 쓴다). 실패는 여기서 이미 셌으므로 따로 기록하지 않고,
      * 확인에 성공하면 초기화한다.
      * <p>
      * 한도를 처음 넘으면 그 회원의 모든 세션을 끊는다. 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하는 것을 막기 위해서다

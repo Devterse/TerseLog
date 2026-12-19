@@ -13,12 +13,14 @@ user를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `GET /api/v1/users`는 ADMIN 전용이고 `PagingDto`로 페이징(id 오름차순, 탈퇴 회원 제외)한다.
 
 ## 탈퇴
+- `DELETE /api/v1/users/{id}`, 본인 또는 ADMIN, 본문 `UserWithdraw`(`currentPassword`). 엔드포인트는 auth의 `CredentialController`에 있고, `CredentialService.withdraw`가 권한(403 `a013`) → **요청한 사람의 현재 비밀번호** 확인(관리자의 타인 탈퇴는 관리자 자신의 비밀번호, 시도 키·한도는 비밀번호·계정 변경과 공용, 틀리면 400 `u009`, 넘으면 429 `u013`, `docs/auth.md`) 뒤 `UserService.deleteUser`를 부른다. 비밀번호 확인에 실패하면 상태 변화·이벤트가 없다.
+- `deleteUser`는 트랜잭션 밖에서 불려 자기 READ_COMMITTED 트랜잭션을 시작한다(아래 락 규칙. `withdraw`에는 `@Transactional`을 두지 않는다 — 바깥 트랜잭션에 합류하면 격리 수준이 바뀌고, 비밀번호 확인에서 먼저 올린 호출자 엔티티를 락 조회가 그대로 돌려준다).
 - 행을 지우지 않고 `User.withdraw()`로 익명화한다(아이디·이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남는다.
 - user는 `UserWithdrawnEvent`만 발행하고, 같은 트랜잭션의 동기 `@EventListener`가 정리한다: chat의 `ChatMemberWithdrawalListener`(`deactivateAllByUserId`, `MANDATORY`), auth의 `SessionRevocationService.onUserWithdrawn`(Refresh Token 커밋 후 일괄 삭제).
 - 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 탈퇴로 활성 관리자가 0명이 되면 409(`u016`)로 거부한다(본인 탈퇴·관리자의 타인 탈퇴 모두, info 로그는 id만).
 - 관리자의 타인 탈퇴는 락 뒤 호출자가 비관리자·탈퇴면 403(`a013`)이다(관리자 감소 작업의 락 규칙, 본인 탈퇴는 확인하지 않음).
-- 확인 순서: 호출자 재확인 → 대상 활성(404 `u003`) → 마지막 관리자(409 `u016`).
+- 확인 순서: 권한(403) → 현재 비밀번호(429 `u013` / 400 `u009`) → 락 뒤 호출자 재확인 → 대상 활성(404 `u003`) → 마지막 관리자(409 `u016`).
 
 ## 역할 모델
 - 회원 역할은 `{USER}` 또는 `{ADMIN}` 하나다.

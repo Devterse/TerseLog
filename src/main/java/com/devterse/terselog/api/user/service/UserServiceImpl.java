@@ -82,6 +82,8 @@ public class UserServiceImpl implements UserService {
     }
 
     //회원 탈퇴 (본인 또는 관리자)
+    //엔드포인트는 auth(CredentialController)에 있고, CredentialService.withdraw가 호출자의 현재 비밀번호를 확인한 뒤 트랜잭션 밖에서 부른다
+    //(이 메서드가 READ_COMMITTED 트랜잭션을 직접 시작해야 하므로, 다른 트랜잭션 안에서 부르지 않는다)
     //작성한 글·댓글은 남기고 회원은 익명화한다(작성자는 "탈퇴한 회원"으로 보인다). Access Token은 토큰 버전 증가로 무효화한다.
     //채팅방 퇴장(chat)·Refresh Token 커밋 후 일괄 삭제(auth)는 탈퇴 이벤트를 받은 각 도메인이 같은 트랜잭션에서 한다.
     //관리자를 탈퇴시키면 활성 관리자 수가 줄 수 있으므로 lockAdminsAnd로 관리자 행을 잠근 뒤 마지막 관리자인지 확인한다(READ_COMMITTED 이유는 lockAdminsAnd).

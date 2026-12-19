@@ -34,7 +34,7 @@ import java.util.Locale;
  * (회원가입의 아이디 중복 응답으로도 이미 알 수 있는 정보라 허용한다).
  * 비밀번호 비교 전에 시도를 먼저 세고({@link #tryAttempt}), 로그인에 성공하면 초기화한다.
  * <p>
- * 비밀번호 변경·계정 변경의 현재 비밀번호 확인도 같은 방식·같은 한도로 센다({@link #passwordChangeKey},
+ * 비밀번호 변경·계정 변경·탈퇴의 현재 비밀번호 확인도 같은 방식·같은 한도로 센다({@link #passwordChangeKey},
  * {@code pwchange:fail:user:{userId}}). 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하는 것을 막는다.
  * 로그인 키와 분리해, 한쪽 잠금이 다른 쪽에 영향을 주지 않게 한다. 한도를 처음 넘으면 호출하는 쪽이
  * 그 회원의 모든 세션을 끊는다({@link AttemptResult#LOCKED_NOW}).
@@ -101,7 +101,7 @@ public class AttemptLimitRepository {
         return AuthConstants.REDIS_LOGIN_FAILURE_IP_PREFIX + ClientIp.normalize(clientIp);
     }
 
-    /** 현재 비밀번호 확인(비밀번호 변경·계정 변경 공용)의 시도 키. 로그인한 본인의 비밀번호만 확인하므로 회원 id로만 센다 */
+    /** 현재 비밀번호 확인(비밀번호 변경·계정 변경·탈퇴 공용)의 시도 키. 로그인한 본인의 비밀번호만 확인하므로 회원 id로만 센다 */
     public static String passwordChangeKey(Long userId) {
         return AuthConstants.REDIS_PASSWORD_CHANGE_FAILURE_USER_PREFIX + userId;
     }
