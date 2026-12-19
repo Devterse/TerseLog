@@ -31,7 +31,7 @@
 | 범주 | 보는 것 |
 |---|---|
 | 정확성 | 로직, null·경계값, 트랜잭션·프록시(readOnly 안 변경, 같은 클래스 안 호출), 동시성(`CLAUDE.md`의 카운터·락 순서 규칙), cascade·삭제 범위, 카운터 불일치, 예외·응답 코드 |
-| 보안 | `SecurityConfig` matcher와 실제 매핑 일치, 본인·ADMIN 확인, 요청 DTO의 권한 필드(mass assignment), 토큰 만료·로테이션·무효화, WebSocket 인증·방 멤버 확인, 비밀값·민감 정보·사용자 입력이 로그나 응답에 남는지 |
+| 보안 | `SecurityConfig` matcher와 실제 매핑 일치, 본인·ADMIN 확인, 요청 DTO의 권한 필드(mass assignment), 토큰 만료·로테이션·무효화, 비밀값·민감 정보·사용자 입력이 로그나 응답에 남는지 |
 | 성능 | N+1, 컬렉션 fetch join + 페이징, 불필요한 전체 조회, 요청당 쿼리 수, 인덱스, 락 경합 |
 | 규칙 | `CLAUDE.md` 코드 규칙(계층, `ResponseDto`·`XxxCode`·`XxxException`, `@Valid`, 엔티티 규칙, `@Slf4j`, 매직 넘버, 죽은 코드) |
 | 코드 구조 | 아래 2-1 |
@@ -121,8 +121,8 @@
 ### 4-2. 의존 행렬 만들기
 ```bash
 cd src/main/java/com/devterse/terselog/api
-for from in auth user board post comment image chat common config; do
-  for to in auth user board post comment image chat common config; do
+for from in auth user board post comment image common config; do
+  for to in auth user board post comment image common config; do
     [ $from = $to ] && continue
     n=$(grep -rlE "import (static )?com\.devterse\.terselog\.api\.$to\." $from | wc -l | tr -d ' ')
     [ "$n" != "0" ] && echo "$from -> $to : $n files"
@@ -158,6 +158,7 @@ done
 | `BoardServiceImpl` → `PostRepository`(게시판 삭제 전 글 존재 확인) | (f) | 인정된 예외. `ArchitectureTest`의 `ignoreDependency`에 이유와 함께 기록 |
 
 정리 기록(같은 날 점검한 위반 10건과 해결):
+(chat 패키지는 2026-12-19 제거)
 | # | 위반 | 해결 |
 |---|---|---|
 | 1·2 | `UserController` → `PostService`·`CommentService`(내 글·내 댓글) | post의 `MyPostController`, comment의 `MyCommentController`로 이동(URL 유지). 이후 기능 자체가 삭제됨(2026-12-15) |

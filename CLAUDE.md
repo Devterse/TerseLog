@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-블로그 백엔드 REST API(+ 실시간 채팅). 프론트엔드는 Vue(브라우저 SPA)로 만든다.
+블로그 백엔드 REST API. 프론트엔드는 Vue(브라우저 SPA)로 만든다.
 - 배포 계획: Vue는 Cloudflare Pages, 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인 아래 `blog.`/`api.`로 분리한다(아직 미구축).
-- 브라우저 클라이언트이므로 CORS(`app.cors.allowed-origin-patterns`), Refresh Token 쿠키(`SameSite=Strict`·`Secure`: 프론트와 API가 같은 사이트여야 전달됨), WebSocket 토큰(STOMP CONNECT 프레임의 `Authorization` 헤더 — 핸드셰이크 쿼리는 프록시 로그에 남아 쓰지 않음)을 이 전제로 다룬다.
+- 브라우저 클라이언트이므로 CORS(`app.cors.allowed-origin-patterns`), Refresh Token 쿠키(`SameSite=Strict`·`Secure`: 프론트와 API가 같은 사이트여야 전달됨)를 이 전제로 다룬다.
 모든 답변과 보고는 **한국어**로 한다.
 
 ## 문서 구성
@@ -16,7 +16,6 @@
 | `docs/user.md` | 가입 횟수 제한, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 좋아요, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/chat.md` | WebSocket·STOMP 흐름, 인증, 오류 프레임, 인터셉터, Redis Pub/Sub |
 | `docs/environment.md` | `.env`, 프로필(prod 환경변수), 프록시와 실제 IP, CORS 허용 Origin |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
@@ -27,8 +26,7 @@
 - Spring Data JPA(Hibernate 7) + QueryDSL(OpenFeign 포크 `io.github.openfeign.querydsl` 7.8.x, 패키지는 `com.querydsl` 그대로), MariaDB, p6spy(2.1.0)
 - Flyway(`spring-boot-starter-flyway` + `flyway-mysql`, Boot 관리 버전): 스키마 마이그레이션
 - JSON은 Jackson 3(`tools.jackson.*`). main 코드는 Jackson 2(`com.fasterxml.jackson.databind`)를 주입받지 않는다(어노테이션 `com.fasterxml.jackson.annotation`은 공용). `@Jacksonized`는 루트 `lombok.config`(`lombok.jacksonized.jacksonVersion += 3`)로 Jackson 3 어노테이션을 만든다
-- Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token 저장, 채팅 Pub/Sub
-- WebSocket(STOMP + SockJS)
+- Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 버퍼
 - springdoc-openapi 3.2.0(Swagger UI `/swagger-ui.html`, `/v3/api-docs`)
 
 ## 명령어
@@ -48,16 +46,15 @@ docker compose down        # 컨테이너 중지(데이터 유지). down -v는 D
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호·계정 변경·탈퇴(현재 비밀번호 확인), 비밀번호 재설정·가입 이메일 인증(메일), JWT 필터, WebSocket 인증
+    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호·계정 변경·탈퇴(현재 비밀번호 확인), 비밀번호 재설정·가입 이메일 인증(메일), JWT 필터
     ├── user/     회원 CRUD, 가입(UserJoinedEvent 발행)·탈퇴(UserWithdrawnEvent 발행)
     ├── board/    게시판 (등록/수정/삭제는 ADMIN, 목록은 id 오름차순, 게시판별 글쓰기 권한)
     ├── post/     게시글 CRUD, 검색·정렬·페이징(QueryDSL)
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
     ├── image/    이미지 업로드·삭제·고아 정리(ImageStorage 인터페이스 + LocalImageStorage)
-    ├── chat/     채팅방·메시지, Redis Pub/Sub (개발 중)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
     │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter)
-    └── config/   Security, WebSocket, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
+    └── config/   Security, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
 `controller / service / repository / entity / dto/request / dto/response / constants / exception`, 필요하면 역할 이름의 하위 패키지(`event`, `bootstrap`, `jwt`, `security`, `redis`, `storage`, `preview` 등)를 둔다. common만 `constant`(단수)를 쓴다(기존 이름 유지).
@@ -71,16 +68,14 @@ com.devterse.terselog
 | 서비스 | 도메인 CRUD 서비스는 `XxxService`(인터페이스) + `XxxServiceImpl`. 구현이 하나뿐인 흐름 전용 서비스는 인터페이스 없이 구체 클래스 `XxxService`로 둔다(과한 추상화 금지) | `PostServiceImpl`, `PasswordResetService`, `SessionRevocationService` |
 | 리포지토리 | JPA는 `XxxRepository` + (QueryDSL이 필요하면) `XxxRepositoryCustom` + `XxxRepositoryImpl`. Redis 저장소는 구체 클래스 `XxxRepository` | `PostRepositoryImpl`, `RefreshTokenRepository`, `PostViewRepository` |
 | 응답 코드·예외 | 도메인별 `XxxCode`(enum), `XxxException`(정적 팩토리는 상황 이름: `notFound()`, `accessDenied()`) | `PostCode`, `PostException.notFound()` |
-| 이벤트·리스너 | 이벤트는 일어난 일(과거형·진행형) `{대상}{사건}Event`. 리스너 메서드는 `on{사건}`(이벤트 이름에서 `Event`를 뺀 것)이고, 받는 쪽에 그 일을 맡을 서비스가 있으면 그 서비스의 메서드로, 없을 때만 전용 클래스 `{받는 쪽}{사건}Listener`를 둔다 | `UserWithdrawnEvent`, `PostDeletingEvent`, `SessionRevocationService.onUserWithdrawn`, `ChatMemberWithdrawalListener` |
+| 이벤트·리스너 | 이벤트는 일어난 일(과거형·진행형) `{대상}{사건}Event`. 리스너 메서드는 `on{사건}`(이벤트 이름에서 `Event`를 뺀 것)이고, 받는 쪽에 그 일을 맡을 서비스가 있으면 그 서비스의 메서드로, 없을 때만 전용 클래스 `{받는 쪽}{사건}Listener`를 둔다 | `UserWithdrawnEvent`, `PostDeletingEvent`, `SessionRevocationService.onUserWithdrawn`, `CommentPostDeletionListener` |
 | 설정 클래스 | 조립은 `XxxConfig`(config 패키지), 설정값 묶음은 `XxxProperties`(`@ConfigurationProperties`) | `SecurityConfig`, `PasswordResetProperties` |
 | 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceImplTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
 
 - 기존 예외(새 코드의 선례로 삼지 않는다):
-  - chat의 `ChatMessageRequest`: 규칙 이전 이름(chat은 기능 결정 전까지 손대지 않는다).
   - `JwtConfig`: 이름은 Config지만 `@ConfigurationProperties`(설정값 묶음)다. 테스트·문서 참조가 많아 이름은 유지한다.
-  - chat의 `ChatServiceImpl`은 응답 DTO `ChatMessageResponse`를 그대로 이벤트로 발행하고 `ChatRedisPublisher.publish`가 받는다(이벤트 이름 규칙 이전, chat은 손대지 않는다).
   - dto 패키지 안의 DTO가 아닌 클래스: `user/dto/request/BcryptMaxBytes`(검증 어노테이션, auth DTO도 쓴다). 정리 전까지 같은 위치에 새 도구를 두지 않는다.
-  - 테스트: `TerselogApplicationTests`(Boot 기본 이름, `contextLoads`), `ChatRedisRoundTripRedisTest`(전체 컨텍스트라 DB도 필요).
+  - 테스트: `TerselogApplicationTests`(Boot 기본 이름, `contextLoads`).
 - 클래스 이름을 바꿔도 JSON 필드명이 그대로면 API 계약은 바뀌지 않는다(springdoc 스키마 이름만 바뀐다).
 
 ### 패키지 구조 규칙 (모든 패키지에 적용)
@@ -101,7 +96,6 @@ com.devterse.terselog
 | 조립 | `config` | 모든 패키지 | 빈 조립·설정의 시작점. 아무도 config를 의존하지 않는다 |
 | 상위 도메인 | `comment` | post, board, user, common | 댓글은 글·작성자에 속한다 |
 | | `post` | board, user, common | 글은 게시판·작성자에 속한다 |
-| | `chat` | user, common | 멤버·보낸 사람이 회원이다 |
 | | `image` | common | 업로드한 사람은 인증 정보로만 안다 |
 | 중간 도메인 | `board` | common | 게시판은 글을 모른다 |
 | 인증 | `auth` | user, common | 로그인·토큰은 회원을 알아야 한다 |
@@ -114,12 +108,12 @@ com.devterse.terselog
 | 상황 | 패턴 | 예 |
 |---|---|---|
 | A의 자원을 B 기준으로 보여 줌("게시판별 글") | 컨트롤러는 **자원(A)의 도메인**에 둔다. URL과 패키지 위치는 별개다 | `/boards/{boardId}/posts` → post 패키지의 `PostController` |
-| A가 바뀌면 B·C도 정리해야 함(탈퇴·삭제) | A는 **도메인 이벤트만 발행**하고, B·C가 리스너로 자기 정리를 한다(같은 트랜잭션의 동기 `@EventListener`) | 탈퇴 → 채팅 퇴장, 토큰 삭제 |
+| A가 바뀌면 B·C도 정리해야 함(탈퇴·삭제) | A는 **도메인 이벤트만 발행**하고, B·C가 리스너로 자기 정리를 한다(같은 트랜잭션의 동기 `@EventListener`) | 탈퇴 → 토큰 삭제, 게시글 삭제 → 댓글 정리 |
 | A의 흐름이 B의 정책·저장소를 씀 | 그 흐름이 **사실 B의 일인지** 먼저 의심하고, 맞으면 B로 옮긴다 | 비밀번호 변경의 시도 제한·세션 무효화 → auth |
 | 상위가 하위 정보를 함께 보여 줌 | 상위가 하위를 조회해 붙인다(정방향) | 글 응답에 작성자 닉네임 |
 | 하위가 상위 정보를 보여 줘야 함 | 하위가 상위를 부르지 않는다. 상위 도메인에 API를 두거나 상위가 값을 붙인다 | 회원 프로필의 글 수 → post 쪽 API |
 | 여러 도메인이 쓰는 도구·DTO | `common`에 둔다. 한 도메인만 쓰면 그 도메인, 개념의 주인이 있으면 주인 도메인에 둔다 | `SecurityUtil` → common, 작성자 응답 → user |
-| 필터·인터셉터가 도메인 규칙을 확인해야 함 | 인프라는 인증만 하고, 도메인 규칙은 그 도메인 컴포넌트에 둔다 | 채팅방 멤버 확인 → chat |
+| 필터·인터셉터가 도메인 규칙을 확인해야 함 | 인프라는 인증만 하고, 도메인 규칙은 그 도메인 컴포넌트에 둔다 | 게시판 글쓰기 권한 → post 서비스(필터는 인증만) |
 | 부모가 자식 존재만 확인 | 인정된 예외로 기록하거나 DB 제약으로 막는다 | 게시판 삭제 전 글 확인 |
 
 **자동 검사와 예외** (이 항목이 자동 검사 규칙의 원본이다. 다른 문서는 여기를 참조한다)
@@ -132,7 +126,7 @@ com.devterse.terselog
     - `noLocalDateTimeNow`: 인자 없는 `LocalDateTime.now()` 호출 금지(UTC 규칙, `UtcTime.now()`를 쓴다).
     - `noStandardStreams`: `System.out`/`System.err`·`printStackTrace()` 사용 금지(`@Slf4j` 로그 규칙).
     - `entitiesHaveNoPublicSetters`: `@Entity`에 `set`으로 시작하는 public 메서드 금지(Lombok `@Setter` 포함, 상태 변경은 의미 있는 엔티티 메서드로).
-    - `controllersReturnResponseDto`: `@Controller`(`@RestController` 포함)의 요청 매핑 메서드(`@RequestMapping` 계열)는 `ResponseEntity<ResponseDto<...>>`를 반환한다. STOMP `@MessageMapping` 메서드는 대상이 아니다.
+    - `controllersReturnResponseDto`: `@Controller`(`@RestController` 포함)의 요청 매핑 메서드(`@RequestMapping` 계열)는 `ResponseEntity<ResponseDto<...>>`를 반환한다.
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
@@ -145,7 +139,7 @@ com.devterse.terselog
 ### 응답
 - 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data)` 또는 `ResponseDto.of(XxxCode.YYY)`를 쓴다.
 - 등록 API(회원가입·게시판·게시글·댓글)는 201에 새 id를 `data`로 준다. 서비스의 수정·삭제는 `void`를 반환한다(컨트롤러가 쓰지 않는 응답 DTO를 만들지 않음).
-- 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`).
+- 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`). `ch` 접두사(채팅, 2026-12-19 제거)는 재사용하지 않는다.
 - 페이지 응답은 `PageResponse<T>`(`content, page, size, totalElements, totalPages, first, last`, page는 요청 `PagingDto`와 같이 1부터)로 고정한다. 컨트롤러에서 `Page`를 그대로 반환하지 않는다(Spring Data가 PageImpl 직렬화 구조를 보장하지 않음).
 - API 응답의 모든 문자열은 "신뢰할 수 없는 원문"이다. 서버는 HTML을 정화·이스케이프하지 않고, XSS는 프론트가 렌더링할 때 막는다(게시글 본문은 마크다운 원문, `docs/post.md` "본문 형식과 XSS").
 
@@ -191,8 +185,8 @@ com.devterse.terselog
 - **추가는 호환된다**: 새 엔드포인트, 새 응답 필드, 선택(생략 가능) 요청 필드, 새 응답 코드.
 - **깨는 변경은 하지 않는다**: 응답 필드 삭제·이름 변경·타입 변경, null이 아니던 응답 필드를 null 가능하게 바꾸기, 필수 요청 필드 추가, URL·메서드 변경, 기존 응답 코드의 HTTP 상태·의미 변경, 성공 응답의 HTTP 상태 변경.
 - 꼭 바꿔야 하면 **병행 후 제거**한다: 새 필드·엔드포인트를 추가하고 프론트가 옮긴 뒤 다음 변경에서 옛 것을 지운다. 프론트 첫 배포 전이라도 깨는 변경은 PR 설명에 "API 변경" 절로 적고 프론트를 같은 시점에 고친다.
-- 응답 코드 문자열은 재사용하지 않는다(지운 코드의 번호를 다른 의미로 다시 쓰지 않는다). 클라이언트는 코드로 분기한다(예: 채팅 `a012`면 토큰 갱신 후 재연결).
-- `ResponseDto.message`의 문구는 계약이 아니다. 클라이언트는 문구가 아니라 `code`로 판단한다(STOMP ERROR 프레임의 `message` 헤더는 오류 코드를 담으므로 계약이다).
+- 응답 코드 문자열은 재사용하지 않는다(지운 코드의 번호를 다른 의미로 다시 쓰지 않는다). 클라이언트는 코드로 분기한다(예: `a012`면 토큰 갱신 후 재시도).
+- `ResponseDto.message`의 문구는 계약이 아니다. 클라이언트는 문구가 아니라 `code`로 판단한다.
 - 계약 문서는 springdoc(`/v3/api-docs`)이다. 엔드포인트·필드를 바꾸면 `@Operation`·DTO 설명도 함께 맞춘다.
 
 ### 예외
@@ -201,11 +195,11 @@ com.devterse.terselog
 - `GlobalExceptionHandler` 처리 방식:
   - `CustomException`은 warn 로그를 남기고 `CodeData`의 상태 코드로 응답한다.
   - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
-  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다. 1020 판별(`JpaSystemException`)은 `DataConflictLogs.isRecordChanged`를 HTTP와 채팅(STOMP)이 함께 쓴다.
+  - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다. 1020 판별(`JpaSystemException`)은 `DataConflictLogs.isRecordChanged`를 `GlobalExceptionHandler`가 쓴다.
   - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`, image의 `ImageExceptionHandler`), 로그인 실패(`BadCredentialsException`)는 401(`a001`, auth의 `AuthExceptionHandler`)이다. 두 핸들러는 `@Order(HIGHEST_PRECEDENCE)`로 전역 핸들러보다 먼저 선택된다(common이 도메인 코드를 모르게 하기 위함). multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - multipart가 아닌 요청 본문(JSON 등)은 `app.request.max-body-size`(기본 1MB)로 제한한다. common의 `RequestBodySizeLimitFilter`(config의 `WebMvcConfig`가 등록)가 요청을 감싸 **본문을 읽을 때** 넘으면 `RequestBodyTooLargeException`을 던지고, `GlobalExceptionHandler`가 `HttpMessageNotReadableException`의 원인에서 찾아 413(`1006`)으로 응답한다(필터에서 바로 거부하지 않아 공통 응답 형식·CORS 헤더 유지). Content-Length가 넘으면 첫 읽기에서, chunked는 읽은 양이 넘는 순간 거부한다. multipart는 `spring.servlet.multipart.*`가 제한한다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
-  - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다(채팅도 같음). 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
+  - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다. 필드가 하나인 요청 DTO는 `@NoArgsConstructor(access = PROTECTED)` + 비final 필드로 둔다(인자 하나짜리 생성자만 있으면 Jackson이 본문 전체를 그 인자로 넘기는 위임 생성자로 볼 수 있다. 예: `UserEdit`, `UserRoleUpdate`, `PasswordResetRequest`).
 - 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다. 이름·제목처럼 앞뒤 공백이 의미 없는 값은 DTO 생성자에서 `StringUtils.trimWhitespace`(Spring, null 안전)로 지운다(게시판 이름·설명, 게시글 제목). 도메인마다 private 헬퍼를 따로 만들지 않는다. 게시글 본문·댓글 내용은 들여쓰기가 의미 있을 수 있어 그대로 둔다.
 
@@ -237,7 +231,7 @@ com.devterse.terselog
 - 계정 존재를 드러내지 않는다: 로그인 실패·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이고, 메일은 `@Async`로 보낸다(응답 시간으로도 드러나지 않게). 일회용 토큰은 해시만 저장한다(`docs/auth.md`). 예외: 회원가입의 중복 응답(`u008`·`u012`)은 가입 폼에 필요해 그 값의 존재를 드러내며, 가입 횟수 제한으로 대량 조회를 막고 감수한다(`docs/user.md`).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다. 비밀번호·계정(아이디·이메일) 변경과 탈퇴는 **호출자의 현재 비밀번호**를 확인한다(관리자가 타인을 대상으로 할 때는 관리자 자신의 비밀번호).
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`LoginRequest`)에는 형식 검증을 걸지 않고 길이 상한만 둔다(규칙 도입 전 회원).
-- 공개 응답(`AuthorResponse`, 채팅 `senderName`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
+- 공개 응답(`AuthorResponse`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다: `SecurityUtil.isOwnerOrAdmin(ownerId)`(예: `post.getUser().getId()`), 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다(본인 정보 수정 DTO로 권한을 올리는 mass assignment 방지). 예외: ADMIN 전용 역할 변경 요청 `UserRoleUpdate.role`(대상 회원의 역할 지정이 목적이고, 권한·자기 변경 금지는 서버가 확인한다).
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다. **`/api/v1/auth/**`는 통째로 공개(`permitAll`)** 이므로, 그 아래에 로그인이 필요한 엔드포인트를 추가하면 공개 matcher보다 앞에 `authenticated()` matcher를 따로 둔다(예: `logout-all`). 안 두면 인증 없이 열린다.
@@ -247,7 +241,7 @@ com.devterse.terselog
 
 ### 로그
 - 로그는 `@Slf4j`로 남긴다(`System.out` 금지).
-- 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON(HTTP·STOMP 모두)은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
+- 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 메일 주소·토큰·비밀번호·관리자 설정값은 로그와 예외 메시지에 넣지 않는다(id만). 감사 로그도 아이디·이메일 대신 id를 쓴다. 비밀값을 담는 `@ConfigurationProperties`에는 Lombok `@ToString`·`@Data`와 `@Validated`를 쓰지 않는다(바인딩·검증 실패 메시지와 toString으로 값이 출력된다, 예: `AdminAccountProperties`).
 
 ### Redis 장애 정책
@@ -262,7 +256,6 @@ com.devterse.terselog
 | 인증 메일 재발송(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 같은 응답을 주므로 계정 존재가 드러나지 않고, 메일도 나가지 않아 남용할 수 없다 |
 | 비밀번호 재설정 요청(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 메일 없이 같은 200을 준다(응답 시간 한계는 `docs/auth.md`) |
 | 조회수 중복 방지·증가분 버퍼(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다. 반영(flush) 실패는 다음 주기에 재시도하고, Redis 재시작·유실 시 반영 전 증가분(최대 반영 주기분)은 사라진다(조회수는 표시용 값이라 정확성보다 가용성) |
-| 채팅 Pub/Sub | 메시지 저장은 커밋, 실시간 전달만 빠짐 | 미완성(보낸 사람 통지 없음, `docs/chat.md`) |
 
 - 새 기능은 이 원칙으로 분류해 위 표에 넣는다. `RateLimiter`는 fail-open이므로, 실패해야 하는 보안 제한(무차별 대입 방지 등)에는 그대로 쓰지 않는다.
 - 허용(fail-open)할 때는 예외를 삼키고 로그를 남긴다. 새 코드는 Redis 접근 실패(`DataAccessException`)만 잡고 warn으로 남긴다(`RateLimiter`, `PostViewRepository`). 넓게 잡으면 버그도 숨긴다(기존 `EmailVerificationService`는 커밋 후 처리라 `RuntimeException`을 잡고 error로 남긴다).
@@ -283,8 +276,7 @@ com.devterse.terselog
 - 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다. 남아 있어도 **열거나 출력하지 않는다**(비밀값이 들어 있을 수 있다).
 - Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 쓰는 `RedisConfig`의 직렬화기만 쓴다. 자체 `ObjectMapper`를 만들지 않는다(날짜 형식이 달라진다).
 - 앱 포트를 외부에 직접 노출하지 않는다(실제 IP는 프록시 헤더로 읽으므로, `docs/environment.md` "프록시와 실제 IP").
-- CORS·WebSocket 허용 Origin은 `app.cors.allowed-origin-patterns`로만 관리하고, credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다(prod 검증 규칙은 `docs/environment.md`).
-- 채팅 경로(`/pub`, `/sub`)는 `ChatChannelType`에서만 관리하고, STOMP 인바운드 인터셉터 순서(auth 인증 → chat 경로·멤버)는 바꾸지 않는다(`docs/chat.md`).
+- CORS 허용 Origin은 `app.cors.allowed-origin-patterns`로만 관리하고, credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다(prod 검증 규칙은 `docs/environment.md`).
 - 이미지 저장소를 바꿀 때는 `ImageStorage` 구현체만 바꾼다. 업로드 형식은 매직 바이트로 판별하고 다시 인코딩해 메타데이터를 지운다(`docs/image.md`).
 
 ## 테스트
