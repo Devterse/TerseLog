@@ -13,7 +13,9 @@
 ## 게시글 조회·목록
 - 게시판별 목록은 `GET /api/v1/boards/{boardId}/posts`(공개), 등록은 `POST /api/v1/boards/{boardId}/posts`(로그인 회원, 글쓰기 권한은 위 절)다. 컨트롤러는 자원(게시글)의 도메인인 post의 `PostController`에 있다.
 - 게시글 조회(`findDetailById`)와 목록, 댓글·대댓글 목록은 프로젝션(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 읽는다. 목록 뒤에 붙이는 값(좋아요 여부 `withLiked`, 대댓글 수 `withReplyCount`)은 서비스가 사본으로 채운다. 없는 게시판의 목록은 빈 목록이 아니라 404(`b003`)다.
-- 게시글 목록(게시판 목록)은 본문을 DB에서 `PostSummaryResponse.CONTENT_HEAD_LENGTH`(1,000자)만 잘라 미리보기(100자)를 만든다. 미리보기는 `MarkdownPlainText`가 마크다운 기호(제목·인용·목록·강조·코드 블록·이미지·링크 주소·표)를 걷어낸 일반 텍스트다(렌더링이 아닌 근사치, 원시 HTML은 글자 그대로). 앞부분이 이미지·코드 블록뿐이면 빈 문자열일 수 있다.
+- 게시글 목록(게시판 목록)의 미리보기(`preview`, 최대 `PostPreview.MAX_LENGTH` 100자)는 **글 등록·수정 때 한 번 계산해** `tb_post.preview`(VARCHAR(100), NOT NULL)에 저장하고, 목록 쿼리는 본문 대신 이 컬럼만 읽는다(목록 요청마다 정규식을 돌리지 않게). `Post` 생성자와 `edit()`가 content와 함께 계산하므로 미리보기는 항상 현재 본문에서 나온 값이다.
+- 생성 규칙(`post.preview.PostPreview.from`): 본문 앞 `PostPreview.SOURCE_LENGTH`(1,000자, 코드 포인트 기준)만 입력으로 써서 마크다운 기호(제목·인용·목록·강조·코드 블록·이미지·링크 주소·표)를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄인 뒤 앞 100자(코드 포인트 기준, 이모지를 반으로 자르지 않음)를 자른다. 렌더링이 아닌 근사치이고 원시 HTML은 글자 그대로 둔다. 앞부분이 이미지·코드 블록뿐이면 빈 문자열일 수 있다.
+- 기존 글은 `V7__post_preview.sql`(컬럼 추가, 기본값 `''`) 다음 Java 마이그레이션 `db.migration.V8__backfill_post_preview`가 id 순 1,000행씩 `SUBSTRING(content, 1, 1000)`을 읽어 채운다(로컬 10만 건 약 15초). **생성 규칙을 바꾸면** 저장된 미리보기는 자동으로 바뀌지 않으므로 기존 글을 다시 계산하는 새 `V{n}` 마이그레이션을 함께 추가한다(V8은 이미 적용된 DB에서 다시 실행되지 않는다).
 - 본문 검색(`CONTENT`)은 원문 LIKE라 마크다운 기호·이미지 주소도 검색된다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 
 ## 조회수
