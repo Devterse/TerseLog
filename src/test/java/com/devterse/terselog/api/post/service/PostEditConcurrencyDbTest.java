@@ -13,6 +13,7 @@ import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -39,9 +40,6 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.BDDMockito.given;
 
 /**
  * 수정이 동시 카운터 갱신(좋아요·조회)·소프트 삭제를 옛 값으로 덮어쓰지 않는지 실제 MariaDB로 확인한다.
@@ -61,7 +59,8 @@ class PostEditConcurrencyDbTest {
     @Autowired TransactionTemplate tx;
     @Autowired PostService postService;
     @Autowired CommentService commentService;
-    @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
+    @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행(조회수 반영은 PostRepository.addViewCount로 직접 한다)
+    @Autowired PostRepository postRepository;
     @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
     @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;
 
@@ -72,7 +71,6 @@ class PostEditConcurrencyDbTest {
 
     @BeforeEach
     void setUp() {
-        given(postViewRepository.markViewed(anyLong(), anyString())).willReturn(true);
         tx.executeWithoutResult(s -> {
             for (int i = 0; i < LIKERS + 1; i++) {
                 String u = UUID.randomUUID().toString().substring(0, 8);
@@ -136,12 +134,12 @@ class PostEditConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("게시글 수정이 좋아요·조회와 동시에 실행돼도 모두 성공하고 like_cnt는 좋아요 행 수와 같고 view_cnt는 줄지 않는다")
-    void editWithLikesAndViews() throws Exception {
+    @DisplayName("게시글 수정이 좋아요·조회수 반영(addViewCount)과 동시에 실행돼도 모두 성공하고 like_cnt는 좋아요 행 수, view_cnt는 반영한 합과 같다(유실 없음)")
+    void editWithLikesAndViewCountFlush() throws Exception {
         // given
         List<Long> users = new ArrayList<>();
         List<Runnable> tasks = new ArrayList<>();
-        AtomicInteger views = new AtomicInteger();
+        AtomicInteger views = new AtomicInteger();   // 반영한 증가분의 합
         users.add(userIds.get(0));
         tasks.add(() -> {
             for (int r = 0; r < EDITS; r++) {
@@ -153,8 +151,9 @@ class PostEditConcurrencyDbTest {
             tasks.add(() -> {
                 postService.like(postId);
                 for (int r = 0; r < VIEWS_PER_THREAD; r++) {
-                    postService.get(postId, "1.2.3.4");
-                    views.incrementAndGet();
+                    int delta = 1 + r % 3;
+                    tx.executeWithoutResult(s -> assertThat(postRepository.addViewCount(postId, delta)).isEqualTo(1));
+                    views.addAndGet(delta);
                 }
             });
         }

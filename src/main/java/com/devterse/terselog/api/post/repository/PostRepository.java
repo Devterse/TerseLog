@@ -34,10 +34,11 @@ public interface PostRepository extends JpaRepository<Post, Long>, PostRepositor
     @Query(value = "SELECT id FROM tb_post WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Long> lockById(@Param("id") Long id);
 
-    // DB에서 원자적으로 증가시켜 동시 조회 시 조회수 누락을 막는다. 반환값은 갱신된 행 수(없는 글이면 0)
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Post p set p.viewCnt = p.viewCnt + 1 where p.id = :id")
-    int incrementViewCount(@Param("id") Long id);
+    // Redis에 모아 둔 조회수 증가분을 반영한다(PostViewCountFlusher). DB에서 원자적으로 더하므로 다른 카운터 갱신과 섞여도 누락이 없다.
+    // 반영 트랜잭션은 엔티티를 읽지 않으므로 flush·clear가 필요 없다. 반환값은 갱신된 행 수(지워진 글이면 0)
+    @Modifying
+    @Query("update Post p set p.viewCnt = p.viewCnt + :delta where p.id = :id")
+    int addViewCount(@Param("id") Long id, @Param("delta") int delta);
 
     // 댓글 수도 DB에서 원자적으로 갱신한다. 대기 중인 댓글 INSERT/DELETE를 먼저 flush하고, 갱신 후 영속성 컨텍스트를 비운다
     @Modifying(flushAutomatically = true, clearAutomatically = true)

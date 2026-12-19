@@ -19,10 +19,23 @@
 - 본문 검색(`CONTENT`)은 원문 LIKE라 마크다운 기호·이미지 주소도 검색된다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
 
 ## 조회수
-- 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{remoteAddr}`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
-- Redis 오류 시 조회는 성공하고 조회수만 올리지 않는다.
-- 처리 순서(`PostServiceImpl.get`): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → 조회 기록 SET NX → 첫 조회면 조회수 원자 UPDATE. UPDATE를 마지막에 두어 게시글 행 락을 트랜잭션 끝에만 짧게 잡는다. 읽은 뒤 UPDATE 사이에 글이 지워져 갱신 행이 0이면 404다.
-- 조회수를 올린 요청의 응답 `viewCnt`는 다시 읽지 않고 **읽은 값 + 1**이다. 그사이 다른 조회자가 올린 증가분은 이 응답에 빠질 수 있고 다음 조회에 보인다.
+- 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{IP}`, IP는 `ClientIp.normalize`로 앞뒤 공백을 지우고 비어 있으면 `unknown`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
+- 조회수는 DB에 바로 쓰지 않고 **Redis에 증가분을 쌓았다가 주기적으로 반영**한다(같은 인기 글에 조회마다 UPDATE가 나가면 행 락 경합으로 처리량이 떨어지고 좋아요·댓글과도 줄을 선다).
+  - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
+  - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
+  - 반영(`PostViewCountFlusher`): `app.post.view-flush-interval`(기본 10s, 이전 반영이 끝난 뒤부터) 마다 dirty에서 `app.post.view-flush-batch-size`(100)개 글을 SPOP하고 각 증가분을 GET + DEL하는 Lua로 원자적으로 꺼낸 뒤, 한 트랜잭션에서 id 오름차순으로 `view_cnt = view_cnt + delta` 원자 UPDATE를 한다(`PostRepository.addViewCount`). 꺼낸 배치가 가득 차면 다음 배치를 이어서 꺼낸다. 앱 종료 때(`SmartLifecycle` stop, phase 1: 웹 서버가 멈춘 뒤, Redis 연결이 멈추기 전) 한 번 더 반영한다(best effort). 끄는 설정은 없다.
+- 처리 순서(`PostServiceImpl.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → `recordView`.
+- 응답 `viewCnt` = **DB에서 읽은 값 + 그 글의 아직 반영되지 않은 증가분**(첫 조회면 이번 조회 포함, 중복 조회여도 같은 스크립트가 읽어 더한다). 반영이 DB 읽기와 Redis 호출 사이에 끝나면 그 반영분이 이 응답에서 빠질 수 있다(일시적으로 적게 보일 뿐 많게 보이지는 않는다: 반영은 Redis에서 꺼낸 뒤 DB에 더하므로 같은 증가분이 양쪽에 동시에 잡히지 않는다).
+- 목록(`viewCnt`)은 DB 값만 쓰므로 최대 반영 주기만큼 늦다.
+- 정확성:
+  - 조회와 꺼내기가 겹쳐도 증가분이 사라지지 않는다: 두 스크립트는 Redis에서 하나씩 실행되므로, 꺼낸 뒤의 조회는 증가분 키를 1부터 새로 만들고 dirty에 다시 넣어 다음 반영에 들어간다.
+  - 여러 서버가 동시에 반영해도 같은 증가분을 두 번 더하지 않는다: SPOP·GET + DEL로 꺼낸 글과 증가분은 꺼낸 서버만 가진다.
+  - 꺼낸 뒤 DB 반영이 실패하면 꺼낸 증가분을 Redis에 되돌리고(INCRBY + SADD, Lua 하나) 이번 주기를 멈춘다. 되돌리기도 실패하면 그 증가분은 유실된다(warn). 드물게 DB 커밋은 성공했는데 커밋 응답만 끊겨 예외가 나면, 되돌린 증가분이 다음 주기에 한 번 더 더해진다(이중 반영, 표시용 값이라 감수).
+  - 읽은 뒤 글이 지워져도 조회 응답은 200이다(예전처럼 404로 바꾸지 않는다). 지워진 글의 증가분은 반영 때 UPDATE 0행으로 버린다.
+- Redis 장애·한계:
+  - 조회 때 Redis 오류면 조회는 성공하고 조회수만 올리지 않는다(응답은 DB 값, `DataAccessException`만 잡고 warn).
+  - 반영 중 Redis 오류면 꺼내기 전이면 키가 남아 다음 주기에 다시 시도한다.
+  - Redis 재시작·데이터 유실 때 아직 반영하지 않은 증가분(최대 반영 주기 동안의 조회)은 사라진다(조회수 정확도보다 처리량을 택한 결정).
 
 ## 본문 형식과 XSS
 - 게시글 본문은 **마크다운 원문**으로 저장하고 서버는 HTML을 거르지 않는다(저장 시 변환·정화 없음).

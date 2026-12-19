@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.post.service;
 
 import com.devterse.terselog.api.common.security.SecurityUtil;
+import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
@@ -55,28 +56,25 @@ public class PostServiceImpl implements PostService {
 
     /**
      * 게시글 조회. 같은 조회자(로그인 사용자는 회원 ID, 비로그인은 IP)의 첫 조회일 때만 조회수를 올린다.
+     * 조회수는 DB에 바로 쓰지 않고 Redis 버퍼에 쌓아 PostViewCountFlusher가 주기적으로 반영한다(같은 글 행 락 경합 제거).
      */
     @Override
-    @Transactional  // 조회수 벌크 UPDATE(쓰기 쿼리)를 실행하므로 readOnly 사용 불가
+    // DB에 쓰지 않지만 readOnly는 쓰지 않는다: MariaDB 드라이버가 연결을 읽기 전용으로 바꿨다 되돌리는 SET 왕복 2번이 요청마다 더해져
+    // 쿼리 1~2개짜리 조회에서는 처리량이 25% 떨어졌다(측정). 일반 트랜잭션이면 안쪽 리포지토리 호출도 이 트랜잭션에 합류해 전환이 없다
+    @Transactional
     public PostResponse get(Long postId, String clientIp) {
-        // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)를 Redis에 남기지 않는다
+        // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)·증가분을 Redis에 남기지 않는다
         PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
         Optional<Long> loginUserId = SecurityUtil.findLoginUserId();
         boolean liked = loginUserId
                 .map(userId -> postLikeRepository.existsByPostIdAndUserId(postId, userId))
                 .orElse(false);
-        PostResponse response = detail.withLiked(liked);
 
-        // 조회수 UPDATE는 마지막에 실행해 게시글 행 락을 트랜잭션 끝까지만 짧게 잡는다
-        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId).orElse(VIEWER_IP_PREFIX + clientIp);
-        if (!postViewRepository.markViewed(postId, viewerKey)) {
-            return response;
-        }
-        if (postRepository.incrementViewCount(postId) == 0) {   // 읽은 뒤 사이에 삭제됨
-            throw PostException.notFound();
-        }
-        // 다시 조회하지 않고 읽은 값에 이번 증가분만 더한다(그사이 다른 조회자의 증가분은 다음 조회에 보인다)
-        return response.withViewCnt(response.getViewCnt() + 1);
+        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId)
+                .orElseGet(() -> VIEWER_IP_PREFIX + ClientIp.normalize(clientIp));
+        // DB 값에 아직 반영되지 않은 증가분(첫 조회면 이번 조회 포함)을 더해 응답한다. Redis 오류면 0이라 DB 값 그대로다
+        long pending = postViewRepository.recordView(postId, viewerKey);
+        return detail.withLiked(liked).withViewCnt((int) Math.min(Integer.MAX_VALUE, detail.getViewCnt() + pending));
     }
 
     @Override
