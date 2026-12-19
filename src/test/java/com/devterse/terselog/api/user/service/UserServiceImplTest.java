@@ -77,7 +77,7 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("본인이 탈퇴하면 행은 남기고 익명화하고, 채팅방 퇴장·Refresh Token 삭제를 맡길 탈퇴 이벤트를 발행한다")
+    @DisplayName("본인이 탈퇴하면 행은 남기고 익명화하고, Refresh Token 삭제를 맡길 탈퇴 이벤트를 발행한다")
     void deleteUser_self() {
         // given
         stubLock(user);
@@ -95,7 +95,7 @@ class UserServiceImplTest {
         assertThat(user.getTokenVersion()).isEqualTo(1);
         assertThat(user.getDisplayName()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
         verify(userRepository, never()).delete(any());
-        // 채팅방 퇴장(ChatMemberWithdrawalListener)·커밋 후 Refresh Token 삭제(SessionRevocationService)는 이벤트를 받은 각 도메인이 한다
+        // 커밋 후 Refresh Token 삭제(SessionRevocationService)는 이벤트를 받은 도메인이 한다
         verify(eventPublisher).publishEvent(new UserWithdrawnEvent(1L));
     }
 
@@ -320,7 +320,7 @@ class UserServiceImplTest {
     }
 
     @Test
-    @DisplayName("회원 삭제가 권한 때문에 거부되면 탈퇴 이벤트를 발행하지 않는다(채팅 퇴장·Refresh Token 삭제 없음)")
+    @DisplayName("회원 삭제가 권한 때문에 거부되면 탈퇴 이벤트를 발행하지 않는다(Refresh Token 삭제 없음)")
     void deleteUser_forbidden_noRevoke() {
         TestAuth.login(2L, Role.USER);
 

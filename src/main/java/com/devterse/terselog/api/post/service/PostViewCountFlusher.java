@@ -30,7 +30,7 @@ import java.util.List;
 public class PostViewCountFlusher implements SmartLifecycle {
 
     // 종료 시 멈추는 순서: phase가 큰 것부터 멈춘다. Redis 연결(JedisConnectionFactory, phase 0)이 멈추기 바로 전에 반영한다.
-    // 웹 서버·STOMP 브로커 등은 phase가 더 커서 먼저 멈추므로, 새 조회가 더 들어오지 않은 뒤에 마지막 반영을 한다.
+    // 웹 서버 등은 phase가 더 커서 먼저 멈추므로, 새 조회가 더 들어오지 않은 뒤에 마지막 반영을 한다.
     // @PreDestroy는 쓰지 않는다: 소멸 콜백은 생명주기 stop 뒤라 Redis 연결이 이미 멈춰 있다
     private static final int SHUTDOWN_FLUSH_PHASE = 1;
 

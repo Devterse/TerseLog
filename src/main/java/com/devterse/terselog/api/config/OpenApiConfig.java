@@ -30,7 +30,6 @@ public class OpenApiConfig {
             3. 자물쇠 표시가 있는 API는 토큰이 필요하다. 표시가 없으면 공개 API다.
 
             Refresh Token은 HttpOnly 쿠키로 발급되고, 브라우저가 `/refresh`·`/logout` 요청에 자동으로 보낸다.
-            실시간 채팅 메시지(STOMP `/ws-chat`, `/pub/chat/message`)는 이 문서에 포함되지 않는다.
             """;
 
     @Bean

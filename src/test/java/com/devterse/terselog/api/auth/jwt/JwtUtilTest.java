@@ -8,7 +8,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,42 +70,5 @@ class JwtUtilTest {
     @DisplayName("getRefreshTtl은 설정 밀리초를 Duration으로 반환한다")
     void refreshTtl() {
         assertThat(jwtUtil.getRefreshTtl()).isEqualTo(Duration.ofMillis(120_000L));
-    }
-
-    @Test
-    @DisplayName("parseAccessTokenWithExpiry는 클레임과 만료 시각(exp, 초 단위)을 함께 반환한다")
-    void parseAccessTokenWithExpiry() {
-        Instant before = Instant.now();
-        String token = jwtUtil.createAccessToken(7L, "alice", Set.of("USER"), 3);
-
-        JwtUtil.ExpiringAccessToken result = jwtUtil.parseAccessTokenWithExpiry(token);
-
-        assertThat(result.claims()).isEqualTo(new JwtUtil.AccessTokenClaims(7L, 3));
-        // 테스트 설정의 Access 만료는 60초. JWT exp는 초 단위로 내림된다
-        assertThat(result.expiresAt()).isBetween(before.plusSeconds(58), Instant.now().plusSeconds(61));
-    }
-
-    @Test
-    @DisplayName("parseAccessTokenWithExpiry도 만료·위조·클레임 누락 토큰을 JwtException으로 거부한다")
-    void parseAccessTokenWithExpiry_invalid() {
-        String token = jwtUtil.createAccessToken(7L, "alice", Set.of("USER"), 0);
-
-        assertThatThrownBy(() -> jwtUtil.parseAccessTokenWithExpiry(JwtTestSupport.expiredToken(1L, "a")))
-                .isInstanceOf(ExpiredJwtException.class);
-        assertThatThrownBy(() -> jwtUtil.parseAccessTokenWithExpiry(token + "x")).isInstanceOf(JwtException.class);
-        assertThatThrownBy(() -> jwtUtil.parseAccessTokenWithExpiry(JwtTestSupport.tokenWithoutVersion(7L, "alice")))
-                .isInstanceOf(MalformedJwtException.class);
-        assertThatThrownBy(() -> jwtUtil.parseAccessTokenWithExpiry(JwtTestSupport.tokenWithoutUserId("alice")))
-                .isInstanceOf(MalformedJwtException.class);
-    }
-
-    @Test
-    @DisplayName("exp 클레임이 없는 토큰은 parseAccessTokenWithExpiry에서 MalformedJwtException")
-    void parseAccessTokenWithExpiry_missingExp() {
-        String noExp = io.jsonwebtoken.Jwts.builder().subject("alice").claim("userId", 7L).claim("tokenVersion", 0)
-                .signWith(JwtTestSupport.KEY).compact();
-
-        assertThat(jwtUtil.parseAccessToken(noExp).userId()).isEqualTo(7L);
-        assertThatThrownBy(() -> jwtUtil.parseAccessTokenWithExpiry(noExp)).isInstanceOf(MalformedJwtException.class);
     }
 }

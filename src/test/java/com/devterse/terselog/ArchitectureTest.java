@@ -56,7 +56,7 @@ class ArchitectureTest {
     private static final String API = "com.devterse.terselog.api.";
     /** 계층표의 패키지(CLAUDE.md "패키지 구조 규칙"). 새 도메인은 여기와 아래 whereLayer 규칙에 함께 추가한다. */
     private static final List<String> LAYERS =
-            List.of("config", "comment", "post", "chat", "image", "board", "auth", "user", "common");
+            List.of("config", "comment", "post", "image", "board", "auth", "user", "common");
 
     /**
      * 동결 기록과 현재 위반을 비교할 때 생성자 인자 목록과 줄 번호는 무시한다.
@@ -99,13 +99,12 @@ class ArchitectureTest {
                     .whereLayer("config").mayNotBeAccessedByAnyLayer()
                     .whereLayer("comment").mayOnlyBeAccessedByLayers("config")
                     .whereLayer("post").mayOnlyBeAccessedByLayers("comment", "config")
-                    .whereLayer("chat").mayOnlyBeAccessedByLayers("config")
                     .whereLayer("image").mayOnlyBeAccessedByLayers("config")
                     .whereLayer("board").mayOnlyBeAccessedByLayers("post", "comment", "config")
                     .whereLayer("auth").mayOnlyBeAccessedByLayers("config")
-                    .whereLayer("user").mayOnlyBeAccessedByLayers("auth", "post", "comment", "chat", "config")
+                    .whereLayer("user").mayOnlyBeAccessedByLayers("auth", "post", "comment", "config")
                     .whereLayer("common").mayOnlyBeAccessedByLayers(
-                            "config", "comment", "post", "chat", "image", "board", "auth", "user")
+                            "config", "comment", "post", "image", "board", "auth", "user")
 
                     // 인정된 예외(CLAUDE.md "자동 검사와 예외", 패턴 "부모가 자식 존재만 확인"): 게시판 삭제 전에 글이 있는지만 확인해
                     // 409(BOARD_HAS_POSTS)로 막는다. 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면
@@ -158,7 +157,7 @@ class ArchitectureTest {
 
     /**
      * 컨트롤러({@code @Controller}, {@code @RestController} 포함)의 HTTP 요청 매핑 메서드는 {@code ResponseEntity<ResponseDto<T>>}를 반환한다
-     * (공통 응답 형식). 타입 인자까지 확인한다. {@code @MessageMapping}(STOMP)은 요청 매핑이 아니라서 대상이 아니다.
+     * (공통 응답 형식). 타입 인자까지 확인한다.
      * {@code @GetMapping} 등은 {@code @RequestMapping}의 메타 어노테이션이므로 직접 붙은 {@code @RequestMapping}과 함께 본다.
      */
     @ArchTest

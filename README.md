@@ -1,6 +1,6 @@
 # TerseLog
 
-블로그 백엔드 REST API 서버입니다. 게시판·게시글·댓글 기능과 JWT 인증, Redis Pub/Sub 기반 실시간 채팅(개발 중)을 제공합니다.
+블로그 백엔드 REST API 서버입니다. 게시판·게시글·댓글·이미지 기능과 JWT 인증을 제공합니다.
 
 ## 기술 스택
 
@@ -10,8 +10,7 @@
 | Framework | Spring Boot 4.1.3, Spring Security 7 |
 | 인증 | JWT (jjwt 0.12.6) Access Token + Redis Refresh Token (HttpOnly 쿠키) |
 | DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), Flyway, p6spy |
-| Cache / Messaging | Redis (Jedis) — Refresh Token 저장, 채팅 Pub/Sub |
-| 실시간 | WebSocket (STOMP + SockJS) |
+| Cache | Redis (Jedis) — Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 버퍼 |
 | JSON | Jackson 3 |
 | API 문서 | springdoc-openapi 3.2 (Swagger UI) |
 | Test | JUnit 5, AssertJ, Mockito |
@@ -25,7 +24,6 @@
 - **좋아요**: 한 회원은 한 글에 한 번만 누를 수 있습니다. 여러 번 눌러도 결과가 같고(멱등), 동시에 눌러도 좋아요 수가 어긋나지 않습니다. 게시글 조회 응답의 `liked`로 내가 눌렀는지 알 수 있습니다.
 - **이미지 업로드**: 게시글 본문에 넣을 이미지를 올립니다(JPEG·PNG만, 최대 5MB·4096×4096 픽셀). 파일 형식은 확장자가 아니라 파일 내용으로 판별하고, 다시 인코딩해 EXIF(GPS 등) 메타데이터를 지웁니다. 회원별로 하루 업로드 개수·용량 한도가 있고, 서버 메모리를 지키기 위해 동시에 처리하는 이미지 수를 제한합니다(초과 시 503).
 - **댓글**: 댓글과 대댓글. 대댓글이 달린 댓글을 지우면 "삭제된 댓글입니다."로 표시하고 대댓글은 남깁니다. 대댓글은 오래된 순으로 보여 주고, 댓글 목록에는 댓글마다 대댓글 수(`replyCount`)가 들어 있습니다.
-- **채팅**: 채팅방 생성, STOMP 메시지 송수신, Redis Pub/Sub으로 인스턴스 간 전파. *(개발 중)*
 - **요청 크기 제한**: JSON 등 요청 본문은 1MB까지 받습니다(`app.request.max-body-size`, 초과 시 413 `1006`). 이미지 업로드는 위의 업로드 제한을 따릅니다.
 
 ## API
@@ -114,17 +112,6 @@
 
 이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 `app.image.public-base-url`(운영 `APP_IMAGE_PUBLIC_BASE_URL`)을 설정하면 그 주소를 붙인 절대 주소이고, 비우면 서버 기준 경로라 클라이언트가 API 주소를 앞에 붙여 씁니다.
 글에 쓰이지 않는 이미지(업로드 후 글을 저장하지 않았거나, 글을 고치거나 지워 더 쓰이지 않게 된 이미지)는 올린 지 하루가 지나면 매일 새벽(한국 04:00) 정리 작업이 지웁니다(`app.image.orphan-grace`, `app.image.cleanup-cron`).
-
-### 채팅
-| 종류 | 경로 | 설명 |
-|---|---|---|
-| POST | `/api/v1/rooms` | 채팅방 생성 (생성자는 자동으로 멤버 등록) |
-| WebSocket | `/ws-chat` (SockJS) | 연결 엔드포인트. 핸드셰이크는 토큰 없이, STOMP CONNECT 헤더 `Authorization: Bearer {accessToken}`으로 인증. 거부 시 ERROR 프레임 `message` 헤더에 오류 코드: `a012`(토큰 문제)면 토큰 갱신 후 재연결, `ch003` 등은 재연결하지 않음 |
-| SEND | `/pub/chat/message` | 메시지 전송 |
-| SUBSCRIBE | `/sub/chat/room/{roomId}` | 방 메시지 수신 (활성 멤버만) |
-| SUBSCRIBE | `/user/queue/errors` | 내 메시지 처리 오류 수신 |
-
-메시지 흐름: `/pub/chat/message` → 멤버 확인·저장 → 커밋 후 Redis `chat:room:{id}` 발행 → 구독자가 `/sub/chat/room/{id}`로 전달
 
 ## 실행 방법
 
@@ -215,15 +202,14 @@ java -jar build/libs/*.jar --spring.profiles.active=prod
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터, WebSocket 인증
-    ├── user/     회원 (탈퇴 시 이벤트 발행 → 채팅·토큰 정리는 각 도메인이 처리)
+    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터
+    ├── user/     회원 (탈퇴 시 이벤트 발행 → 토큰 정리는 auth가 처리)
     ├── board/    게시판
     ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
     ├── comment/  댓글·대댓글
     ├── image/    이미지 업로드·삭제, 글에 쓰이지 않는 이미지 정리 (저장소 인터페이스 + 로컬 디스크 구현)
-    ├── chat/     채팅방·메시지, Redis Pub/Sub
     ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
-    └── config/   Security, WebSocket, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
+    └── config/   Security, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
 ```
 
 도메인 패키지는 `controller / service / repository / entity / dto(request, response) / constants / exception`으로 나뉩니다.
@@ -307,10 +293,3 @@ JWT는 서버에 상태를 두지 않아서, 비밀번호를 바꾸거나 탈퇴
 
 **결과**
 HTML을 `.png`로 위장한 파일과 SVG는 415, 6MB 파일은 413으로 거부되는 것을 확인했습니다.
-
-## 개발 중인 기능
-
-- 채팅방 목록 조회
-- 1:1 / 그룹 채팅방 생성, 채팅방 나가기
-- 채팅 메시지 목록 조회
-- 커밋 후 Redis 발행이 실패했을 때 보낸 사람에게 알리기

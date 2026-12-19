@@ -80,12 +80,4 @@ class SizeValidationTest {
         assertThat(validator.validate(com.devterse.terselog.api.comment.dto.request.CommentEdit.builder().content(s(1001)).build()))
                 .singleElement().extracting(ConstraintViolation::getMessage).isEqualTo("내용은 1000자 이하로 입력해주세요.");
     }
-
-    @Test
-    @DisplayName("ChatRoomCreate name 255자는 통과, 256자는 name 위반")
-    void chatRoomName() {
-        int max = com.devterse.terselog.api.chat.entity.ChatRoom.NAME_MAX_LENGTH;
-        assertThat(fields(com.devterse.terselog.api.chat.dto.request.ChatRoomCreate.builder().name(s(max)).build())).isEmpty();
-        assertThat(fields(com.devterse.terselog.api.chat.dto.request.ChatRoomCreate.builder().name(s(max + 1)).build())).containsExactly("name");
-    }
 }

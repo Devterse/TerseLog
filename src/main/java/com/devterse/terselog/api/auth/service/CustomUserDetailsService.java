@@ -30,14 +30,14 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     /**
-     * 토큰 인증(JWT 필터, WebSocket)용. username은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
+     * 토큰 인증(JWT 필터)용. username은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
      */
     public CustomUserDetails loadUserById(Long userId) {
         return toUserDetails(userRepository.findById(userId).orElseThrow(UserException::notFound));
     }
 
     /**
-     * Access Token 인증(JWT 필터, STOMP CONNECT)용. 토큰의 버전이 회원의 현재 버전과 다르면
+     * Access Token 인증(JWT 필터)용. 토큰의 버전이 회원의 현재 버전과 다르면
      * (비밀번호 변경 등으로 무효화된 토큰) 거부한다.
      */
     public CustomUserDetails loadUserByAccessToken(JwtUtil.AccessTokenClaims claims) {

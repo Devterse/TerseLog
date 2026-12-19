@@ -6,7 +6,7 @@ import org.springframework.dao.DataAccessException;
 import java.sql.SQLException;
 
 /**
- * DB 충돌(제약 위반·락 실패) 판별과 로그 문구. HTTP({@link GlobalExceptionHandler})와 STOMP(ChatController)가 함께 쓴다.
+ * DB 충돌(제약 위반·락 실패) 판별과 로그 문구. {@link GlobalExceptionHandler}가 쓴다.
  * DB 오류 메시지에는 입력값("Duplicate entry '이메일'" 등)이 담기므로 예외 클래스명·제약 이름·SQL 오류 코드만 남긴다.
  */
 public final class DataConflictLogs {

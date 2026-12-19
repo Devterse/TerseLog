@@ -4,9 +4,6 @@ import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.board.entity.Board;
-import com.devterse.terselog.api.chat.entity.ChatMember;
-import com.devterse.terselog.api.chat.entity.ChatRoom;
-import com.devterse.terselog.api.chat.service.ChatMemberWithdrawalListener;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
@@ -43,8 +40,7 @@ import static org.mockito.BDDMockito.given;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class,
-        ChatMemberWithdrawalListener.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class})
 class UserWithdrawalDbTest {
 
     @Autowired EntityManager em;
@@ -58,7 +54,6 @@ class UserWithdrawalDbTest {
     String suffix;
     User user;
     Post post;
-    ChatMember member;
 
     @BeforeEach
     void setUp() {
@@ -69,10 +64,6 @@ class UserWithdrawalDbTest {
         em.persist(board);
         post = Post.builder().title("t").content("c").board(board).user(user).build();
         em.persist(post);
-        ChatRoom room = ChatRoom.builder().name("room").build();
-        em.persist(room);
-        member = ChatMember.builder().chatRoom(room).user(user).build();
-        em.persist(member);
         em.flush();
     }
 
@@ -100,20 +91,6 @@ class UserWithdrawalDbTest {
         Post kept = em.find(Post.class, post.getId());
         assertThat(kept).isNotNull();
         assertThat(PostResponse.of(kept).getUser().getNickname()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
-    }
-
-    @Test
-    @DisplayName("탈퇴하면 참여 중인 채팅방에서 나가고 나간 시각이 기록된다")
-    void withdraw_leavesChatRooms() {
-        // when
-        TestAuth.login(user.getId(), Role.USER);
-        userService.deleteUser(user.getId());
-        em.clear();
-
-        // then
-        ChatMember left = em.find(ChatMember.class, member.getId());
-        assertThat(left.getIsActive()).isFalse();
-        assertThat(left.getLeftAt()).isNotNull();
     }
 
     @Test
