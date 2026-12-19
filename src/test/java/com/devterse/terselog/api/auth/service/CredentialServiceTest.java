@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -379,5 +380,39 @@ class CredentialServiceTest {
         assertDenied(() -> credentialService.changeAccount(1L, account("old")));
 
         verifyNoInteractions(loginAttemptRepository, userRepository);
+    }
+
+    // ---- Redis 장애: 현재 비밀번호 확인 시도 제한은 fail-closed ----
+
+    @Test
+    @DisplayName("Redis 장애로 시도 횟수를 못 세면 비밀번호 변경은 실패하고 비밀번호·tokenVersion·세션이 그대로다")
+    void changePassword_redisDown_failsClosed() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
+        TestAuth.login(1L, Role.USER);
+        int before = user.getTokenVersion();
+
+        assertThatThrownBy(() -> credentialService.changePassword(1L,
+                PasswordChange.builder().currentPassword("old").newPassword("newpassword").build()))
+                .isInstanceOf(RedisConnectionFailureException.class);
+
+        assertThat(user.getPassword()).isEqualTo("enc");
+        assertThat(user.getTokenVersion()).isEqualTo(before);
+        verifyNoInteractions(passwordEncoder, sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("Redis 장애로 시도 횟수를 못 세면 계정 변경은 실패하고 아이디·이메일이 그대로다")
+    void changeAccount_redisDown_failsClosed() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
+                .isInstanceOf(RedisConnectionFailureException.class);
+
+        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
+        verifyNoInteractions(passwordEncoder, emailVerificationService);
     }
 }

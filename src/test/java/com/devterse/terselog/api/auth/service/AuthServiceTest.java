@@ -20,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -535,5 +536,35 @@ class AuthServiceTest {
         verify(sessionRevocationService).revokeAllSessions(7L);
         assertThat(response.getHeaders("Set-Cookie")).hasSize(1)
                 .allSatisfy(c -> assertThat(c).contains("Path=/api/v1/auth").contains("Max-Age=0"));
+    }
+
+    // ---- Redis 장애: 로그인 잠금은 fail-closed ----
+
+    @Test
+    @DisplayName("Redis 장애로 IP 시도를 못 세면 로그인은 실패하고 비밀번호 검증·토큰 발급을 하지 않는다")
+    void login_redisDown_ipAttempt_failsClosed() {
+        given(loginAttemptRepository.tryIpAttempt(IP)).willThrow(new RedisConnectionFailureException("down"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, response))
+                .isInstanceOf(RedisConnectionFailureException.class);
+
+        verifyNoInteractions(authenticationManager, jwtUtil, refreshTokenRepository);
+        assertThat(response.getHeaders("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Redis 장애로 회원 시도를 못 세면 로그인은 실패하고 비밀번호 검증·토큰 발급을 하지 않는다")
+    void login_redisDown_userAttempt_failsClosed() {
+        given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
+        given(userRepository.findByUsername("alice")).willReturn(Optional.of(registered(1L)));
+        given(loginAttemptRepository.tryAttempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, response))
+                .isInstanceOf(RedisConnectionFailureException.class);
+
+        verifyNoInteractions(authenticationManager, jwtUtil, refreshTokenRepository);
+        assertThat(response.getHeaders("Set-Cookie")).isEmpty();
     }
 }

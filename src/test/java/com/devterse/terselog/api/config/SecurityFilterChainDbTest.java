@@ -327,4 +327,28 @@ class SecurityFilterChainDbTest {
         mockMvc.perform(get("/api/v1/users").header("Authorization", bearer(reloaded)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a013"));
     }
+
+    // ---- 토큰 없이 호출하면 401인 경로(matcher를 넓히는 회귀 방지) ----
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> protectedRequests() {
+        String json = MediaType.APPLICATION_JSON_VALUE;
+        String image = "0b6f4a8e-3c1d-4f2a-9e7b-123456789abc.png";
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of("POST 댓글 등록", post("/api/v1/posts/1/comments").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("PUT 댓글 수정", put("/api/v1/posts/1/comments/1").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("DELETE 댓글 삭제", delete("/api/v1/posts/1/comments/1")),
+                org.junit.jupiter.params.provider.Arguments.of("DELETE 이미지 삭제", delete("/api/v1/images/" + image)),
+                org.junit.jupiter.params.provider.Arguments.of("PATCH 비밀번호 변경", patch("/api/v1/users/1/password").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("PATCH 계정 변경", patch("/api/v1/users/1/account").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("GET 회원 조회", get("/api/v1/users/1")),
+                org.junit.jupiter.params.provider.Arguments.of("PUT 회원 수정", put("/api/v1/users/1").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("DELETE 회원 탈퇴", delete("/api/v1/users/1")));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.MethodSource("protectedRequests")
+    @DisplayName("토큰 없이 호출하면 401과 a009 JSON 본문을 돌려준다")
+    void protectedEndpoint_noToken_401(String name, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) throws Exception {
+        assertUnauthorized(mockMvc.perform(request));
+    }
 }
