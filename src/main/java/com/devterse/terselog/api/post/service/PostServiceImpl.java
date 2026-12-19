@@ -78,8 +78,9 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public Long save(Long boardId, PostCreate postCreate) {
-        postCreateRateLimiter.check(SecurityUtil.getLoginUserId());   // DB 작업 전에 센다
-        User user = userRepository.getReferenceById(SecurityUtil.getLoginUserId());   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
+        Long userId = SecurityUtil.getLoginUserId();
+        postCreateRateLimiter.check(userId);   // DB 작업 전에 센다
+        User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
         Board board = findWritableBoard(boardId);
 
         return postRepository.save(postCreate.toEntity(user, board)).getId();
