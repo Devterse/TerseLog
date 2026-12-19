@@ -99,6 +99,36 @@ class PasswordResetFlowDbTest {
     }
 
     @Test
+    @DisplayName("재설정 요청 뒤 이메일을 바꾸면 옛 주소로 간 토큰은 400(a018)이고 비밀번호·인증 상태는 그대로다")
+    void emailChangedAfterRequest_tokenRejected() throws Exception {
+        User user = saveUser();
+        String oldPasswordHash = user.getPassword();
+        mockMvc.perform(fromRandomIp(post("/api/v1/auth/password-reset")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + user.getEmail() + "\"}"))
+                .andExpect(status().isOk());
+        ArgumentCaptor<SimpleMailMessage> mail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender, timeout(5000)).send(mail.capture());
+        Matcher matcher = TOKEN_IN_LINK.matcher(mail.getValue().getText());
+        assertThat(matcher.find()).isTrue();
+        String token = matcher.group(1);
+
+        user.changeAccount(user.getUsername(), "changed-" + user.getEmail());   // 계정 변경은 tokenVersion을 올리지 않는다
+        userRepository.saveAndFlush(user);
+        int versionBefore = user.getTokenVersion();
+
+        mockMvc.perform(post("/api/v1/auth/password-reset/confirm").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + token + "\",\"newPassword\":\"newpassword1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("a018"));
+
+        User after = userRepository.findById(user.getId()).orElseThrow();
+        assertThat(after.getPassword()).isEqualTo(oldPasswordHash);
+        assertThat(after.isEmailVerified()).isFalse();
+        assertThat(after.getTokenVersion()).isEqualTo(versionBefore);
+    }
+
+    @Test
     @DisplayName("없는 이메일도 같은 200(a017)이고 메일은 보내지 않는다(로그인 없이 호출 가능)")
     void unknownEmail_sameResponse() throws Exception {
         mockMvc.perform(fromRandomIp(post("/api/v1/auth/password-reset")).contentType(MediaType.APPLICATION_JSON)

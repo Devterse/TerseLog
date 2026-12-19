@@ -71,7 +71,7 @@ class PasswordResetServiceTest {
     @DisplayName("가입된 이메일이면 현재 tokenVersion으로 토큰을 만들고 메일을 보낸다")
     void request_existing() {
         given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
-        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willReturn("tok");
+        given(tokenRepository.issue(1L, 0, "user@example.com", Duration.ofMinutes(30))).willReturn("tok");
 
         service.request(" user@example.com ", "1.2.3.4");
 
@@ -82,7 +82,7 @@ class PasswordResetServiceTest {
     @DisplayName("Redis 장애(DataAccessException)로 토큰 발급이 실패해도 메일 없이 정상 반환한다(가입 여부 비노출)")
     void request_existing_redisFailure() {
         given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
-        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new RedisConnectionFailureException("down"));
+        given(tokenRepository.issue(1L, 0, "user@example.com", Duration.ofMinutes(30))).willThrow(new RedisConnectionFailureException("down"));
 
         service.request("user@example.com", "1.2.3.4");
 
@@ -93,7 +93,7 @@ class PasswordResetServiceTest {
     @DisplayName("다른 DataAccessException(타임아웃)도 같은 방식으로 삼키고 메일을 보내지 않는다")
     void request_existing_queryTimeout() {
         given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
-        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new QueryTimeoutException("timeout"));
+        given(tokenRepository.issue(1L, 0, "user@example.com", Duration.ofMinutes(30))).willThrow(new QueryTimeoutException("timeout"));
 
         service.request("user@example.com", "1.2.3.4");
 
@@ -104,7 +104,7 @@ class PasswordResetServiceTest {
     @DisplayName("DataAccessException이 아닌 예외는 삼키지 않고 전파하며 메일도 보내지 않는다")
     void request_existing_otherExceptionPropagates() {
         given(userRepository.findByEmailAndDeletedFalse("user@example.com")).willReturn(Optional.of(user));
-        given(tokenRepository.issue(1L, 0, Duration.ofMinutes(30))).willThrow(new IllegalStateException("bug"));
+        given(tokenRepository.issue(1L, 0, "user@example.com", Duration.ofMinutes(30))).willThrow(new IllegalStateException("bug"));
 
         assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4")).isInstanceOf(IllegalStateException.class);
         verify(mailer, never()).send(any(), any(), any());
@@ -142,6 +142,17 @@ class PasswordResetServiceTest {
         verifyNoInteractions(rateLimiter, userRepository);
     }
 
+    /** 발급 때 이메일이 {@code email}이었던 토큰의 주인(tokenVersion 0). 저장소가 쓰는 해시와 같은 SHA-256(소문자·strip) */
+    private static ResetTokenOwner ownerFor(String email) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(email.strip().toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return new ResetTokenOwner(1L, 0, java.util.HexFormat.of().formatHex(digest));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private PasswordResetConfirm confirm(String token) {
         return PasswordResetConfirm.builder().token(token).newPassword("newpassword1").build();
     }
@@ -149,7 +160,7 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("유효한 토큰이면 비밀번호를 바꾸고 tokenVersion을 올리며 Refresh 일괄 삭제·변경 시도 초기화를 한다")
     void confirm_success() {
-        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
 
@@ -157,6 +168,7 @@ class PasswordResetServiceTest {
 
         assertThat(user.getPassword()).isEqualTo("enc2");
         assertThat(user.getTokenVersion()).isEqualTo(1);
+        assertThat(user.isEmailVerified()).isTrue();
         verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
         verify(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
     }
@@ -173,7 +185,7 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("발급 뒤 tokenVersion이 바뀌었으면(비밀번호 변경 등) 400(a018)이고 비밀번호는 그대로다")
     void confirm_versionChanged() {
-        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
         user.increaseTokenVersion();
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
 
@@ -185,10 +197,42 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("탈퇴했거나 없는 회원의 토큰은 400(a018)")
     void confirm_withdrawn() {
-        given(tokenRepository.consume("tok")).willReturn(Optional.of(new ResetTokenOwner(1L, 0)));
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
         verify(passwordEncoder, never()).encode(eq("newpassword1"));
+    }
+
+    @Test
+    @DisplayName("발급 뒤 이메일이 바뀌었으면(tokenVersion은 그대로) 400(a018)이고 비밀번호·인증 상태·세션·시도 기록을 건드리지 않는다")
+    void confirm_emailChanged() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
+        user.changeAccount("user1", "new@example.com");   // 계정 변경은 tokenVersion을 올리지 않는다
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
+
+        assertThat(user.getTokenVersion()).isZero();
+        assertThat(user.getPassword()).isEqualTo("enc");
+        assertThat(user.isEmailVerified()).isFalse();
+        verifyNoInteractions(passwordEncoder, sessionRevocationService, attemptLimitRepository);
+    }
+
+    @Test
+    @DisplayName("이메일이 대소문자만 바뀌었으면 같은 이메일로 보고 성공하며 부수 효과가 모두 일어난다")
+    void confirm_emailCaseOnlyChanged() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
+        user.changeAccount("user1", "USER@Example.com");
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
+
+        service.confirm(confirm("tok"));
+
+        assertThat(user.getPassword()).isEqualTo("enc2");
+        assertThat(user.getTokenVersion()).isEqualTo(1);
+        assertThat(user.isEmailVerified()).isTrue();
+        verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
+        verify(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
     }
 }
