@@ -10,6 +10,7 @@ import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,12 +21,15 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -59,8 +63,23 @@ class PasswordResetServiceTest {
                 sessionRevocationService, attemptLimitRepository);
         user = User.builder().username("user1").email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
+        TransactionSynchronizationManager.initSynchronization();
         lenient().when(mailer.isAvailable()).thenReturn(true);
         lenient().when(rateLimiter.tryAcquire(anyString(), anyInt(), any())).thenReturn(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    private void commit() {
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+    }
+
+    private void rollback() {
+        TransactionSynchronizationManager.getSynchronizations()
+                .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
     }
 
     private static void assertCode(Throwable e, AuthCode code) {
@@ -170,6 +189,7 @@ class PasswordResetServiceTest {
         assertThat(user.getTokenVersion()).isEqualTo(1);
         assertThat(user.isEmailVerified()).isTrue();
         verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
+        commit();
         verify(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
     }
 
@@ -233,6 +253,36 @@ class PasswordResetServiceTest {
         assertThat(user.getTokenVersion()).isEqualTo(1);
         assertThat(user.isEmailVerified()).isTrue();
         verify(sessionRevocationService).deleteRefreshTokensAfterCommit(1L);
+        commit();
         verify(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
+    }
+
+    @Test
+    @DisplayName("변경 시도 기록 초기화는 커밋 전에는 실행되지 않고, 롤백이면 실행되지 않는다")
+    void confirm_resetAttempts_notBeforeCommit_notOnRollback() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
+
+        service.confirm(confirm("tok"));
+        verify(attemptLimitRepository, never()).reset(anyString());
+        rollback();
+
+        verify(attemptLimitRepository, never()).reset(anyString());
+    }
+
+    @Test
+    @DisplayName("변경 시도 기록 초기화가 DataAccessException을 던져도 재설정 요청은 성공한다(커밋 후 예외 비전파)")
+    void confirm_resetAttemptsFails_notPropagated() {
+        given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
+        org.mockito.Mockito.doThrow(new RedisConnectionFailureException("down"))
+                .when(attemptLimitRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
+
+        assertThatCode(() -> service.confirm(confirm("tok"))).doesNotThrowAnyException();
+        assertThatCode(this::commit).doesNotThrowAnyException();
+
+        assertThat(user.getPassword()).isEqualTo("enc2");
     }
 }

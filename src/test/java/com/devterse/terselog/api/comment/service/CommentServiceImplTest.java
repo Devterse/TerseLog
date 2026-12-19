@@ -81,7 +81,7 @@ class CommentServiceImplTest {
     }
 
     private void stubFind() {
-        given(commentRepository.findCommentById(1000L)).willReturn(Optional.of(comment));
+        given(commentRepository.findById(1000L)).willReturn(Optional.of(comment));
     }
 
     private void stubAdd() {
@@ -130,7 +130,7 @@ class CommentServiceImplTest {
     void addComment_replyToReply() {
         stubAdd();
         Comment reply = newComment(comment, 1001L, comment.getUser());
-        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.findById(1001L)).willReturn(Optional.of(reply));
 
         commentService.addComment(100L, CommentCreate.builder().content("대대댓글 내용입니다 열글자").parentId(1001L).build());
 
@@ -145,7 +145,7 @@ class CommentServiceImplTest {
         TestAuth.login(1L, Role.USER);
         comment.softDelete();
         Comment reply = newComment(comment, 1001L, comment.getUser());
-        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.findById(1001L)).willReturn(Optional.of(reply));
 
         assertThatThrownBy(() -> commentService.addComment(100L,
                 CommentCreate.builder().content("대대댓글 내용입니다 열글자").parentId(1001L).build()))
@@ -166,7 +166,7 @@ class CommentServiceImplTest {
 
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
         order.verify(postRepository).lockById(100L);
-        order.verify(commentRepository).findCommentById(1000L);
+        order.verify(commentRepository).findById(1000L);
     }
 
     @Test
@@ -176,7 +176,7 @@ class CommentServiceImplTest {
         given(userRepository.getReferenceById(1L)).willReturn(u);
         given(postRepository.lockById(100L)).willReturn(Optional.of(100L));
         given(postRepository.getReferenceById(100L)).willReturn(post);
-        given(commentRepository.findCommentById(7777L)).willReturn(Optional.empty());
+        given(commentRepository.findById(7777L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> commentService.addComment(100L,
@@ -230,7 +230,7 @@ class CommentServiceImplTest {
         // then
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
         order.verify(postRepository).lockById(100L);
-        order.verify(commentRepository).findCommentById(1000L);
+        order.verify(commentRepository).findById(1000L);
         order.verify(postRepository).decrementCommentCount(100L, 1);
     }
 
@@ -299,7 +299,7 @@ class CommentServiceImplTest {
     @DisplayName("대댓글을 삭제하면 대댓글만 직접 지우고 부모는 남는다")
     void delete_reply() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
-        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.findById(1001L)).willReturn(Optional.of(reply));
         TestAuth.login(1L, Role.USER);
 
         commentService.delete(100L, 1001L);
@@ -314,7 +314,7 @@ class CommentServiceImplTest {
     void delete_replyOfDeletedParent_otherRepliesRemain() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
         comment.softDelete();
-        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.findById(1001L)).willReturn(Optional.of(reply));
         given(commentRepository.existsByParentId(1000L)).willReturn(true);
         TestAuth.login(1L, Role.USER);
 
@@ -329,7 +329,7 @@ class CommentServiceImplTest {
     void delete_lastReplyOfDeletedParent() {
         Comment reply = newComment(comment, 1001L, comment.getUser());
         comment.softDelete();
-        given(commentRepository.findCommentById(1001L)).willReturn(Optional.of(reply));
+        given(commentRepository.findById(1001L)).willReturn(Optional.of(reply));
         TestAuth.login(1L, Role.USER);
 
         commentService.delete(100L, 1001L);
@@ -343,7 +343,7 @@ class CommentServiceImplTest {
     @DisplayName("삭제 표시된 댓글은 다시 삭제하거나 수정할 수 없다(COMMENT_NOT_FOUND)")
     void deletedComment_notFound() {
         comment.softDelete();
-        given(commentRepository.findCommentById(1000L)).willReturn(Optional.of(comment));
+        given(commentRepository.findById(1000L)).willReturn(Optional.of(comment));
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> commentService.delete(100L, 1000L))
@@ -384,7 +384,7 @@ class CommentServiceImplTest {
         Comment reply = newComment(comment, 1001L, other);
         given(commentRepository.existsByIdAndPostId(1000L, 100L)).willReturn(true);
         given(commentRepository.findRepliesByParentId(1000L, pageable))
-                .willReturn(new PageImpl<>(List.of(CommentResponse.of(reply)), pageable, 1));
+                .willReturn(new PageImpl<>(List.of(new CommentResponse(1001L, 100L, 1000L, "내용입니다 열글자 이상", false, 3L, "o", false, java.time.LocalDateTime.of(2026, 1, 1, 0, 0), java.time.LocalDateTime.of(2026, 1, 1, 0, 0))), pageable, 1));
 
         // when
         Page<CommentResponse> result = commentService.getReplies(100L, 1000L, pageable);

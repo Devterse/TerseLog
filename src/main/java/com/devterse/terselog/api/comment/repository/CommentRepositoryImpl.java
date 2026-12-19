@@ -2,7 +2,6 @@ package com.devterse.terselog.api.comment.repository;
 
 import com.devterse.terselog.api.comment.dto.response.CommentResponse;
 import com.devterse.terselog.api.comment.dto.response.QCommentResponse;
-import com.devterse.terselog.api.comment.entity.Comment;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Predicate;
 import com.querydsl.jpa.impl.JPAQuery;
@@ -18,7 +17,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.Optional;
 
 import static com.devterse.terselog.api.comment.entity.QComment.*;
 import static com.devterse.terselog.api.user.entity.QUser.*;
@@ -62,16 +60,6 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
                 .where(condition);
 
         return PageableExecutionUtils.getPage(comments, pageable, count::fetchOne);
-    }
-
-    @Override
-    public Optional<Comment> findCommentById(Long id) {
-        Comment result = jpaQueryFactory.selectFrom(comment)
-                .join(comment.user, user).fetchJoin()
-                .where(comment.id.eq(id))
-                .fetchOne();
-
-        return Optional.ofNullable(result);
     }
 
     // 페이지에 담긴 부모 댓글들의 대댓글 수를 GROUP BY 한 번으로 센다(댓글마다 COUNT하는 N+1 방지)

@@ -16,14 +16,22 @@ public class CustomUserDetails implements UserDetails {
     private final Collection<? extends GrantedAuthority> authorities;
     @Getter
     private final int tokenVersion;
+    /**
+     * 이메일 인증 여부. 로그인이 비밀번호 비교에 쓴 같은 조회 결과로 미인증 거부를 판단하는 데 쓴다(회원을 다시 조회하지 않게).
+     * 토큰 인증(JWT 필터·WebSocket)은 이 값을 보지 않는다(이메일 변경 뒤에도 현재 세션은 유지).
+     */
+    @Getter
+    private final boolean emailVerified;
 
     @Builder
-    public CustomUserDetails(Long userId, String username, String password, Collection<? extends GrantedAuthority> authorities, int tokenVersion) {
+    public CustomUserDetails(Long userId, String username, String password, Collection<? extends GrantedAuthority> authorities,
+                             int tokenVersion, boolean emailVerified) {
         this.userId = userId;
         this.username = username;
         this.password = password;
         this.authorities = authorities;
         this.tokenVersion = tokenVersion;
+        this.emailVerified = emailVerified;
     }
 
     @Override

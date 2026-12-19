@@ -31,6 +31,7 @@ image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 �
 ## 삭제
 - `DELETE /api/v1/images/{저장 이름}`(로그인): 올린 본인 또는 ADMIN만(아니면 403 `a013`), 저장 이름 형식(UUID.jpg|png)이 아니거나 기록이 없으면 404(`i018`), 게시글 본문에서 쓰면 409(`i019`), 파일 삭제 실패는 500(`i020`). 성공 200(`i002`).
 - 업로드 한도는 되돌리지 않는다(올렸다 지우기로 한도 우회 방지).
+- 한계: 사용 여부 확인과 파일 삭제 사이에 그 이미지를 넣은 글이 저장되면 그 글의 이미지가 깨진다(고아 정리와 같은 한계, 확인과 저장을 묶는 락이 없다).
 - 사용 여부 확인: image의 `ImageReferenceChecker` 인터페이스를 config의 `ImageReferenceConfig`가 `PostRepository.existsByContentContaining`(본문 LIKE, 전체 스캔)으로 조립한다(image ↔ post 의존 없음). 이미지를 쓰는 곳이 늘면 이 조립만 바꾼다.
 
 ## 고아 이미지 정리

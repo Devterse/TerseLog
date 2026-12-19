@@ -99,11 +99,74 @@ class RefreshTokenRepositoryTest {
     }
 
     @Test
-    @DisplayName("markRotated는 refresh:used:{token}에 userId:폐기 epochms를 TTL과 함께 저장한다")
-    void markRotated() {
-        repository.markRotated("tok", new RotatedToken(5L, Instant.ofEpochMilli(1_700_000_123_456L)), Duration.ofDays(7));
+    @DisplayName("rotateAndGetOwner는 Lua로 GETDEL과 폐기 표시를 한 번에 실행하고 회원 Set에서 토큰을 뺀다")
+    void rotateAndGetOwner() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn("5:3:1700000000");
 
-        verify(valueOps).set("refresh:used:tok", "5:1700000123456", Duration.ofDays(7));
+        Optional<RefreshTokenOwner> owner = repository.rotateAndGetOwner("tok", Instant.ofEpochMilli(1_700_000_123_456L), Duration.ofDays(7));
+
+        assertThat(owner).contains(new RefreshTokenOwner(5L, 3, START));
+        verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                eq(java.util.List.of("refresh:tok", "refresh:used:tok")), eq("1700000123456"), eq(String.valueOf(Duration.ofDays(7).toMillis())));
+        verify(setOps).remove("refresh:user:5", "tok");
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner는 값이 없으면 빈 값이고 Set·표시를 건드리지 않는다")
+    void rotateAndGetOwner_absent() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn(null);
+
+        assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
+        verifyNoInteractions(setOps);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner는 Lua가 형식 오류로 빈 문자열을 돌려주면(표시 없음) 빈 값이고 Set·delete를 호출하지 않는다")
+    void rotateAndGetOwner_luaRejectedMalformed() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn("");
+
+        assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
+        verifyNoInteractions(setOps);
+        verify(redisTemplate, never()).delete(anyString());
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner는 Lua는 통과했지만 Java 파싱이 실패하는 값(범위 초과)이면 표시를 지우고 빈 값이다")
+    void rotateAndGetOwner_javaParseFails_deletesMark() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn("99999999999999999999:1:1");
+
+        assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
+        verify(redisTemplate).delete("refresh:used:tok");
+        verifyNoInteractions(setOps);
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner는 표시 삭제가 DataAccessException을 던져도 예외 없이 빈 값이다")
+    void rotateAndGetOwner_javaParseFails_deleteFails() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn("99999999999999999999:1:1");
+        given(redisTemplate.delete("refresh:used:tok")).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+
+        org.assertj.core.api.Assertions.assertThatCode(() -> assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner는 표시를 남긴 뒤 회원 Set 제거가 실패해도 owner를 돌려주고 표시를 지우지 않는다")
+    void rotateAndGetOwner_sremFails_stillReturnsOwner() {
+        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
+                .willReturn("5:3:1700000000");
+        given(setOps.remove("refresh:user:5", "tok")).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+
+        Optional<RefreshTokenOwner> owner = repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7));
+
+        assertThat(owner).contains(new RefreshTokenOwner(5L, 3, START));
+        verify(redisTemplate, never()).delete(anyString());
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
+import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +16,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Locale;
 
@@ -32,8 +34,6 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class PasswordResetService {
 
-    private static final String UNKNOWN_IP = "unknown";
-
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetTokenRepository tokenRepository;
@@ -49,7 +49,7 @@ public class PasswordResetService {
         if (!mailer.isAvailable()) {
             throw AuthException.passwordResetUnavailable();
         }
-        String ip = StringUtils.hasText(clientIp) ? clientIp.strip() : UNKNOWN_IP;
+        String ip = ClientIp.normalize(clientIp);
         String normalizedEmail = email.strip().toLowerCase(Locale.ROOT);
         if (!rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
                 || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + normalizedEmail,
@@ -90,8 +90,24 @@ public class PasswordResetService {
         // 비밀번호 변경과 같이 기존 세션을 모두 끊는다(Access는 버전 불일치, Refresh는 커밋 후 일괄 삭제)
         user.increaseTokenVersion();
         sessionRevocationService.deleteRefreshTokensAfterCommit(user.getId());
-        // 현재 비밀번호를 몰라 잠겼던 비밀번호·계정 변경 시도 기록도 푼다
-        attemptLimitRepository.reset(AttemptLimitRepository.passwordChangeKey(user.getId()));
+        resetPasswordChangeAttemptsAfterCommit(user.getId());
         log.info("비밀번호 재설정: userId={}", user.getId());
+    }
+
+    /**
+     * 현재 비밀번호를 몰라 잠겼던 비밀번호·계정 변경 시도 기록을 커밋 후에 푼다(롤백되면 풀지 않는다).
+     * 초기화에 실패해도(Redis 접근 실패) 재설정은 이미 커밋됐으므로 요청을 실패시키지 않는다. 잠금은 TTL로 풀린다.
+     */
+    private void resetPasswordChangeAttemptsAfterCommit(Long userId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    attemptLimitRepository.reset(AttemptLimitRepository.passwordChangeKey(userId));
+                } catch (DataAccessException e) {
+                    log.warn("비밀번호 변경 시도 기록 초기화 실패: userId={}, 원인={}", userId, e.getClass().getSimpleName());
+                }
+            }
+        });
     }
 }

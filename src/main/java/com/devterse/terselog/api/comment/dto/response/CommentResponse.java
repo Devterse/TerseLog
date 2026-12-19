@@ -23,15 +23,6 @@ public class CommentResponse {
     private final Instant createAt;
     private final Instant updateAt;
 
-    // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 지금은 테스트에서 쓴다
-    public CommentResponse(Comment comment, long replyCount) {
-        this(comment.getId(), comment.getPost().getId(),
-                comment.getParent() != null ? comment.getParent().getId() : null,
-                comment.getContent(), comment.isDeleted(),
-                comment.getUser().getId(), comment.getUser().getNickname(), comment.getUser().isDeleted(),
-                comment.getCreateAt(), comment.getUpdateAt(), replyCount);
-    }
-
     /**
      * 댓글 목록 쿼리(CommentRepositoryImpl) 프로젝션용. replyCount는 쿼리에서 정하지 않으므로 0으로 만들고
      * 서비스가 {@link #withReplyCount(long)}로 채운다. 작성자는 엔티티 대신 응답에 쓰는 컬럼만 받는다
@@ -41,15 +32,9 @@ public class CommentResponse {
     public CommentResponse(Long id, Long postId, Long parentId, String content, boolean deleted,
                            Long userId, String userNickname, boolean userDeleted,
                            LocalDateTime createAt, LocalDateTime updateAt) {
-        this(id, postId, parentId, content, deleted, userId, userNickname, userDeleted, createAt, updateAt, 0);
-    }
-
-    private CommentResponse(Long id, Long postId, Long parentId, String content, boolean deleted,
-                            Long userId, String userNickname, boolean userDeleted,
-                            LocalDateTime createAt, LocalDateTime updateAt, long replyCount) {
         this(id, postId, parentId, deleted ? Comment.DELETED_CONTENT : content, deleted,
                 deleted ? null : AuthorResponse.of(userId, userNickname, userDeleted),
-                replyCount, UtcTime.toInstant(createAt), UtcTime.toInstant(updateAt));
+                0, UtcTime.toInstant(createAt), UtcTime.toInstant(updateAt));
     }
 
     private CommentResponse(Long id, Long postId, Long parentId, String content, boolean deleted,
@@ -63,14 +48,6 @@ public class CommentResponse {
         this.replyCount = replyCount;
         this.createAt = createAt;
         this.updateAt = updateAt;
-    }
-
-    public static CommentResponse of(Comment comment) {
-        return new CommentResponse(comment, 0);
-    }
-
-    public static CommentResponse of(Comment comment, long replyCount) {
-        return new CommentResponse(comment, replyCount);
     }
 
     /** replyCount만 바꾼 사본 */

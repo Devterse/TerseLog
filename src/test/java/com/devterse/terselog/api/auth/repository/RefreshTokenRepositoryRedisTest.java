@@ -204,18 +204,86 @@ class RefreshTokenRepositoryRedisTest {
     }
 
     @Test
-    @DisplayName("markRotated/findRotated: 폐기 표시를 저장하고 TTL을 건다. 표시가 없는 토큰은 빈 값이다")
-    void markAndFindRotated() {
+    @DisplayName("rotateAndGetOwner: 값을 반환하며 토큰 키·Set 멤버를 지우고 used 키에 userId:폐기ms를 TTL과 함께 남긴다")
+    void rotateAndGetOwner() {
         String t = token();
-        String other = token();
         usedTokens.add(t);
         Instant at = Instant.ofEpochMilli(1_700_000_123_456L);
+        repository.save(t, owner(userId), Duration.ofMinutes(10));
 
-        repository.markRotated(t, new RotatedToken(userId, at), Duration.ofMinutes(5));
+        Optional<RefreshTokenOwner> result = repository.rotateAndGetOwner(t, at, Duration.ofMinutes(5));
 
-        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, at));
+        assertThat(result).contains(owner(userId));
+        assertThat(template.hasKey("refresh:" + t)).isFalse();
+        assertThat(template.opsForSet().isMember("refresh:user:" + userId, t)).isFalse();
+        assertThat(template.opsForValue().get("refresh:used:" + t)).isEqualTo(userId + ":1700000123456");
         assertThat(template.getExpire("refresh:used:" + t)).isBetween(1L, 300L);
-        assertThat(repository.findRotated(other)).isEmpty();
+        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, at));
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner: 값이 없으면 빈 값이고 used 키를 만들지 않는다")
+    void rotateAndGetOwner_absent() {
+        String t = token();
+        usedTokens.add(t);
+
+        assertThat(repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5))).isEmpty();
+        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"7:2", "a:b:c", "1:2:3:4", "", "1:2:", ":2:3", "1: 2:3"})
+    @DisplayName("rotateAndGetOwner: 값 형식이 깨졌으면 빈 값이고 토큰 키는 지워지며 used 키는 만들어지지 않는다")
+    void rotateAndGetOwner_malformed(String raw) {
+        String t = token();
+        usedTokens.add(t);
+        template.opsForValue().set("refresh:" + t, raw, Duration.ofMinutes(1));
+
+        assertThat(repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5))).isEmpty();
+        assertThat(template.hasKey("refresh:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner: 부호 있는 값(+{userId}:3:...)도 Lua와 Java가 함께 받아들인다")
+    void rotateAndGetOwner_signedValue() {
+        String t = token();
+        usedTokens.add(t);
+        template.opsForValue().set("refresh:" + t, "+" + userId + ":3:1700000000", Duration.ofMinutes(1));
+
+        Optional<RefreshTokenOwner> result = repository.rotateAndGetOwner(t, Instant.ofEpochMilli(1_700_000_123_456L), Duration.ofMinutes(5));
+
+        assertThat(result).contains(new RefreshTokenOwner(userId, 3, START));
+        // Lua가 값의 첫 구간을 그대로 쓰므로 표시는 "+{userId}:ms"이고, RotatedToken 파서도 같은 부호를 받아들인다
+        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, Instant.ofEpochMilli(1_700_000_123_456L)));
+    }
+
+    @Test
+    @DisplayName("rotateAndGetOwner: 같은 토큰으로 동시에 호출하면 하나만 값을 받고 used 키는 항상 남는다")
+    void rotateAndGetOwner_concurrent() throws Exception {
+        String t = token();
+        usedTokens.add(t);
+        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        int n = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger winners = new AtomicInteger();
+        java.util.List<Future<?>> futures = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                if (repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5)).isPresent()) {
+                    winners.incrementAndGet();
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (Future<?> f : futures) f.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(winners.get()).isEqualTo(1);
+        assertThat(repository.findRotated(t)).isPresent();
     }
 
     @Test
@@ -235,7 +303,7 @@ class RefreshTokenRepositoryRedisTest {
     void deleteRotated() {
         String t = token();
         usedTokens.add(t);
-        repository.markRotated(t, new RotatedToken(userId, Instant.now()), Duration.ofMinutes(5));
+        template.opsForValue().set("refresh:used:" + t, userId + ":" + System.currentTimeMillis(), Duration.ofMinutes(5));
         assertThat(template.hasKey("refresh:used:" + t)).isTrue();
 
         repository.deleteRotated(t);

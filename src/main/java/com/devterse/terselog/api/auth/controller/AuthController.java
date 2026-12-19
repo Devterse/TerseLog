@@ -28,7 +28,9 @@ public class AuthController {
 
     //로그인
     @PostMapping("/login")
-    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 IP에서 같은 아이디로 정해진 횟수를 넘게 시도하거나, 같은 IP의 전체 실패가 정해진 횟수를 넘으면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정).")
+    @Operation(summary = "로그인", description = "Access Token은 응답 본문으로, Refresh Token은 HttpOnly 쿠키로 발급한다. 같은 IP에서 같은 아이디로 정해진 횟수를 넘게 시도하거나, 같은 IP의 전체 실패가 정해진 횟수를 넘으면 일정 시간 동안 429(a014)로 거부한다(횟수·기간은 서버 설정). "
+            + "아이디·비밀번호가 틀리면 계정 유무와 관계없이 401(a001). 비밀번호가 맞았지만 이메일을 인증하지 않은 회원은 403(a022)이니 "
+            + "인증 메일의 링크를 열거나 인증 메일 재발송을 요청한다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest httpRequest, HttpServletResponse response) {

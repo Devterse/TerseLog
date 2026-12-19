@@ -1,11 +1,11 @@
 package com.devterse.terselog.api.auth.service;
 
+import com.devterse.terselog.api.auth.constants.AuthConstants;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 /**
  * 비밀번호 재설정 설정({@code app.password-reset.*}).
@@ -22,12 +22,9 @@ import java.util.regex.Pattern;
 public record PasswordResetProperties(String linkBase, String mailFrom, Duration tokenTtl,
                                       int emailRequestLimit, int ipRequestLimit, Duration requestWindow) {
 
-    // scheme://host[:port]/경로. 쿼리·조각이 있으면 ?token= 을 붙일 수 없으므로 거부한다
-    static final Pattern LINK_BASE_PATTERN = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^?#\\s]*)?$");
-
     public PasswordResetProperties {
         linkBase = StringUtils.hasText(linkBase) ? linkBase.strip() : "";
-        if (!linkBase.isEmpty() && !LINK_BASE_PATTERN.matcher(linkBase).matches()) {
+        if (!linkBase.isEmpty() && !AuthConstants.MAIL_LINK_BASE_PATTERN.matcher(linkBase).matches()) {
             throw new IllegalStateException("app.password-reset.link-base는 http(s)://호스트[:포트]/경로 형식이어야 합니다(쿼리 없이).");
         }
         mailFrom = StringUtils.hasText(mailFrom) ? mailFrom.strip() : "";

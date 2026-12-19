@@ -47,6 +47,18 @@ class CustomUserDetailsServiceTest {
     }
 
     @Test
+    @DisplayName("loadUserByUsername은 회원의 이메일 인증 여부를 principal에 담는다")
+    void loadUserByUsername_emailVerified() {
+        User verified = user(0);
+        ReflectionTestUtils.setField(verified, "emailVerified", true);
+        given(userRepository.findByUsername("alice")).willReturn(Optional.of(verified));
+        given(userRepository.findByUsername("bob")).willReturn(Optional.of(user(0)));
+
+        assertThat(((CustomUserDetails) service.loadUserByUsername("alice")).isEmailVerified()).isTrue();
+        assertThat(((CustomUserDetails) service.loadUserByUsername("bob")).isEmailVerified()).isFalse();
+    }
+
+    @Test
     @DisplayName("토큰 버전이 다르면 BadCredentialsException")
     void loadUserByAccessToken_differentVersion() {
         given(userRepository.findById(1L)).willReturn(Optional.of(user(3)));

@@ -15,6 +15,9 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByUsername(String username);
 
+    // 로그인 잠금 키용 id만 읽는다(엔티티를 올리면 비밀번호 해시까지 읽고 roles 조회가 한 번 더 나간다)
+    Optional<UserIdOnly> findIdByUsername(String username);
+
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);
