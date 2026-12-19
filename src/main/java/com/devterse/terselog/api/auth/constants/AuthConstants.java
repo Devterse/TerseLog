@@ -3,6 +3,8 @@ package com.devterse.terselog.api.auth.constants;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
+import java.util.regex.Pattern;
+
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AuthConstants {
     // Cookie names
@@ -41,5 +43,9 @@ public final class AuthConstants {
     public static final String RATE_EMAIL_VERIFICATION_IP_PREFIX = "emailverify:ip:";
     public static final String RATE_EMAIL_VERIFICATION_EMAIL_PREFIX = "emailverify:email:";
     public static final String REDIS_PASSWORD_CHANGE_FAILURE_USER_PREFIX = "pwchange:fail:user:"; // pwchange:fail:user:{userId} -> 비밀번호 변경의 현재 비밀번호 확인 시도 횟수
+
+    // 메일 링크의 프론트 페이지 주소 형식(app.password-reset.link-base, app.email-verification.link-base 공용).
+    // scheme://host[:port]/경로. 쿼리·조각이 있으면 ?token= 을 붙일 수 없으므로 거부한다
+    public static final Pattern MAIL_LINK_BASE_PATTERN = Pattern.compile("^https?://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^?#\\s]*)?$");
 
 }

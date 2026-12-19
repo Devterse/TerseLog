@@ -5,6 +5,7 @@ import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
+import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.event.UserJoinedEvent;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -16,7 +17,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.util.StringUtils;
 
 import java.util.Locale;
 
@@ -37,8 +37,6 @@ import java.util.Locale;
 @Service
 @RequiredArgsConstructor
 public class EmailVerificationService {
-
-    private static final String UNKNOWN_IP = "unknown";
 
     private final UserRepository userRepository;
     private final EmailVerificationTokenRepository tokenRepository;
@@ -89,7 +87,7 @@ public class EmailVerificationService {
         if (!mailer.isAvailable()) {
             throw AuthException.emailVerificationUnavailable();
         }
-        String ip = StringUtils.hasText(clientIp) ? clientIp.strip() : UNKNOWN_IP;
+        String ip = ClientIp.normalize(clientIp);
         String normalizedEmail = email.strip().toLowerCase(Locale.ROOT);
         if (!rateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
                 || !rateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_EMAIL_PREFIX + normalizedEmail,

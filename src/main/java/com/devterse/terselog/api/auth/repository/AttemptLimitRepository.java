@@ -1,12 +1,12 @@
 package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.constants.AuthConstants;
+import com.devterse.terselog.api.common.web.ClientIp;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
-import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.List;
@@ -45,8 +45,6 @@ public class AttemptLimitRepository {
     public static final String MAX_FAILURES_KEY = "app.login.max-failures";
     public static final String LOCK_DURATION_KEY = "app.login.lock-duration";
     public static final String IP_MAX_FAILURES_KEY = "app.login.ip-max-failures";
-    // getRemoteAddr()가 비어 있는 비정상 요청도 한 키로 센다
-    private static final String UNKNOWN_IP = "unknown";
 
     // INCR과 TTL 설정을 원자적으로 실행한다. ARGV[3]이 SLIDING이면 허용된 시도마다 TTL을 다시 걸고(마지막 실패 기준 잠금),
     // 잠긴 뒤의 시도는 TTL을 늘리지 않는다. FIXED면 키가 처음 생길 때만 건다(고정 창).
@@ -95,16 +93,12 @@ public class AttemptLimitRepository {
         String account = userId != null
                 ? AuthConstants.REDIS_LOGIN_FAILURE_USER_PREFIX + userId
                 : AuthConstants.REDIS_LOGIN_FAILURE_NAME_PREFIX + username.strip().toLowerCase(Locale.ROOT);
-        return account + AuthConstants.REDIS_LOGIN_FAILURE_IP_SEGMENT + normalizeIp(clientIp);
+        return account + AuthConstants.REDIS_LOGIN_FAILURE_IP_SEGMENT + ClientIp.normalize(clientIp);
     }
 
     /** 같은 IP의 모든 아이디 시도를 합쳐 세는 키 */
     public static String ipKey(String clientIp) {
-        return AuthConstants.REDIS_LOGIN_FAILURE_IP_PREFIX + normalizeIp(clientIp);
-    }
-
-    private static String normalizeIp(String clientIp) {
-        return StringUtils.hasText(clientIp) ? clientIp.strip() : UNKNOWN_IP;
+        return AuthConstants.REDIS_LOGIN_FAILURE_IP_PREFIX + ClientIp.normalize(clientIp);
     }
 
     /** 현재 비밀번호 확인(비밀번호 변경·계정 변경 공용)의 시도 키. 로그인한 본인의 비밀번호만 확인하므로 회원 id로만 센다 */

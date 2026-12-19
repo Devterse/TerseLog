@@ -117,11 +117,18 @@ class CommentListDbTest {
         assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
         em.clear();
         assertThat(parent).usingRecursiveComparison()
-                .isEqualTo(CommentResponse.of(em.find(Comment.class, parentId), 1));
+                .isEqualTo(expected(em.find(Comment.class, parentId)).withReplyCount(1));
         assertThat(reply).usingRecursiveComparison()
-                .isEqualTo(CommentResponse.of(em.find(Comment.class, replyId)));
+                .isEqualTo(expected(em.find(Comment.class, replyId)));
         assertThat(parent.getParentId()).isNull();
         assertThat(reply.getParentId()).isEqualTo(parentId);
         assertThat(reply.getUser().getNickname()).isEqualTo(other.getNickname());
+    }
+
+    // 엔티티로 기대 응답을 만든다(목록 쿼리 프로젝션과 같은 값)
+    private static CommentResponse expected(Comment c) {
+        return new CommentResponse(c.getId(), c.getPost().getId(), c.getParent() == null ? null : c.getParent().getId(),
+                c.getContent(), c.isDeleted(), c.getUser().getId(), c.getUser().getNickname(), c.getUser().isDeleted(),
+                c.getCreateAt(), c.getUpdateAt());
     }
 }

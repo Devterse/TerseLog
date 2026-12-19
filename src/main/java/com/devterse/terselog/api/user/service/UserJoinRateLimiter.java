@@ -1,10 +1,10 @@
 package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
+import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.user.exception.UserException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 
@@ -18,7 +18,6 @@ import java.time.Duration;
 public class UserJoinRateLimiter {
 
     private static final String KEY_PREFIX = "user:join:ip:";
-    private static final String UNKNOWN_IP = "unknown";
 
     private final RateLimiter rateLimiter;
     private final int limit;
@@ -33,8 +32,7 @@ public class UserJoinRateLimiter {
     }
 
     public void check(String clientIp) {
-        String ip = StringUtils.hasText(clientIp) ? clientIp.strip() : UNKNOWN_IP;
-        if (!rateLimiter.tryAcquire(KEY_PREFIX + ip, limit, window)) {
+        if (!rateLimiter.tryAcquire(KEY_PREFIX + ClientIp.normalize(clientIp), limit, window)) {
             throw UserException.joinRateLimited();
         }
     }

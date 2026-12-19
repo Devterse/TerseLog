@@ -73,7 +73,10 @@ class AuthorExposureTest {
         ReflectionTestUtils.setField(comment, "id", 1000L);
 
         // when
-        String json = om.writeValueAsString(CommentResponse.of(comment));
+        java.time.LocalDateTime at = java.time.LocalDateTime.of(2026, 1, 1, 0, 0);
+        CommentResponse response = new CommentResponse(comment.getId(), null, null, comment.getContent(), false,
+                user.getId(), user.getNickname(), false, at, at);
+        String json = om.writeValueAsString(response);
 
         // then
         assertOnlyIdAndNickname(om.readTree(json).get("user"));
