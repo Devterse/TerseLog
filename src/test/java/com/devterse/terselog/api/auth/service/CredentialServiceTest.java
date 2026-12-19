@@ -3,6 +3,7 @@ package com.devterse.terselog.api.auth.service;
 import com.devterse.terselog.api.common.security.SecurityCode;
 import com.devterse.terselog.api.auth.dto.request.AccountChange;
 import com.devterse.terselog.api.auth.dto.request.PasswordChange;
+import com.devterse.terselog.api.auth.dto.request.UserWithdraw;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
@@ -11,12 +12,14 @@ import com.devterse.terselog.api.user.constants.UserCode;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
 import com.devterse.terselog.api.user.repository.UserRepository;
+import com.devterse.terselog.api.user.service.UserService;
 import com.devterse.terselog.support.TestAuth;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -46,6 +49,7 @@ class CredentialServiceTest {
     @Mock AttemptLimitRepository loginAttemptRepository;
     @Mock SessionRevocationService sessionRevocationService;
     @Mock EmailVerificationService emailVerificationService;
+    @Mock UserService userService;
     @InjectMocks CredentialService credentialService;
 
     User user;
@@ -414,5 +418,178 @@ class CredentialServiceTest {
         assertThat(user.getUsername()).isEqualTo("a");
         assertThat(user.getEmail()).isEqualTo("a@a.com");
         verifyNoInteractions(passwordEncoder, emailVerificationService);
+    }
+
+    // ===== 탈퇴 =====
+
+    private static UserWithdraw withdrawRequest(String currentPassword) {
+        return UserWithdraw.builder().currentPassword(currentPassword).build();
+    }
+
+    private User admin99() {
+        User admin = User.builder().username("admin").email("ad@a.com").nickname("admin").password("adminEnc").roles(Set.of(Role.ADMIN)).build();
+        ReflectionTestUtils.setField(admin, "id", 99L);
+        return admin;
+    }
+
+    @Test
+    @DisplayName("본인 탈퇴: 비교 전에 시도를 세고, 비밀번호가 맞으면 시도 기록을 초기화한 뒤 deleteUser를 부른다")
+    void withdraw_self() {
+        // given
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        TestAuth.login(1L, Role.USER);
+
+        // when
+        credentialService.withdraw(1L, withdrawRequest("old"));
+
+        // then
+        InOrder order = org.mockito.Mockito.inOrder(loginAttemptRepository, passwordEncoder, userService);
+        order.verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(1L));
+        order.verify(passwordEncoder).matches("old", "enc");
+        order.verify(loginAttemptRepository).reset(AttemptLimitRepository.passwordChangeKey(1L));
+        order.verify(userService).deleteUser(1L);
+    }
+
+    @Test
+    @DisplayName("탈퇴: 현재 비밀번호가 틀리면 u009이고 deleteUser를 부르지 않으며 시도는 세고 초기화하지 않는다")
+    void withdraw_wrongPassword() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("bad", "enc")).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("bad")))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
+
+        verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(1L));
+        verify(loginAttemptRepository, never()).reset(any());
+        verifyNoInteractions(userService, sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("탈퇴: 한도를 처음 넘으면(LOCKED_NOW) 비교 없이 429(u013)이고 모든 세션을 무효화하며 deleteUser를 부르지 않는다")
+    void withdraw_lockedNow() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOfSatisfying(UserException.class, e -> {
+                    assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED);
+                    assertThat(e.getCodeData().getCode()).isEqualTo("u013");
+                });
+
+        verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
+        verifyNoInteractions(passwordEncoder, userService);
+        verify(loginAttemptRepository, never()).reset(any());
+    }
+
+    @Test
+    @DisplayName("탈퇴: 이미 잠긴 뒤(LOCKED)에는 429(u013)이고 세션 무효화를 반복하지 않는다")
+    void withdraw_locked() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
+
+        verifyNoInteractions(sessionRevocationService, passwordEncoder, userService);
+    }
+
+    @Test
+    @DisplayName("탈퇴는 비밀번호 변경·계정 변경과 같은 시도 키를 쓴다(합산)")
+    void withdraw_sharesAttemptKeyWithChangePassword() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches(anyString(), anyString())).willReturn(false);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changePassword(1L,
+                PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build())).isInstanceOf(UserException.class);
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad"))).isInstanceOf(UserException.class);
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("bad"))).isInstanceOf(UserException.class);
+
+        verify(loginAttemptRepository, org.mockito.Mockito.times(3)).attempt(AttemptLimitRepository.passwordChangeKey(1L));
+        verify(loginAttemptRepository, never()).attempt(org.mockito.ArgumentMatchers.argThat(k -> !k.equals(AttemptLimitRepository.passwordChangeKey(1L))));
+    }
+
+    @Test
+    @DisplayName("관리자가 타인을 탈퇴시킬 때는 관리자 자신의 비밀번호를 확인하고, 시도 키도 관리자 id다")
+    void withdraw_adminOther_checksActorPassword() {
+        given(userRepository.findByIdAndDeletedFalse(99L)).willReturn(Optional.of(admin99()));
+        given(passwordEncoder.matches("adminpw", "adminEnc")).willReturn(true);
+        TestAuth.login(99L, Role.ADMIN);
+
+        credentialService.withdraw(1L, withdrawRequest("adminpw"));
+
+        verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(99L));
+        verify(loginAttemptRepository).reset(AttemptLimitRepository.passwordChangeKey(99L));
+        verify(userService).deleteUser(1L);
+        verify(passwordEncoder, never()).matches(any(), org.mockito.ArgumentMatchers.eq("enc"));
+    }
+
+    @Test
+    @DisplayName("관리자가 타인을 탈퇴시킬 때 대상의 비밀번호를 보내면 u009이고 탈퇴하지 않는다")
+    void withdraw_adminOther_targetPasswordRejected() {
+        given(userRepository.findByIdAndDeletedFalse(99L)).willReturn(Optional.of(admin99()));
+        given(passwordEncoder.matches("old", "adminEnc")).willReturn(false);
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    @DisplayName("비관리자가 타인을 탈퇴시키려 하면 403(a013)이고 시도를 세지 않으며 회원도 조회하지 않는다")
+    void withdraw_forbidden() {
+        TestAuth.login(2L, Role.USER);
+
+        assertDenied(() -> credentialService.withdraw(1L, withdrawRequest("old")));
+
+        verifyNoInteractions(loginAttemptRepository, userRepository, passwordEncoder, userService);
+    }
+
+    @Test
+    @DisplayName("탈퇴: 비밀번호 확인 뒤 deleteUser의 예외(마지막 관리자 u016)는 그대로 전파된다")
+    void withdraw_lastAdmin_propagates() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        org.mockito.BDDMockito.willThrow(UserException.lastAdmin()).given(userService).deleteUser(1L);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData().getCode()).isEqualTo("u016"));
+    }
+
+    @Test
+    @DisplayName("탈퇴: 호출자가 이미 탈퇴·삭제된 회원이면 404(u003)이고 시도를 세지 않는다")
+    void withdraw_actorGone() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData().getCode()).isEqualTo("u003"));
+
+        verifyNoInteractions(loginAttemptRepository, userService);
+    }
+
+    @Test
+    @DisplayName("Redis 장애로 시도 횟수를 못 세면 탈퇴는 실패하고 deleteUser를 부르지 않는다(fail-closed)")
+    void withdraw_redisDown_failsClosed() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(loginAttemptRepository.attempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("old")))
+                .isInstanceOf(RedisConnectionFailureException.class);
+
+        verifyNoInteractions(passwordEncoder, userService);
     }
 }

@@ -58,11 +58,11 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - Redis 장애 시 로그인은 실패한다(fail-closed, `CLAUDE.md` "Redis 장애 정책").
 - 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
 
-## 비밀번호 변경·계정 변경
-- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN)은 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u008·u009·u010·u013 유지).
-- 둘 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게. 관리자가 타인의 계정을 바꿀 때는 관리자 자신의 비밀번호).
+## 비밀번호 변경·계정 변경·탈퇴
+- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN), 탈퇴(`DELETE /api/v1/users/{id}`, 본문 `currentPassword`, 본인 또는 ADMIN)는 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u006·u008·u009·u010·u013 유지). 탈퇴는 비밀번호 확인 뒤 user의 `UserService.deleteUser`(락·마지막 관리자·이벤트)를 트랜잭션 밖에서 부른다(`docs/user.md` "탈퇴").
+- 셋 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗거나 계정을 영구 익명화하지 못하게. 관리자가 타인의 계정을 바꾸거나 탈퇴시킬 때는 관리자 자신의 비밀번호).
 - 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다).
-- 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경 공용, 초과 시 429 `u013`).
+- 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경·탈퇴 공용, 초과 시 429 `u013`).
 - 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다.
 - `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
 
