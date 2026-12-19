@@ -87,7 +87,8 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
 
     // 두 단계(지연 조인) 목록.
     // 1단계: 조인 없이 그 페이지의 id만 고른다. 검색·정렬 조건은 모두 post 컬럼이고 board·user는 NOT NULL FK 내부 조인이라
-    //        조인을 빼도 고르는 행과 순서가 같다. RECENT 정렬은 idx_post_board_created(board_id, create_at, id)만 읽는다(커버링).
+    //        조인을 빼도 고르는 행과 순서가 같다. 정렬마다 (board_id, 정렬 기준, id) 인덱스만 읽는다(커버링,
+    //        RECENT는 idx_post_board_created, LIKES/COMMENT/HITS는 V10의 idx_post_board_{like,comment,view}_cnt).
     // 2단계: 고른 id(최대 페이지 크기)만 본 컬럼·게시판·작성자를 읽는다. 게시판 조건을 다시 걸어 1·2단계 사이에
     //        다른 게시판으로 옮겨진 글은 빼고, 삭제와 같이 그 페이지만 덜 찬다.
     // 한 쿼리로 읽으면 깊은 OFFSET에서 버리는 행까지 전체 행 읽기와 조인을 한다
