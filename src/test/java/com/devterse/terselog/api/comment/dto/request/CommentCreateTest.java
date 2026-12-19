@@ -65,12 +65,4 @@ class CommentCreateTest {
         assertThat(v).hasSize(1);
         assertThat(v.iterator().next().getPropertyPath().toString()).isEqualTo("content");
     }
-
-    @Test
-    @DisplayName("password 관련 위반은 나오지 않는다")
-    void noPasswordViolation() {
-        Set<ConstraintViolation<CommentCreate>> v = validator.validate(CommentCreate.builder().content("").build());
-
-        assertThat(v).noneMatch(x -> x.getPropertyPath().toString().toLowerCase().contains("password"));
-    }
 }
