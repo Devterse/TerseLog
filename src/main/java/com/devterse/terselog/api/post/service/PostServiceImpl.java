@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.post.service;
 
 import com.devterse.terselog.api.common.security.SecurityUtil;
+import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
@@ -68,7 +69,8 @@ public class PostServiceImpl implements PostService {
         PostResponse response = detail.withLiked(liked);
 
         // 조회수 UPDATE는 마지막에 실행해 게시글 행 락을 트랜잭션 끝까지만 짧게 잡는다
-        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId).orElse(VIEWER_IP_PREFIX + clientIp);
+        String viewerKey = loginUserId.map(userId -> VIEWER_USER_PREFIX + userId)
+                .orElseGet(() -> VIEWER_IP_PREFIX + ClientIp.normalize(clientIp));
         if (!postViewRepository.markViewed(postId, viewerKey)) {
             return response;
         }
