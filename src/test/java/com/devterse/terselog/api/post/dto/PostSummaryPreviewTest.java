@@ -3,6 +3,7 @@ package com.devterse.terselog.api.post.dto;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.entity.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +25,7 @@ class PostSummaryPreviewTest {
         String preview = preview("가".repeat(150));
 
         // then
-        assertThat(preview).hasSize(PostSummaryResponse.PREVIEW_LENGTH);
+        assertThat(preview).hasSize(PostPreview.MAX_LENGTH);
     }
 
     @Test
@@ -45,6 +46,6 @@ class PostSummaryPreviewTest {
 
         // then
         assertThat(preview).isEqualTo("a".repeat(99) + "😀");
-        assertThat(preview.codePointCount(0, preview.length())).isEqualTo(PostSummaryResponse.PREVIEW_LENGTH);
+        assertThat(preview.codePointCount(0, preview.length())).isEqualTo(PostPreview.MAX_LENGTH);
     }
 }

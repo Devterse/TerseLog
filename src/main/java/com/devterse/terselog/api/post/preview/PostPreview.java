@@ -1,18 +1,30 @@
-package com.devterse.terselog.api.post.dto.response;
+package com.devterse.terselog.api.post.preview;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 게시글 본문(마크다운 원문)에서 목록 미리보기용 일반 텍스트를 뽑는다. 렌더링이 아니라 기호를 걷어내는 근사치다.
+ * 게시글 목록 미리보기를 만든다. 본문(마크다운 원문)에서 기호를 걷어낸 일반 텍스트의 앞부분이다. 렌더링이 아니라 기호를 걷어내는 근사치다.
+ * <p>
+ * 미리보기는 글 등록·수정 때 {@code Post}가 한 번 만들어 {@code tb_post.preview}에 저장하고, 목록은 그 컬럼만 읽는다
+ * (목록 요청마다 정규식을 돌리지 않게). 생성 규칙을 바꾸면 기존 글의 미리보기는 새 마이그레이션으로 다시 계산해야 한다
+ * ({@code db.migration.V8__backfill_post_preview} 참고).
  * <p>
  * 본문은 마크다운 원문으로 저장하고 XSS는 프론트가 렌더링할 때 막는다(markdown-it {@code html: false} → DOMPurify → v-html).
  * 미리보기는 프론트가 일반 텍스트({@code {{ }}})로 출력하므로 여기서 HTML을 거르지 않는다.
  * 원시 HTML 태그는 렌더링에서도 글자 그대로 보이므로 미리보기에서도 지우지 않는다.
  * <p>
- * 입력은 DB에서 자른 앞부분일 수 있어, 닫히지 않은 코드 블록·링크도 처리한다.
+ * 입력은 본문 앞부분({@link #SOURCE_LENGTH}자)만 쓰므로, 닫히지 않은 코드 블록·링크도 처리한다.
  */
-final class MarkdownPlainText {
+public final class PostPreview {
+
+    public static final int MAX_LENGTH = 100;   // 미리보기 최대 글자 수(코드 포인트 기준). tb_post.preview VARCHAR(100)
+    // 미리보기 계산에 쓰는 본문 앞부분 길이(코드 포인트 수). 마크다운 기호·이미지 주소·코드 블록을 걷어낸 뒤에도
+    // MAX_LENGTH가 남도록 여유를 두고, 본문 전체(최대 10,000자)에 정규식을 돌리지 않게 상한을 둔다.
+    // 앞부분이 코드 블록·이미지로만 채워져 있으면 미리보기가 MAX_LENGTH보다 짧거나 비어 있을 수 있다
+    public static final int SOURCE_LENGTH = MAX_LENGTH * 10;
+
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     // 코드 블록(``` 또는 ~~~)은 통째로 뺀다. 닫는 줄이 없으면(앞부분만 읽은 경우) 끝까지 뺀다
     private static final Pattern FENCED_CODE = Pattern.compile("(?ms)^[ \\t]*(`{3,}|~{3,}).*?(?:^[ \\t]*\\1[ \\t]*$|\\z)");
@@ -41,10 +53,29 @@ final class MarkdownPlainText {
     private static final char ESCAPE_BASE = '\uE000';   // 숨긴 ASCII 기호 = ESCAPE_BASE + 기호 코드(U+E000~U+E07F)
     private static final Pattern HIDDEN_ESCAPE = Pattern.compile("[\uE000-\uE07F]");
 
-    private MarkdownPlainText() {
+    private PostPreview() {
     }
 
-    static String toPlainText(String markdown) {
+    /**
+     * 본문 앞 {@link #SOURCE_LENGTH}자(코드 포인트)에서 마크다운 기호를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄여
+     * 앞 {@link #MAX_LENGTH}자(코드 포인트)를 돌려준다. 이모지 등 서로게이트 쌍은 반으로 자르지 않는다.
+     * 앞부분 자르기는 예전 목록 쿼리의 DB {@code SUBSTRING(content, 1, 1000)}(utf8mb4, 코드 포인트 단위)과 같은 결과다.
+     */
+    public static String from(String content) {
+        String text = WHITESPACE.matcher(toPlainText(headCodePoints(content, SOURCE_LENGTH))).replaceAll(" ").strip();
+        return headCodePoints(text, MAX_LENGTH);
+    }
+
+    // 앞 maxCodePoints개 코드 포인트까지 자른다(이하이면 그대로)
+    private static String headCodePoints(String text, int maxCodePoints) {
+        // char 수 >= 코드 포인트 수이므로 char 수가 이하이면 셀 필요가 없다
+        if (text.length() <= maxCodePoints || text.codePointCount(0, text.length()) <= maxCodePoints) {
+            return text;
+        }
+        return text.substring(0, text.offsetByCodePoints(0, maxCodePoints));
+    }
+
+    private static String toPlainText(String markdown) {
         String text = FENCED_CODE.matcher(markdown).replaceAll(" ");
         text = ESCAPE.matcher(text).replaceAll(m -> String.valueOf((char) (ESCAPE_BASE + m.group(1).charAt(0))));
         text = RULE_LINE.matcher(text).replaceAll(" ");

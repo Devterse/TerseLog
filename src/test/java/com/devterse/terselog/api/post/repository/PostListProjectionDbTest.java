@@ -6,6 +6,7 @@ import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.EntityManager;
@@ -68,7 +69,7 @@ class PostListProjectionDbTest {
         em.clear();
         PostSummaryResponse expected = PostSummaryResponse.of(em.find(Post.class, p.getId()));
         assertThat(item.getPreview()).isEqualTo(expected.getPreview());
-        assertThat(item.getPreview().codePointCount(0, item.getPreview().length())).isEqualTo(PostSummaryResponse.PREVIEW_LENGTH);
+        assertThat(item.getPreview().codePointCount(0, item.getPreview().length())).isEqualTo(PostPreview.MAX_LENGTH);
         assertThat(item.getTitle()).isEqualTo("long");
     }
 
@@ -98,5 +99,39 @@ class PostListProjectionDbTest {
         PostSummaryResponse item = listItem(p.getId());
         assertThat(item.getUser().getNickname()).isEqualTo("탈퇴한 회원");
 
+    }
+
+    @Test
+    @DisplayName("목록은 본문이 아니라 저장된 preview 컬럼을 읽는다")
+    void list_readsPreviewColumn() {
+        Post p = save("t", "본문에서 계산한 글");
+        em.flush();
+        em.createNativeQuery("UPDATE tb_post SET preview = '컬럼 값' WHERE id = :id").setParameter("id", p.getId()).executeUpdate();
+
+        PostSummaryResponse item = listItem(p.getId());
+
+        assertThat(item.getPreview()).isEqualTo("컬럼 값");
+    }
+
+    @Test
+    @DisplayName("글을 수정하면 목록의 미리보기도 바뀐다")
+    void edit_updatesListPreview() {
+        Post p = save("t", "처음 글");
+        em.flush();
+        p.edit("t", "# 수정한 글", board);
+
+        PostSummaryResponse item = listItem(p.getId());
+
+        assertThat(item.getPreview()).isEqualTo("수정한 글");
+    }
+
+    @Test
+    @DisplayName("이미지뿐인 글은 빈 미리보기로 저장되고 목록에도 빈 문자열로 나온다")
+    void imageOnly_emptyPreviewInList() {
+        Post p = save("t", "![a](https://x.com/a.png)");
+
+        PostSummaryResponse item = listItem(p.getId());
+
+        assertThat(item.getPreview()).isEmpty();
     }
 }

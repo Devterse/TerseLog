@@ -69,11 +69,12 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
         return PageableExecutionUtils.getPage(content, pageable, countQuery::fetchOne);
     }
 
-    // 목록 항목 프로젝션. 미리보기에 필요한 본문 앞부분만 DB에서 잘라 읽는다(본문 전체 최대 10,000자 x 페이지 크기를 읽지 않게).
+    // 목록 항목 프로젝션. 본문 대신 등록·수정 때 저장한 미리보기 컬럼만 읽는다(본문 최대 10,000자 x 페이지 크기를 읽지 않고,
+    // 요청마다 미리보기를 계산하지 않게).
     // 게시판·작성자는 조인해서 응답에 쓰는 컬럼만 읽는다(작성자 엔티티 전체·roles 추가 조회 없이)
     private QPostSummaryResponse summary() {
         return new QPostSummaryResponse(post.id, post.title,
-                post.content.substring(0, PostSummaryResponse.CONTENT_HEAD_LENGTH),
+                post.preview,
                 post.viewCnt, post.commentCnt, post.likeCnt,
                 board.id, board.name, board.description, board.writePermission,
                 user.id, user.nickname, user.deleted,

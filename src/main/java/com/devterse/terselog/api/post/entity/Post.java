@@ -2,6 +2,7 @@ package com.devterse.terselog.api.post.entity;
 
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.common.entity.BaseEntity;
+import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
@@ -24,6 +25,9 @@ public class Post extends BaseEntity {
     private String title;
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
+    // 목록 미리보기. 항상 content에서 계산한 값이다(content를 바꾸는 생성자·edit()가 함께 계산한다, PostPreview)
+    @Column(nullable = false, length = PostPreview.MAX_LENGTH)
+    private String preview;
 
     private int likeCnt;
     private int viewCnt;
@@ -41,6 +45,7 @@ public class Post extends BaseEntity {
     public Post(String title, String content, Board board, User user) {
         this.title = title;
         this.content = content;
+        this.preview = PostPreview.from(content);
         this.board = board;
         this.user = user;
     }
@@ -49,6 +54,7 @@ public class Post extends BaseEntity {
     public void edit(String title, String content, Board board) {
         this.title = title;
         this.content = content;
+        this.preview = PostPreview.from(content);
         this.board = board;
     }
 }

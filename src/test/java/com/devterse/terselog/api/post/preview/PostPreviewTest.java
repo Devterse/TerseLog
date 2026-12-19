@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.post.dto.response;
+package com.devterse.terselog.api.post.preview;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -7,11 +7,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 미리보기(PostSummaryResponse.preview)가 마크다운 기호를 걷어낸 일반 텍스트인지 확인한다. */
-class MarkdownPlainTextTest {
+/** 미리보기(PostPreview.from)가 마크다운 기호를 걷어낸 일반 텍스트인지 확인한다. */
+class PostPreviewTest {
 
     private static String preview(String markdown) {
-        return PostSummaryResponse.preview(markdown);
+        return PostPreview.from(markdown);
     }
 
     @ParameterizedTest(name = "{0} -> {1}")
@@ -80,5 +80,31 @@ class MarkdownPlainTextTest {
     @DisplayName("본문이 이미지·코드 블록뿐이면 미리보기는 빈 문자열이다")
     void onlyImagesAndCode() {
         assertThat(preview("![a](https://x.com/a.png)\n```\ncode\n```")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("결과는 100자(코드 포인트) 이하이고 경계의 이모지는 반으로 잘리지 않는다")
+    void limitsToMaxLengthByCodePoint() {
+        String result = preview("a".repeat(99) + "😀😀");
+
+        assertThat(result).isEqualTo("a".repeat(99) + "😀");
+        assertThat(result.codePointCount(0, result.length())).isEqualTo(PostPreview.MAX_LENGTH);
+    }
+
+    @Test
+    @DisplayName("본문 앞 1,000자(코드 포인트)만 읽는다: 경계의 이모지는 포함되고 그 뒤는 무시한다")
+    void readsOnlyFirstSourceLength() {
+        String content = "가".repeat(PostPreview.SOURCE_LENGTH - 1) + "😀" + "나";
+        // 코드 블록이 앞부분 안에서 열리면 끝까지 빼므로, 경계 뒤의 글이 결과에 섞이지 않는지 공백으로 확인한다
+        assertThat(preview(" ".repeat(PostPreview.SOURCE_LENGTH) + "뒤")).isEmpty();
+        assertThat(preview(content)).isEqualTo("가".repeat(PostPreview.MAX_LENGTH));
+        assertThat(preview(" ".repeat(PostPreview.SOURCE_LENGTH - 1) + "😀뒤")).isEqualTo("😀");
+    }
+
+    @Test
+    @DisplayName("코드 블록으로 시작하는 본문은 코드 뒤 글을 미리보기로 쓰고, 코드뿐이면 빈 문자열이다")
+    void startsWithCodeBlock() {
+        assertThat(preview("```\ncode\n```\n설명")).isEqualTo("설명");
+        assertThat(preview("```\ncode")).isEmpty();
     }
 }
