@@ -444,4 +444,126 @@ class ImageServiceImplTest {
                 .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_DELETE_FAILED));
         verify(imageRepository, never()).delete(any(Image.class));
     }
+
+    // ---- 원본 읽기는 permit 뒤 ----
+
+    /** getInputStream·getBytes 호출 수를 세는 파일 */
+    static class CountingFile extends MockMultipartFile {
+        final java.util.concurrent.atomic.AtomicInteger streams = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger bytesCalls = new java.util.concurrent.atomic.AtomicInteger();
+        final boolean failOnStream;
+        final int failFrom;
+
+        CountingFile(byte[] content, boolean failOnStream, int failFrom) {
+            super("file", "a.png", "image/png", content);
+            this.failOnStream = failOnStream;
+            this.failFrom = failFrom;
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            int n = streams.incrementAndGet();
+            if (failOnStream && n >= failFrom) {
+                throw new IOException("read failed");
+            }
+            return super.getInputStream();
+        }
+
+        @Override
+        public byte[] getBytes() throws IOException {
+            bytesCalls.incrementAndGet();
+            return super.getBytes();
+        }
+    }
+
+    @Test
+    @DisplayName("자리가 꽉 차 503(i017)이면 헤더용 getInputStream 1번만 읽고 getBytes는 부르지 않는다")
+    void upload_busy_readsOnlyHeader() {
+        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
+        CountingFile file = new CountingFile(png(8, 8), false, 0);
+
+        assertThatThrownBy(() -> busy.upload(file))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_PROCESSING_BUSY));
+        assertThat(file.streams).hasValue(1);
+        assertThat(file.bytesCalls).hasValue(0);
+        verify(quota, never()).tryReserve(any(), anyLong());
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 형식(GIF·HTML)은 자리가 0개여도 503이 아니라 415이고 헤더만 읽는다")
+    void upload_unsupported_beforePermit() {
+        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
+        byte[] gif = "GIF89a\1\0\1\0\0\0\0;".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] html = "<html><script>alert(1)</script>".getBytes();
+
+        for (byte[] data : new byte[][]{gif, html}) {
+            CountingFile file = new CountingFile(data, false, 0);
+            assertThatThrownBy(() -> busy.upload(file))
+                    .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_UNSUPPORTED_TYPE));
+            assertThat(file.streams).hasValue(1);
+            assertThat(file.bytesCalls).hasValue(0);
+        }
+    }
+
+    @Test
+    @DisplayName("8바이트보다 짧은 파일은 415(i011)다")
+    void upload_shorterThanSignature() {
+        assertThatThrownBy(() -> imageService.upload(file(new byte[]{(byte) 0x89, 'P', 'N'})))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_UNSUPPORTED_TYPE));
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    @DisplayName("헤더 읽기가 IOException이면 i013(500)이고 한도 예약·저장을 하지 않는다")
+    void upload_headerReadFailure() {
+        CountingFile file = new CountingFile(png(8, 8), true, 1);
+
+        assertThatThrownBy(() -> imageService.upload(file))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_UPLOAD_FAILED));
+        verify(quota, never()).tryReserve(any(), anyLong());
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    @DisplayName("본문 읽기가 IOException(i013)으로 실패해도 자리를 반납해 같은 서비스의 다음 업로드가 성공한다")
+    void upload_bodyReadFailure_releasesPermit() throws Exception {
+        ImageServiceImpl single = newService(storage, 1, java.time.Duration.ofMillis(200));
+        CountingFile broken = new CountingFile(png(8, 8), true, 2);   // 헤더(1번)는 읽히고 본문(2번)에서 실패
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));
+
+        assertThatThrownBy(() -> single.upload(broken))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_UPLOAD_FAILED));
+        verify(quota, never()).tryReserve(any(), anyLong());
+
+        assertThat(single.upload(file(png(8, 8))).getUrl()).matches("/images/[0-9a-f-]{36}\\.png");
+    }
+
+    @Test
+    @DisplayName("디코드 실패(i014) 뒤에도 자리를 반납해 다음 업로드가 성공한다")
+    void upload_decodeFailure_releasesPermit() throws Exception {
+        ImageServiceImpl single = newService(storage, 1, java.time.Duration.ofMillis(200));
+        byte[] fake = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));
+
+        assertThatThrownBy(() -> single.upload(file(fake)))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_INVALID));
+
+        assertThat(single.upload(file(png(8, 8))).getUrl()).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("업로드는 파일 전체를 getBytes로 읽지 않는다(정상 업로드도 getBytes 0번)")
+    void upload_neverCallsGetBytes() throws Exception {
+        CountingFile file = new CountingFile(png(8, 8), false, 0);
+        given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
+        given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));
+
+        imageService.upload(file);
+
+        assertThat(file.bytesCalls).hasValue(0);
+        assertThat(file.streams).hasValue(2);   // 헤더 1번 + 본문 1번
+    }
 }

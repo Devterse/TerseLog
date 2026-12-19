@@ -4,6 +4,7 @@ import com.devterse.terselog.api.image.constants.ImageType;
 import com.devterse.terselog.api.image.exception.ImageException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.IIOImage;
@@ -21,6 +22,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
@@ -34,9 +36,10 @@ import java.util.concurrent.TimeUnit;
  * JPEG는 EXIF가 사라지면 회전 정보도 사라지므로 Orientation을 픽셀에 반영한 뒤 저장한다.
  * <p>
  * 디코드한 이미지는 픽셀당 최대 4바이트(RGBA)를 힙에 올리므로, 픽셀 상한 안의 이미지도 동시에 많이 들어오면 OOM이 날 수 있다.
- * 그래서 디코드·인코딩을 동시에 {@code app.image.max-concurrent-decodes}개까지만 실행하고,
+ * 그래서 원본 읽기부터 디코드·인코딩까지를 동시에 {@code app.image.max-concurrent-decodes}개까지만 실행하고,
  * {@code app.image.decode-wait-timeout} 안에 차례가 오지 않으면 503(i017)으로 거부한다.
  * 회원별 한도(429)와 달리 서버 전체의 일시적 처리 용량 부족이라 503을 쓴다.
+ * 원본도 차례를 얻은 뒤에 읽으므로, 기다리는 요청의 원본(최대 multipart 한도)은 힙에 올라가지 않는다.
  */
 @Slf4j
 @Component
@@ -69,10 +72,14 @@ public class ImageSanitizer {
         this.decodeWaitTimeout = decodeWaitTimeout;
     }
 
-    /** 원본 바이트를 검사·디코드해 메타데이터 없이 다시 인코딩한 바이트를 돌려준다 */
-    public byte[] sanitize(byte[] original, ImageType type) {
+    /**
+     * 원본을 읽어 검사·디코드하고 메타데이터 없이 다시 인코딩한 바이트를 돌려준다.
+     * 원본은 차례(permit)를 얻은 뒤에 읽는다. 형식({@code type})은 호출하는 쪽이 앞부분 매직 바이트로 판별해 넘긴다.
+     */
+    public byte[] sanitize(InputStreamSource source, ImageType type) {
         acquireDecodePermit();
         try {
+            byte[] original = readAll(source);
             BufferedImage image = decode(original, type);
             if (type == ImageType.JPEG) {
                 image = applyOrientation(image, readJpegOrientation(original));
@@ -92,6 +99,15 @@ public class ImageSanitizer {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw ImageException.processingBusy();
+        }
+    }
+
+    private byte[] readAll(InputStreamSource source) {
+        try (InputStream in = source.getInputStream()) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            log.error("업로드 파일 읽기 실패", e);
+            throw ImageException.uploadFailed();
         }
     }
 

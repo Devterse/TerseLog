@@ -4,6 +4,7 @@ import com.devterse.terselog.api.image.constants.ImageCode;
 import com.devterse.terselog.api.image.constants.ImageType;
 import com.devterse.terselog.api.image.exception.ImageException;
 import org.junit.jupiter.api.DisplayName;
+import org.springframework.core.io.ByteArrayResource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -52,7 +53,7 @@ class ImageSanitizerTest {
         assertThat(contains(original, COMMENT_SECRET)).isTrue();
         assertThat(contains(original, TRAILING_SECRET)).isTrue();
 
-        byte[] result = sanitizer.sanitize(original, ImageType.JPEG);
+        byte[] result = sanitizer.sanitize(new ByteArrayResource(original), ImageType.JPEG);
 
         assertThat(ImageType.detect(result)).contains(ImageType.JPEG);
         assertThat(contains(result, "Exif")).isFalse();
@@ -73,7 +74,7 @@ class ImageSanitizerTest {
         assertThat(contains(original, TRAILING_SECRET)).isTrue();
         assertThat(decode(original).getWidth()).as("주입한 원본도 디코드된다").isEqualTo(20);
 
-        byte[] result = sanitizer.sanitize(original, ImageType.PNG);
+        byte[] result = sanitizer.sanitize(new ByteArrayResource(original), ImageType.PNG);
 
         assertThat(ImageType.detect(result)).contains(ImageType.PNG);
         assertThat(contains(result, "tEXt")).isFalse();
@@ -92,7 +93,7 @@ class ImageSanitizerTest {
         argb.setRGB(2, 2, 0x00000000);   // 완전 투명
         argb.setRGB(3, 3, 0xFF00FF00);   // 불투명 초록
 
-        BufferedImage result = decode(sanitizer.sanitize(write(argb, "png"), ImageType.PNG));
+        BufferedImage result = decode(sanitizer.sanitize(new ByteArrayResource(write(argb, "png")), ImageType.PNG));
 
         assertThat(result.getColorModel().hasAlpha()).isTrue();
         assertThat(result.getRGB(1, 1)).isEqualTo(0x80FF0000);
@@ -159,7 +160,7 @@ class ImageSanitizerTest {
             byte[] original = jpegWithExif(source, orientation, little);
             assertThat(ImageSanitizer.readJpegOrientation(original)).isEqualTo(orientation);
 
-            byte[] result = sanitizer.sanitize(original, ImageType.JPEG);
+            byte[] result = sanitizer.sanitize(new ByteArrayResource(original), ImageType.JPEG);
 
             BufferedImage image = decode(result);
             boolean swapped = orientation >= 5;
@@ -187,7 +188,7 @@ class ImageSanitizerTest {
     void jpeg_orientation6_swapsDimensions() throws Exception {
         byte[] original = jpegWithExif(rgb(40, 20, BLUE), 6, true);
 
-        BufferedImage image = decode(sanitizer.sanitize(original, ImageType.JPEG));
+        BufferedImage image = decode(sanitizer.sanitize(new ByteArrayResource(original), ImageType.JPEG));
 
         assertThat(image.getWidth()).isEqualTo(20);
         assertThat(image.getHeight()).isEqualTo(40);
@@ -247,7 +248,7 @@ class ImageSanitizerTest {
         valid[4 + 7] = 'X';
         byte[] original = insertAfterApp0(write(rgb(40, 20, BLUE), "jpeg"), valid);
 
-        BufferedImage image = decode(sanitizer.sanitize(original, ImageType.JPEG));
+        BufferedImage image = decode(sanitizer.sanitize(new ByteArrayResource(original), ImageType.JPEG));
 
         assertThat(image.getWidth()).isEqualTo(40);
         assertThat(image.getHeight()).isEqualTo(20);
@@ -261,7 +262,7 @@ class ImageSanitizerTest {
         // 실제 데이터는 8x8인 PNG의 헤더만 100000x100000으로 바꾼다. 상한 검사가 디코드보다 먼저라 i014가 아니라 i015여야 한다
         byte[] bomb = pngWithHeaderSize(png(8, 8), 100_000, 100_000);
 
-        assertThatThrownBy(() -> sanitizer.sanitize(bomb, ImageType.PNG))
+        assertThatThrownBy(() -> sanitizer.sanitize(new ByteArrayResource(bomb), ImageType.PNG))
                 .satisfies(e -> {
                     assertImageException(e, ImageCode.IMAGE_TOO_MANY_PIXELS);
                     assertThat(((ImageException) e).getCodeData().getCode()).isEqualTo("i015");
@@ -274,11 +275,11 @@ class ImageSanitizerTest {
     void maxPixels_boundary() {
         ImageSanitizer small = new ImageSanitizer(100, 2, Duration.ofSeconds(3));
 
-        assertThat(small.sanitize(png(10, 10), ImageType.PNG)).isNotEmpty();
-        assertThat(small.sanitize(jpeg(10, 10), ImageType.JPEG)).isNotEmpty();
-        assertThatThrownBy(() -> small.sanitize(png(11, 10), ImageType.PNG))
+        assertThat(small.sanitize(new ByteArrayResource(png(10, 10)), ImageType.PNG)).isNotEmpty();
+        assertThat(small.sanitize(new ByteArrayResource(jpeg(10, 10)), ImageType.JPEG)).isNotEmpty();
+        assertThatThrownBy(() -> small.sanitize(new ByteArrayResource(png(11, 10)), ImageType.PNG))
                 .satisfies(e -> assertImageException(e, ImageCode.IMAGE_TOO_MANY_PIXELS));
-        assertThatThrownBy(() -> small.sanitize(jpeg(10, 11), ImageType.JPEG))
+        assertThatThrownBy(() -> small.sanitize(new ByteArrayResource(jpeg(10, 11)), ImageType.JPEG))
                 .satisfies(e -> assertImageException(e, ImageCode.IMAGE_TOO_MANY_PIXELS));
     }
 
@@ -290,14 +291,14 @@ class ImageSanitizerTest {
         byte[] truncatedPng = Arrays.copyOf(png(64, 64), 60);
 
         for (byte[] data : new byte[][]{fakePng, truncatedPng}) {
-            assertThatThrownBy(() -> sanitizer.sanitize(data, ImageType.PNG))
+            assertThatThrownBy(() -> sanitizer.sanitize(new ByteArrayResource(data), ImageType.PNG))
                     .satisfies(e -> {
                         assertImageException(e, ImageCode.IMAGE_INVALID);
                         assertThat(((ImageException) e).getCodeData().getCode()).isEqualTo("i014");
                         assertThat(((ImageException) e).getCodeData().getHttpStatus().value()).isEqualTo(400);
                     });
         }
-        assertThatThrownBy(() -> sanitizer.sanitize(fakeJpeg, ImageType.JPEG))
+        assertThatThrownBy(() -> sanitizer.sanitize(new ByteArrayResource(fakeJpeg), ImageType.JPEG))
                 .satisfies(e -> assertImageException(e, ImageCode.IMAGE_INVALID));
     }
 
@@ -306,7 +307,7 @@ class ImageSanitizerTest {
     void truncatedPngBody_invalid() {
         byte[] png = png(200, 200);
 
-        assertThatThrownBy(() -> sanitizer.sanitize(Arrays.copyOf(png, png.length / 2), ImageType.PNG))
+        assertThatThrownBy(() -> sanitizer.sanitize(new ByteArrayResource(Arrays.copyOf(png, png.length / 2)), ImageType.PNG))
                 .satisfies(e -> assertImageException(e, ImageCode.IMAGE_INVALID));
     }
 
@@ -315,7 +316,7 @@ class ImageSanitizerTest {
     void truncatedJpegBody_decodedLeniently_andReencoded() throws Exception {
         byte[] jpeg = jpeg(200, 200);
 
-        byte[] result = sanitizer.sanitize(Arrays.copyOf(jpeg, jpeg.length / 2), ImageType.JPEG);
+        byte[] result = sanitizer.sanitize(new ByteArrayResource(Arrays.copyOf(jpeg, jpeg.length / 2)), ImageType.JPEG);
 
         assertThat(ImageType.detect(result)).contains(ImageType.JPEG);
         BufferedImage image = decode(result);
@@ -328,7 +329,7 @@ class ImageSanitizerTest {
     void busy_whenNoPermit() {
         ImageSanitizer noPermit = new ImageSanitizer(DEFAULT_MAX_PIXELS, 0, Duration.ofMillis(50));
 
-        assertThatThrownBy(() -> noPermit.sanitize(png(8, 8), ImageType.PNG))
+        assertThatThrownBy(() -> noPermit.sanitize(new ByteArrayResource(png(8, 8)), ImageType.PNG))
                 .satisfies(e -> {
                     assertImageException(e, ImageCode.IMAGE_PROCESSING_BUSY);
                     assertThat(((ImageException) e).getCodeData().getCode()).isEqualTo("i017");
@@ -342,13 +343,13 @@ class ImageSanitizerTest {
         ImageSanitizer single = new ImageSanitizer(100, 1, Duration.ofMillis(200));
 
         for (int i = 0; i < 3; i++) {
-            assertThatThrownBy(() -> single.sanitize(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3}, ImageType.PNG))
+            assertThatThrownBy(() -> single.sanitize(new ByteArrayResource(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3}), ImageType.PNG))
                     .satisfies(e -> assertImageException(e, ImageCode.IMAGE_INVALID));
-            assertThatThrownBy(() -> single.sanitize(png(20, 20), ImageType.PNG))
+            assertThatThrownBy(() -> single.sanitize(new ByteArrayResource(png(20, 20)), ImageType.PNG))
                     .satisfies(e -> assertImageException(e, ImageCode.IMAGE_TOO_MANY_PIXELS));
         }
 
-        assertThat(single.sanitize(png(10, 10), ImageType.PNG)).isNotEmpty();
+        assertThat(single.sanitize(new ByteArrayResource(png(10, 10)), ImageType.PNG)).isNotEmpty();
     }
 
     @Test
@@ -360,7 +361,7 @@ class ImageSanitizerTest {
         try {
             java.util.List<java.util.concurrent.Future<byte[]>> futures = new java.util.ArrayList<>();
             for (int i = 0; i < 6; i++) {
-                futures.add(pool.submit(() -> single.sanitize(png, ImageType.PNG)));
+                futures.add(pool.submit(() -> single.sanitize(new ByteArrayResource(png), ImageType.PNG)));
             }
             for (var f : futures) {
                 assertThat(f.get(15, java.util.concurrent.TimeUnit.SECONDS)).isNotEmpty();
@@ -368,5 +369,76 @@ class ImageSanitizerTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    // ---------------------------------------------------------------- 원본 읽기는 permit 뒤
+
+    @Test
+    @DisplayName("다른 요청이 자리를 쥐고 있어 503(i017)이 된 요청은 원본을 한 번도 읽지 않는다")
+    void waitingRequest_neverReadsSource() throws Exception {
+        ImageSanitizer single = new ImageSanitizer(DEFAULT_MAX_PIXELS, 1, Duration.ofMillis(150));
+        java.util.concurrent.CountDownLatch holding = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch letGo = new java.util.concurrent.CountDownLatch(1);
+        byte[] png = png(8, 8);
+        org.springframework.core.io.InputStreamSource holder = () -> {
+            holding.countDown();
+            try {
+                letGo.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new ByteArrayInputStream(png);
+        };
+        java.util.concurrent.atomic.AtomicInteger waiterReads = new java.util.concurrent.atomic.AtomicInteger();
+        org.springframework.core.io.InputStreamSource waiter = () -> {
+            waiterReads.incrementAndGet();
+            return new ByteArrayInputStream(png);
+        };
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<byte[]> first = pool.submit(() -> single.sanitize(holder, ImageType.PNG));
+            assertThat(holding.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> single.sanitize(waiter, ImageType.PNG))
+                    .satisfies(e -> assertImageException(e, ImageCode.IMAGE_PROCESSING_BUSY));
+            assertThat(waiterReads).hasValue(0);
+
+            letGo.countDown();
+            assertThat(first.get(10, java.util.concurrent.TimeUnit.SECONDS)).isNotEmpty();
+        } finally {
+            letGo.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("자리가 0개면 원본을 읽지 않고 503(i017)이다")
+    void noPermit_neverReadsSource() {
+        ImageSanitizer noPermit = new ImageSanitizer(DEFAULT_MAX_PIXELS, 0, Duration.ofMillis(50));
+        java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+
+        assertThatThrownBy(() -> noPermit.sanitize(() -> {
+            reads.incrementAndGet();
+            return new ByteArrayInputStream(png(8, 8));
+        }, ImageType.PNG)).satisfies(e -> assertImageException(e, ImageCode.IMAGE_PROCESSING_BUSY));
+        assertThat(reads).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("원본 읽기가 IOException으로 실패하면 i013(500)이고 자리를 반납해 다음 요청이 성공한다")
+    void sourceReadFailure_releasesPermit() {
+        ImageSanitizer single = new ImageSanitizer(DEFAULT_MAX_PIXELS, 1, Duration.ofMillis(200));
+
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> single.sanitize(() -> {
+                throw new IOException("read failed");
+            }, ImageType.PNG)).satisfies(e -> {
+                assertImageException(e, ImageCode.IMAGE_UPLOAD_FAILED);
+                assertThat(((ImageException) e).getCodeData().getCode()).isEqualTo("i013");
+                assertThat(((ImageException) e).getCodeData().getHttpStatus().value()).isEqualTo(500);
+            });
+        }
+
+        assertThat(single.sanitize(new ByteArrayResource(png(10, 10)), ImageType.PNG)).isNotEmpty();
     }
 }
