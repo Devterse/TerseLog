@@ -65,6 +65,29 @@ jobs:
       - name: 테스트
         run: ./gradlew test --no-daemon
 
+      # 테스트는 MOCK·RANDOM_PORT 컨텍스트라 실제 jar 실행(패키징, 테스트용이 아닌 설정, 실제 기동)과 완전히 같지 않다.
+      # 실제 jar를 띄워 공개 API 하나가 200인지 확인한다(#44: 전체 테스트를 통과한 채 기동하지 않는 코드가 main에 들어갔다)
+      - name: 실제 jar 기동 확인(스모크)
+        run: |
+          ./gradlew bootJar --no-daemon
+          jar="$(ls build/libs/*.jar | grep -v -- '-plain.jar' | head -1)"
+          java -jar "$jar" --server.port=18080 > smoke-app.log 2>&1 &
+          pid=$!
+          code=000
+          for _ in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/api/v1/boards || true)"
+            [ "$code" = "200" ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 2
+          done
+          kill "$pid" 2>/dev/null || true
+          if [ "$code" != "200" ]; then
+            echo "스모크 실패: GET /api/v1/boards -> $code"
+            tail -n 80 smoke-app.log
+            exit 1
+          fi
+          echo "스모크 성공: GET /api/v1/boards -> 200"
+
       # 성공해도 테스트 수·skip 수를 남긴다. JUnit XML을 직접 집계해 Step Summary에 쓰므로 추가 권한·외부 액션이 필요 없다
       - name: 테스트 결과 요약
         if: always()
