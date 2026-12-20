@@ -19,6 +19,7 @@ import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
 import com.tngtech.archunit.library.freeze.ViolationLineMatcher;
 
 import jakarta.persistence.Entity;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -42,7 +43,7 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
  * CLAUDE.md "패키지 구조 규칙"과 "자동 검사와 예외"의 규칙을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
  * <ul>
  *   <li>패키지 구조: 소속, 계층 방향, 도메인 패키지 순환, 엔티티 → DTO 금지</li>
- *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}</li>
+ *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}, 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL)</li>
  * </ul>
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
@@ -162,6 +163,12 @@ class ArchitectureTest {
     static final ArchRule noStringQueries =
             noMethods().should().beMetaAnnotatedWith(Query.class)   // meta: @Query를 덧붙인 @NativeQuery도 잡는다
                     .as("문자열 쿼리(@Query)를 쓰지 않는다(단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경은 QueryDSL)");
+
+    /** @Lock 메서드 이름 쿼리는 락이 어노테이션에 숨는다. 락 쿼리는 QueryDSL setLockMode로 통일한다. */
+    @ArchTest
+    static final ArchRule noLockAnnotation =
+            noMethods().should().beMetaAnnotatedWith(Lock.class)
+                    .as("@Lock 메서드 이름 쿼리 대신 QueryDSL setLockMode로 락을 건다");
 
     /**
      * 컨트롤러({@code @Controller}, {@code @RestController} 포함)의 HTTP 요청 매핑 메서드는 {@code ResponseEntity<ResponseDto<T>>}를 반환한다
