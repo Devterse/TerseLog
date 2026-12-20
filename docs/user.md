@@ -35,7 +35,7 @@ user를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 
 ## 관리자 감소 작업의 락 규칙
 - 관리자 수를 줄일 수 있는 작업(역할 변경, 탈퇴)은 `@Transactional(isolation = READ_COMMITTED)`로 실행한다.
-- 처음에 `UserServiceImpl.lockAdminsAnd`로 **활성 관리자 전체 + 관련 회원(대상·호출자)을 id 오름차순 한 문장**(`findAllByIdInOrderByIdAsc`, `SELECT ... FOR UPDATE`)으로 잠근 뒤, 잠근 행의 DB 값으로 판단한다(호출자가 여전히 활성 관리자인지, 변경 후 활성 관리자가 1명 이상인지).
+- 처음에 `UserServiceImpl.lockAdminsAnd`로 **활성 관리자 전체 + 관련 회원(대상·호출자)을 id 오름차순 한 문장**(`UserRepository.findAllByIdForUpdate`, QueryDSL `setLockMode`, `SELECT ... FOR UPDATE`)으로 잠근 뒤, 잠근 행의 DB 값으로 판단한다(호출자가 여전히 활성 관리자인지, 변경 후 활성 관리자가 1명 이상인지).
 - 관리자 id는 락 전에 id만 읽는다(엔티티를 먼저 올리면 락 조회가 락 전 상태의 인스턴스를 돌려준다).
 - READ_COMMITTED가 필요한 이유: MariaDB 기본 REPEATABLE READ는 첫 SELECT의 스냅샷을 계속 써서 락을 기다린 뒤 읽는 roles가 다른 트랜잭션의 커밋을 못 본다.
 - 새로 관리자 수에 영향을 주는 작업도 같은 경로를 쓴다(락 순서가 달라지면 데드락). 남는 드문 1213은 409(`1003`)다.
