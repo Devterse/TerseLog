@@ -7,6 +7,7 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.entity.PostLike;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,7 @@ import org.springframework.context.annotation.Import;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.devterse.terselog.api.post.entity.QPostLike.postLike;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostLikeCounterDbTest {
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired PostRepository postRepository;
     @Autowired PostLikeRepository postLikeRepository;
 
@@ -63,7 +66,7 @@ class PostLikeCounterDbTest {
     }
 
     private long likeRows(Post p) {
-        return em.createQuery("select count(l) from PostLike l where l.post.id = :id", Long.class).setParameter("id", p.getId()).getSingleResult();
+        return query.select(postLike.count()).from(postLike).where(postLike.post.id.eq(p.getId())).fetchOne();
     }
 
     @Test

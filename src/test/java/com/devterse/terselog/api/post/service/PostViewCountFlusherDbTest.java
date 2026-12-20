@@ -9,6 +9,7 @@ import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.support.RedisTestSupport;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +32,9 @@ import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.devterse.terselog.api.board.entity.QBoard.board;
+import static com.devterse.terselog.api.post.entity.QPost.post;
+import static com.devterse.terselog.api.user.entity.QUser.user;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -50,6 +54,7 @@ class PostViewCountFlusherDbTest {
     static StringRedisTemplate template;
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired TransactionTemplate tx;
     @Autowired PostRepository postRepository;
     @Autowired PlatformTransactionManager transactionManager;
@@ -107,9 +112,9 @@ class PostViewCountFlusherDbTest {
     void tearDown() {
         clean();
         tx.executeWithoutResult(s -> {
-            em.createQuery("delete from Post p where p.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Board b where b.id = :id").setParameter("id", boardId).executeUpdate();
-            em.createQuery("delete from User u where u.id = :id").setParameter("id", userId).executeUpdate();
+            query.delete(post).where(post.id.eq(postId)).execute();
+            query.delete(board).where(board.id.eq(boardId)).execute();
+            query.delete(user).where(user.id.eq(userId)).execute();
         });
     }
 

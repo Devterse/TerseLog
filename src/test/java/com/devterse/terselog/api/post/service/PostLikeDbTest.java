@@ -13,6 +13,7 @@ import com.devterse.terselog.api.post.entity.PostLike;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +31,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.devterse.terselog.api.comment.entity.QComment.comment;
+import static com.devterse.terselog.api.post.entity.QPostLike.postLike;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -42,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostLikeDbTest {
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired PostService postService;
     @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행
     @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
@@ -83,8 +87,7 @@ class PostLikeDbTest {
     }
 
     private long likeRows() {
-        return em.createQuery("select count(l) from PostLike l where l.post.id = :id", Long.class)
-                .setParameter("id", post.getId()).getSingleResult();
+        return query.select(postLike.count()).from(postLike).where(postLike.post.id.eq(post.getId())).fetchOne();
     }
 
     @Test
@@ -163,8 +166,7 @@ class PostLikeDbTest {
         // then
         assertThat(em.find(Post.class, post.getId())).isNull();
         assertThat(likeRows()).isZero();
-        assertThat(em.createQuery("select count(c) from Comment c where c.post.id = :id", Long.class)
-                .setParameter("id", post.getId()).getSingleResult()).isZero();
+        assertThat(query.select(comment.count()).from(comment).where(comment.post.id.eq(post.getId())).fetchOne()).isZero();
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.support.TestAuth;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static com.devterse.terselog.api.board.entity.QBoard.board;
+import static com.devterse.terselog.api.comment.entity.QComment.comment;
+import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -53,6 +57,7 @@ class CommentConcurrencyDbTest {
     static final int ROUNDS = 30;
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired TransactionTemplate tx;
     @Autowired CommentService commentService;
     @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;
@@ -81,10 +86,10 @@ class CommentConcurrencyDbTest {
     void tearDown() {
         SecurityContextHolder.clearContext();
         tx.executeWithoutResult(s -> {
-            em.createQuery("delete from Comment c where c.post.id = :id and c.parent is not null").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Comment c where c.post.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Post p where p.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Board b where b.id = :id").setParameter("id", boardId).executeUpdate();
+            query.delete(comment).where(comment.post.id.eq(postId), comment.parent.isNotNull()).execute();
+            query.delete(comment).where(comment.post.id.eq(postId)).execute();
+            query.delete(post).where(post.id.eq(postId)).execute();
+            query.delete(board).where(board.id.eq(boardId)).execute();
             em.remove(em.find(User.class, userId));
         });
     }
@@ -103,28 +108,23 @@ class CommentConcurrencyDbTest {
     }
 
     private void setCommentCnt(int cnt) {
-        tx.executeWithoutResult(s -> em.createQuery("update Post p set p.commentCnt = :n where p.id = :id")
-                .setParameter("n", cnt).setParameter("id", postId).executeUpdate());
+        tx.executeWithoutResult(s -> query.update(post).set(post.commentCnt, cnt).where(post.id.eq(postId)).execute());
     }
 
     private int commentCnt() {
-        return tx.execute(s -> em.createQuery("select p.commentCnt from Post p where p.id = :id", Integer.class)
-                .setParameter("id", postId).getSingleResult());
+        return tx.execute(s -> query.select(post.commentCnt).from(post).where(post.id.eq(postId)).fetchOne());
     }
 
     private long liveComments() {
-        return tx.execute(s -> em.createQuery("select count(c) from Comment c where c.post.id = :id and c.deleted = false", Long.class)
-                .setParameter("id", postId).getSingleResult());
+        return tx.execute(s -> query.select(comment.count()).from(comment).where(comment.post.id.eq(postId), comment.deleted.isFalse()).fetchOne());
     }
 
     private boolean exists(Long commentId) {
-        return tx.execute(s -> em.createQuery("select count(c) from Comment c where c.id = :id", Long.class)
-                .setParameter("id", commentId).getSingleResult()) > 0;
+        return tx.execute(s -> query.select(comment.count()).from(comment).where(comment.id.eq(commentId)).fetchOne()) > 0;
     }
 
     private boolean isDeleted(Long commentId) {
-        return tx.execute(s -> em.createQuery("select c.deleted from Comment c where c.id = :id", Boolean.class)
-                .setParameter("id", commentId).getSingleResult());
+        return tx.execute(s -> query.select(comment.deleted).from(comment).where(comment.id.eq(commentId)).fetchOne());
     }
 
     /** 작업들을 각자 스레드에서 동시에 시작시키고, 작업이 던진 예외를 그대로(null이면 성공) 돌려준다. */
@@ -215,8 +215,8 @@ class CommentConcurrencyDbTest {
 
             // 다음 라운드를 위한 정리
             tx.executeWithoutResult(s -> {
-                em.createQuery("delete from Comment c where c.post.id = :id and c.parent is not null").setParameter("id", postId).executeUpdate();
-                em.createQuery("delete from Comment c where c.post.id = :id").setParameter("id", postId).executeUpdate();
+                query.delete(comment).where(comment.post.id.eq(postId), comment.parent.isNotNull()).execute();
+                query.delete(comment).where(comment.post.id.eq(postId)).execute();
             });
         }
         assertThat(replySucceeded + parentHardDeleted).isEqualTo(ROUNDS);
