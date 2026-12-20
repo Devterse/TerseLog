@@ -9,6 +9,7 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +23,7 @@ import org.springframework.data.domain.PageRequest;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 목록 DTO 프로젝션(본문 앞 300자 substring)이 전체 본문 기준 미리보기와 같은지 확인. 로컬 MariaDB 필요, 롤백된다. */
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostListProjectionDbTest {
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired PostRepository postRepository;
 
     Board board;
@@ -106,7 +109,7 @@ class PostListProjectionDbTest {
     void list_readsPreviewColumn() {
         Post p = save("t", "본문에서 계산한 글");
         em.flush();
-        em.createNativeQuery("UPDATE tb_post SET preview = '컬럼 값' WHERE id = :id").setParameter("id", p.getId()).executeUpdate();
+        query.update(post).set(post.preview, "컬럼 값").where(post.id.eq(p.getId())).execute();
 
         PostSummaryResponse item = listItem(p.getId());
 

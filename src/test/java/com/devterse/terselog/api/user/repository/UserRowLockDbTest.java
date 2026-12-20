@@ -4,6 +4,7 @@ import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static com.devterse.terselog.api.user.entity.QUser.user;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -36,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UserRowLockDbTest {
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired TransactionTemplate tx;
     @Autowired UserRepository userRepository;
 
@@ -63,8 +66,7 @@ class UserRowLockDbTest {
 
     @AfterEach
     void tearDown() {
-        tx.executeWithoutResult(s -> em.createQuery("delete from User u where u.id in :ids")
-                .setParameter("ids", List.of(id1, id2, id3)).executeUpdate());
+        tx.executeWithoutResult(s -> query.delete(user).where(user.id.in(id1, id2, id3)).execute());
     }
 
     private boolean otherConnectionIsBlocked(Long id) throws Exception {
@@ -72,6 +74,7 @@ class UserRowLockDbTest {
         try {
             return pool.submit(() -> {
                 try {
+                    // 네이티브 유지: 검증 대상(QueryDSL setLockMode)과 독립된 고정 SQL로 다른 연결의 행 락을 직접 확인하려고 네이티브로 둔다
                     tx.executeWithoutResult(s -> em.createNativeQuery("select id from tb_user where id = :id for update nowait")
                             .setParameter("id", id).getResultList());
                     return false;

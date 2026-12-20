@@ -6,6 +6,7 @@ import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
+import static com.devterse.terselog.api.board.entity.QBoard.board;
+import static com.devterse.terselog.api.post.entity.QPost.post;
+import static com.devterse.terselog.api.user.entity.QUser.user;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -40,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostRowLockDbTest {
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired TransactionTemplate tx;
     @Autowired PostRepository postRepository;
 
@@ -66,9 +71,9 @@ class PostRowLockDbTest {
     @AfterEach
     void tearDown() {
         tx.executeWithoutResult(s -> {
-            em.createQuery("delete from Post p where p.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Board b where b.id = :id").setParameter("id", boardId).executeUpdate();
-            em.createQuery("delete from User u where u.id = :id").setParameter("id", userId).executeUpdate();
+            query.delete(post).where(post.id.eq(postId)).execute();
+            query.delete(board).where(board.id.eq(boardId)).execute();
+            query.delete(user).where(user.id.eq(userId)).execute();
         });
     }
 
@@ -78,6 +83,7 @@ class PostRowLockDbTest {
         try {
             return pool.submit(() -> {
                 try {
+                    // 네이티브 유지: 검증 대상(QueryDSL setLockMode)과 독립된 고정 SQL로 다른 연결의 행 락을 직접 확인하려고 네이티브로 둔다
                     tx.executeWithoutResult(s -> em.createNativeQuery("select id from tb_post where id = :id for update nowait")
                             .setParameter("id", postId).getResultList());
                     return false;

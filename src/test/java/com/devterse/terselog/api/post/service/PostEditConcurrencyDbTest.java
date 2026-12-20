@@ -17,6 +17,7 @@ import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,10 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static com.devterse.terselog.api.board.entity.QBoard.board;
+import static com.devterse.terselog.api.comment.entity.QComment.comment;
+import static com.devterse.terselog.api.post.entity.QPost.post;
+import static com.devterse.terselog.api.post.entity.QPostLike.postLike;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -56,6 +61,7 @@ class PostEditConcurrencyDbTest {
     static final int VIEWS_PER_THREAD = 10;
 
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired TransactionTemplate tx;
     @Autowired PostService postService;
     @Autowired CommentService commentService;
@@ -91,11 +97,11 @@ class PostEditConcurrencyDbTest {
     void tearDown() {
         SecurityContextHolder.clearContext();
         tx.executeWithoutResult(s -> {
-            em.createQuery("delete from Comment c where c.post.id = :id and c.parent is not null").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Comment c where c.post.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from PostLike l where l.post.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Post p where p.id = :id").setParameter("id", postId).executeUpdate();
-            em.createQuery("delete from Board b where b.id = :id").setParameter("id", boardId).executeUpdate();
+            query.delete(comment).where(comment.post.id.eq(postId), comment.parent.isNotNull()).execute();
+            query.delete(comment).where(comment.post.id.eq(postId)).execute();
+            query.delete(postLike).where(postLike.post.id.eq(postId)).execute();
+            query.delete(post).where(post.id.eq(postId)).execute();
+            query.delete(board).where(board.id.eq(boardId)).execute();
             for (Long id : userIds) {
                 em.remove(em.find(User.class, id));
             }
@@ -165,8 +171,7 @@ class PostEditConcurrencyDbTest {
         assertThat(errors).isEmpty();
         em.clear();
         Post post = em.find(Post.class, postId);
-        long likeRows = em.createQuery("select count(l) from PostLike l where l.post.id = :id", Long.class)
-                .setParameter("id", postId).getSingleResult();
+        long likeRows = query.select(postLike.count()).from(postLike).where(postLike.post.id.eq(postId)).fetchOne();
         assertThat(likeRows).isEqualTo(LIKERS);
         assertThat(post.getLikeCnt()).isEqualTo(LIKERS);
         assertThat(post.getViewCnt()).isEqualTo(views.get());
@@ -202,8 +207,7 @@ class PostEditConcurrencyDbTest {
         assertThat(errors).isEmpty();
         em.clear();
         assertThat(em.find(Comment.class, parentId).isDeleted()).isTrue();
-        long live = em.createQuery("select count(c) from Comment c where c.post.id = :id and c.deleted = false", Long.class)
-                .setParameter("id", postId).getSingleResult();
+        long live = query.select(comment.count()).from(comment).where(comment.post.id.eq(postId), comment.deleted.isFalse()).fetchOne();
         assertThat(live).isEqualTo(1);
         assertThat(em.find(Post.class, postId).getCommentCnt()).isEqualTo((int) live);
     }

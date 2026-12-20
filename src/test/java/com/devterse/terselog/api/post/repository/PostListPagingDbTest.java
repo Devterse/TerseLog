@@ -10,6 +10,7 @@ import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.hibernate.Session;
 import org.hibernate.stat.Statistics;
@@ -23,12 +24,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 
+import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 목록(한 쿼리·두 단계 경로 공통)의 결과 id 목록·순서·페이지 정보를 확인한다. 로컬 MariaDB 필요, 롤백된다. */
@@ -37,7 +41,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})
 abstract class PostListPagingDbTest {
 
+    private static final DateTimeFormatter CREATE_AT_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     @Autowired EntityManager em;
+    @Autowired JPAQueryFactory query;
     @Autowired PostRepository postRepository;
 
     Statistics stats() {
@@ -66,9 +73,11 @@ abstract class PostListPagingDbTest {
         Post p = Post.builder().title(title).content(content).board(b).user(user).build();
         em.persist(p);
         em.flush();
-        em.createNativeQuery("UPDATE tb_post SET like_cnt=:l, comment_cnt=:c, view_cnt=:v, create_at=:t WHERE id=:id")
-                .setParameter("l", like).setParameter("c", comment).setParameter("v", view)
-                .setParameter("t", createAt).setParameter("id", p.getId()).executeUpdate();
+        // 엔티티의 createAt은 updatable=false지만 QueryDSL 벌크 UPDATE에는 적용되지 않아 과거 시각을 넣을 수 있다
+        query.update(post)
+                .set(post.likeCnt, like).set(post.commentCnt, comment).set(post.viewCnt, view)
+                .set(post.createAt, LocalDateTime.parse(createAt, CREATE_AT_FORMAT))
+                .where(post.id.eq(p.getId())).execute();
         return p;
     }
 
