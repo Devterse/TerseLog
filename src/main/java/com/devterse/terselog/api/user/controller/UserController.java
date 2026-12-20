@@ -16,7 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,7 +36,7 @@ public class UserController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Long>> join(@Valid @RequestBody UserJoin request, HttpServletRequest httpRequest) {
         Long userId = userService.join(request, httpRequest.getRemoteAddr());
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(USER_CREATED, userId));
+        return ResponseDto.of(USER_CREATED, userId).toResponseEntity();
     }
 
     //사용자 조회
@@ -45,7 +44,7 @@ public class UserController {
     @Operation(summary = "회원 조회", description = "본인 또는 ADMIN만 조회할 수 있다.")
     public ResponseEntity<ResponseDto<UserResponse>> getUserById(@PathVariable Long id) {
         UserResponse userInfo = userService.getUserById(id);
-        return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, userInfo));
+        return ResponseDto.of(USER_RETRIEVED, userInfo).toResponseEntity();
     }
 
     //로그인한 사용자 정보 조회
@@ -53,7 +52,7 @@ public class UserController {
     @Operation(summary = "내 정보 조회")
     public ResponseEntity<ResponseDto<UserResponse>> getCurrentUser() {
         UserResponse currentUser = userService.getCurrentUser();
-        return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, currentUser));
+        return ResponseDto.of(USER_RETRIEVED, currentUser).toResponseEntity();
     }
 
     //사용자 목록
@@ -61,7 +60,7 @@ public class UserController {
     @Operation(summary = "전체 회원 목록", description = "ADMIN 전용. 탈퇴 회원 제외, 가입순(id). 페이징(page는 1부터, size 최대 100).")
     public ResponseEntity<ResponseDto<PageResponse<UserResponse>>> getAllUsers(@ParameterObject PagingDto pagingDto) {
         Page<UserResponse> userList = userService.getAllUsers(pagingDto.toPageable());
-        return ResponseEntity.ok(ResponseDto.of(USER_RETRIEVED, PageResponse.of(userList)));
+        return ResponseDto.of(USER_RETRIEVED, PageResponse.of(userList)).toResponseEntity();
     }
 
     //사용자 수정
@@ -69,7 +68,7 @@ public class UserController {
     @Operation(summary = "회원 프로필(닉네임) 수정", description = "본인 또는 ADMIN. 아이디·이메일은 계정 변경 API(PATCH /api/v1/users/{id}/account)로 바꾼다.")
     public ResponseEntity<ResponseDto<Void>> updateUser(@PathVariable Long id, @Valid @RequestBody UserEdit request) {
         userService.editUser(id, request);
-        return ResponseEntity.ok(ResponseDto.of(USER_UPDATED));
+        return ResponseDto.of(USER_UPDATED).toResponseEntity();
     }
 
     //사용자 권한 변경
@@ -78,6 +77,6 @@ public class UserController {
             + "같은 역할이면 변경 없이 성공한다. 관리자 권한을 회수하면 대상의 기존 토큰(Access·Refresh)이 모두 무효화된다.")
     public ResponseEntity<ResponseDto<Void>> changeRole(@PathVariable Long id, @Valid @RequestBody UserRoleUpdate request) {
         userService.changeRole(id, request.getRole());
-        return ResponseEntity.ok(ResponseDto.of(USER_ROLE_UPDATED));
+        return ResponseDto.of(USER_ROLE_UPDATED).toResponseEntity();
     }
 }

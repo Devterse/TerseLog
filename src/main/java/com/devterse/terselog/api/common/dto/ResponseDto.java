@@ -3,6 +3,7 @@ package com.devterse.terselog.api.common.dto;
 import com.devterse.terselog.api.common.constant.CodeData;
 import lombok.Getter;
 import lombok.ToString;
+import org.springframework.http.ResponseEntity;
 
 
 @Getter
@@ -29,6 +30,15 @@ public class ResponseDto<T> {
 
     public static ResponseDto<Void> of(CodeData codeData) {
         return new ResponseDto<>(codeData, null);
+    }
+
+    /**
+     * 이 응답의 status로 HTTP 상태를 정한 {@link ResponseEntity}를 만든다.
+     * HTTP 상태와 본문 status가 응답 코드({@link CodeData}의 httpStatus) 한 곳에서만 나오게 한다
+     * (컨트롤러가 상태를 따로 정하면 두 값이 어긋날 수 있다).
+     */
+    public ResponseEntity<ResponseDto<T>> toResponseEntity() {
+        return ResponseEntity.status(status).body(this);
     }
 
 }

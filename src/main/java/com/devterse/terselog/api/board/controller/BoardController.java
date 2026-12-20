@@ -10,7 +10,6 @@ import com.devterse.terselog.api.board.service.BoardService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,7 +30,7 @@ public class BoardController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<List<BoardResponse>>> getList() {
         List<BoardResponse> list = boardService.findAll();
-        return ResponseEntity.ok(ResponseDto.of(BOARD_RETRIEVED, list));
+        return ResponseDto.of(BOARD_RETRIEVED, list).toResponseEntity();
     }
 
     //게시판 조회
@@ -40,7 +39,7 @@ public class BoardController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<BoardResponse>> get(@PathVariable Long boardId) {
         BoardResponse boardResponse = boardService.get(boardId);
-        return ResponseEntity.ok(ResponseDto.of(BOARD_RETRIEVED, boardResponse));
+        return ResponseDto.of(BOARD_RETRIEVED, boardResponse).toResponseEntity();
     }
 
     //게시판 등록
@@ -48,7 +47,7 @@ public class BoardController {
     @Operation(summary = "게시판 등록", description = "ADMIN 전용. 이름이 중복이면 409. data는 새 게시판 id.")
     public ResponseEntity<ResponseDto<Long>> save(@Valid @RequestBody BoardCreate boardCreate) {
         Long boardId = boardService.save(boardCreate);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(BOARD_CREATED, boardId));
+        return ResponseDto.of(BOARD_CREATED, boardId).toResponseEntity();
     }
 
     //게시판 수정
@@ -56,7 +55,7 @@ public class BoardController {
     @Operation(summary = "게시판 수정", description = "ADMIN 전용.")
     public ResponseEntity<ResponseDto<Void>> update(@PathVariable Long boardId, @Valid @RequestBody BoardEdit boardEdit) {
         boardService.edit(boardId, boardEdit);
-        return ResponseEntity.ok(ResponseDto.of(BOARD_UPDATED));
+        return ResponseDto.of(BOARD_UPDATED).toResponseEntity();
     }
 
     //게시판 삭제
@@ -64,6 +63,6 @@ public class BoardController {
     @Operation(summary = "게시판 삭제", description = "ADMIN 전용. 게시글이 있으면 409.")
     public ResponseEntity<ResponseDto<Void>> delete(@PathVariable Long boardId) {
         boardService.delete(boardId);
-        return ResponseEntity.ok(ResponseDto.of(BOARD_DELETED));
+        return ResponseDto.of(BOARD_DELETED).toResponseEntity();
     }
 }

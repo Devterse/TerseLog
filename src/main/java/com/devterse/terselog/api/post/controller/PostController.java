@@ -18,7 +18,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,7 +37,7 @@ public class PostController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @Valid @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
         Page<PostSummaryResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
-        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, PageResponse.of(list)));
+        return ResponseDto.of(POST_RETRIEVED, PageResponse.of(list)).toResponseEntity();
     }
 
     @GetMapping("/posts/{postId}")
@@ -46,39 +45,39 @@ public class PostController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId, HttpServletRequest request) {
         // 비로그인 조회자 구분용. 프록시 뒤라면 server.forward-headers-strategy 설정이 있어야 실제 클라이언트 IP가 된다
-        return ResponseEntity.ok(ResponseDto.of(POST_RETRIEVED, postService.get(postId, request.getRemoteAddr())));
+        return ResponseDto.of(POST_RETRIEVED, postService.get(postId, request.getRemoteAddr())).toResponseEntity();
     }
 
     @PostMapping("/boards/{boardId}/posts")
     @Operation(summary = "게시글 등록", description = "본문은 마크다운 원문이다(서버는 HTML을 거르지 않으며, 화면에 그릴 때 프론트가 거른다). data는 새 게시글 id.")
     public ResponseEntity<ResponseDto<Long>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
         Long postId = postService.save(boardId, postCreate);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ResponseDto.of(POST_CREATED, postId));
+        return ResponseDto.of(POST_CREATED, postId).toResponseEntity();
     }
 
     @PutMapping("/posts/{postId}")
     @Operation(summary = "게시글 수정", description = "작성자 또는 ADMIN.")
     public ResponseEntity<ResponseDto<Void>> update(@PathVariable Long postId, @Valid @RequestBody PostEdit postEdit) {
         postService.edit(postId, postEdit);
-        return ResponseEntity.ok(ResponseDto.of(POST_UPDATED));
+        return ResponseDto.of(POST_UPDATED).toResponseEntity();
     }
 
     @DeleteMapping("/posts/{postId}")
     @Operation(summary = "게시글 삭제", description = "작성자 또는 ADMIN. 댓글·좋아요도 함께 삭제된다.")
     public ResponseEntity<ResponseDto<Void>> delete(@PathVariable Long postId) {
         postService.delete(postId);
-        return ResponseEntity.ok(ResponseDto.of(POST_DELETED));
+        return ResponseDto.of(POST_DELETED).toResponseEntity();
     }
 
     @PostMapping("/posts/{postId}/likes")
     @Operation(summary = "좋아요", description = "이미 눌렀으면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
     public ResponseEntity<ResponseDto<PostLikeResponse>> like(@PathVariable Long postId) {
-        return ResponseEntity.ok(ResponseDto.of(POST_LIKED, postService.like(postId)));
+        return ResponseDto.of(POST_LIKED, postService.like(postId)).toResponseEntity();
     }
 
     @DeleteMapping("/posts/{postId}/likes")
     @Operation(summary = "좋아요 취소", description = "누르지 않은 상태면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
     public ResponseEntity<ResponseDto<PostLikeResponse>> unlike(@PathVariable Long postId) {
-        return ResponseEntity.ok(ResponseDto.of(POST_UNLIKED, postService.unlike(postId)));
+        return ResponseDto.of(POST_UNLIKED, postService.unlike(postId)).toResponseEntity();
     }
 }

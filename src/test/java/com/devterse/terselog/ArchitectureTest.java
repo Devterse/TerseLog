@@ -23,6 +23,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.time.LocalDateTime;
@@ -30,6 +31,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
@@ -43,7 +46,7 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
  * CLAUDE.md "패키지 구조 규칙"과 "자동 검사와 예외"의 규칙을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
  * <ul>
  *   <li>패키지 구조: 소속, 계층 방향, 도메인 패키지 순환, 엔티티 → DTO 금지</li>
- *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}, 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL)</li>
+ *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}(상태는 {@code ResponseDto.toResponseEntity()}로만), 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL)</li>
  * </ul>
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
@@ -181,6 +184,17 @@ class ArchitectureTest {
                     .and(isRequestMapping())
                     .should(returnResponseEntityOfResponseDto())
                     .as("컨트롤러의 HTTP 요청 매핑 메서드는 ResponseEntity<ResponseDto<...>>를 반환한다");
+
+    /**
+     * {@code @RestController}는 {@code ResponseEntity}의 메서드({@code ok()}, {@code status()} 등)나 생성자를 직접 호출하지 않는다.
+     * HTTP 상태를 {@code ResponseDto.toResponseEntity()}가 응답 코드에서만 정하게 해 본문 status와 어긋나지 않게 한다.
+     */
+    @ArchTest
+    static final ArchRule controllersUseResponseDtoStatus =
+            noClasses().that().areAnnotatedWith(RestController.class)
+                    .should().callCodeUnitWhere(target(owner(
+                            DescribedPredicate.describe("ResponseEntity", (JavaClass c) -> c.isEquivalentTo(ResponseEntity.class)))))
+                    .as("컨트롤러는 ResponseEntity를 직접 만들지 않는다(HTTP 상태는 응답 코드에서, ResponseDto.toResponseEntity)");
 
     private static DescribedPredicate<JavaClass> isController() {
         return DescribedPredicate.describe("@Controller 클래스",
