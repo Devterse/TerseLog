@@ -4,7 +4,7 @@
 image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 업로드
-- `POST /api/v1/images`(로그인, multipart `file`) → `ImageServiceImpl` → `ImageStorage.store()`.
+- `POST /api/v1/images`(로그인, multipart `file`) → `ImageService` → `ImageStorage.store()`.
 - 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `blog.`와 API `api.`가 달라 운영은 절대 주소를 쓴다).
 - `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
 - 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
