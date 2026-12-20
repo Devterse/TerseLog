@@ -127,6 +127,7 @@ com.devterse.terselog
     - `noStandardStreams`: `System.out`/`System.err`·`printStackTrace()` 사용 금지(`@Slf4j` 로그 규칙).
     - `entitiesHaveNoPublicSetters`: `@Entity`에 `set`으로 시작하는 public 메서드 금지(Lombok `@Setter` 포함, 상태 변경은 의미 있는 엔티티 메서드로).
     - `controllersReturnResponseDto`: `@Controller`(`@RestController` 포함)의 요청 매핑 메서드(`@RequestMapping` 계열)는 `ResponseEntity<ResponseDto<...>>`를 반환한다.
+    - `controllersUseResponseDtoStatus`: `@RestController`는 `ResponseEntity`의 메서드(`ok()`·`status()` 등)를 직접 호출하지 않는다(HTTP 상태는 `ResponseDto.toResponseEntity()`가 응답 코드에서 정한다).
     - `noStringQueries`: Spring Data `@Query`(JPQL·네이티브 문자열 쿼리) 금지(아래 "엔티티 / JPA"의 문자열 쿼리 금지 규칙).
     - `noLockAnnotation`: Spring Data `@Lock` 금지(락 쿼리는 QueryDSL `setLockMode`, 같은 규칙).
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
@@ -139,7 +140,7 @@ com.devterse.terselog
 ## 코드 규칙
 
 ### 응답
-- 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data)` 또는 `ResponseDto.of(XxxCode.YYY)`를 쓴다.
+- 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data).toResponseEntity()` 또는 `ResponseDto.of(XxxCode.YYY).toResponseEntity()`로 만든다. HTTP 상태는 응답 코드의 httpStatus 한 곳에서만 나오게 하고, 컨트롤러가 `ResponseEntity.ok()`·`status()`로 직접 정하지 않는다(두 곳에서 정하면 본문 status와 어긋날 수 있다).
 - 등록 API(회원가입·게시판·게시글·댓글)는 201에 새 id를 `data`로 준다. 서비스의 수정·삭제는 `void`를 반환한다(컨트롤러가 쓰지 않는 응답 DTO를 만들지 않음).
 - 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`). `ch` 접두사(채팅, 2026-12-19 제거)는 재사용하지 않는다.
 - 페이지 응답은 `PageResponse<T>`(`content, page, size, totalElements, totalPages, first, last`, page는 요청 `PagingDto`와 같이 1부터)로 고정한다. 컨트롤러에서 `Page`를 그대로 반환하지 않는다(Spring Data가 PageImpl 직렬화 구조를 보장하지 않음).
