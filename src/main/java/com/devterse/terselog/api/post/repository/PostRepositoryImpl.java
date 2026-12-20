@@ -6,10 +6,15 @@ import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.dto.response.QPostResponse;
 import com.devterse.terselog.api.post.dto.response.QPostSummaryResponse;
+import com.devterse.terselog.api.post.entity.Post;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import com.querydsl.jpa.impl.JPAUpdateClause;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -27,11 +32,13 @@ import static com.devterse.terselog.api.user.entity.QUser.user;
 public class PostRepositoryImpl implements PostRepositoryCustom {
 
     private final JPAQueryFactory jpaQueryFactory;
+    private final EntityManager em;
     private final long deferredJoinOffset;
 
-    public PostRepositoryImpl(JPAQueryFactory jpaQueryFactory,
+    public PostRepositoryImpl(JPAQueryFactory jpaQueryFactory, EntityManager em,
                               @Value("${app.post.list-deferred-join-offset}") long deferredJoinOffset) {
         this.jpaQueryFactory = jpaQueryFactory;
+        this.em = em;
         // 음수는 설정 실수다(0이면 모든 페이지를 두 단계로 읽는다). 조용히 받아들이지 않고 기동 때 막는다
         if (deferredJoinOffset < 0) {
             throw new IllegalArgumentException("app.post.list-deferred-join-offset은 0 이상이어야 한다");
@@ -56,6 +63,102 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .fetchOne();
 
         return Optional.ofNullable(result);
+    }
+
+    // 게시글 수정·삭제용. 엔티티가 필요한 변경만 쓴다(본문까지 읽으므로 락만 필요하면 아래 가벼운 락 쿼리를 쓴다).
+    // 게시글에 딸린 행을 바꾸는 다른 변경과 같은 순서로 게시글 행을 먼저 배타 락으로 잡는다
+    @Override
+    public Optional<Post> findByIdForUpdate(Long id) {
+        return Optional.ofNullable(jpaQueryFactory
+                .selectFrom(post)
+                .where(post.id.eq(id))
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .fetchOne());
+    }
+
+    // 좋아요·취소용 게시글 행 락. 잡지 않으면 좋아요 INSERT의 FK 검사(게시글 행 공유 락)와 likeCnt UPDATE(배타 락)가
+    // 동시 요청끼리 데드락을 낸다. 엔티티(본문 TEXT 포함) 대신 잠근 시점의 좋아요 수만 읽어 응답 계산에 쓴다. 없는 글이면 empty.
+    // 스칼라 조회에도 Hibernate가 FOR UPDATE를 붙인다(select p1_0.like_cnt from tb_post p1_0 where p1_0.id=? for update,
+    // 다른 트랜잭션의 같은 글 락을 기다린다: PostConcurrencyDbTest).
+    // 아래 두 락 쿼리는 트랜잭션의 첫 DB 쿼리로 부른다(쿼리 전 자동 flush로 대기 중인 변경이 락보다 먼저 나가면 락 순서가 깨진다)
+    @Override
+    public Optional<Integer> findLikeCountByIdForUpdate(Long id) {
+        return Optional.ofNullable(jpaQueryFactory
+                .select(post.likeCnt)
+                .from(post)
+                .where(post.id.eq(id))
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .fetchOne());
+    }
+
+    // 댓글 등록·수정·삭제용 게시글 행 락. 엔티티가 필요 없으므로 id만 읽어 락만 잡는다(이유는 위와 같다). 없는 글이면 empty
+    @Override
+    public Optional<Long> lockById(Long id) {
+        return Optional.ofNullable(jpaQueryFactory
+                .select(post.id)
+                .from(post)
+                .where(post.id.eq(id))
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .fetchOne());
+    }
+
+    // Redis에 모아 둔 조회수 증가분을 반영한다(PostViewCountFlusher). DB에서 원자적으로 더하므로 다른 카운터 갱신과 섞여도 누락이 없다.
+    // 반영 트랜잭션은 엔티티를 읽지 않으므로 flush·clear가 필요 없다
+    @Override
+    public int addViewCount(Long id, int delta) {
+        return Math.toIntExact(jpaQueryFactory
+                .update(post)
+                .set(post.viewCnt, post.viewCnt.add(delta))
+                .where(post.id.eq(id))
+                .execute());
+    }
+
+    // 댓글 수도 DB에서 원자적으로 갱신한다
+    @Override
+    public int incrementCommentCount(Long id) {
+        return updateCounter(jpaQueryFactory
+                .update(post)
+                .set(post.commentCnt, post.commentCnt.add(1))
+                .where(post.id.eq(id)));
+    }
+
+    // 0 미만으로 내려가지 않게 한다
+    @Override
+    public int decrementCommentCount(Long id, int count) {
+        return updateCounter(jpaQueryFactory
+                .update(post)
+                .set(post.commentCnt, new CaseBuilder()
+                        .when(post.commentCnt.gt(count)).then(post.commentCnt.subtract(count))
+                        .otherwise(0))
+                .where(post.id.eq(id)));
+    }
+
+    // 좋아요 수도 원자적으로 갱신한다
+    @Override
+    public int incrementLikeCount(Long id) {
+        return updateCounter(jpaQueryFactory
+                .update(post)
+                .set(post.likeCnt, post.likeCnt.add(1))
+                .where(post.id.eq(id)));
+    }
+
+    @Override
+    public int decrementLikeCount(Long id) {
+        return updateCounter(jpaQueryFactory
+                .update(post)
+                .set(post.likeCnt, new CaseBuilder()
+                        .when(post.likeCnt.gt(0)).then(post.likeCnt.subtract(1))
+                        .otherwise(0))
+                .where(post.id.eq(id)));
+    }
+
+    // 댓글·좋아요 카운터 UPDATE 공통: 대기 중인 자식 INSERT/DELETE를 먼저 flush하고(중복 좋아요는 여기서 제약 위반),
+    // 갱신 후 영속성 컨텍스트를 비운다(벌크 UPDATE는 영속성 컨텍스트를 갱신하지 않으므로 옛 카운터 값이 남지 않게)
+    private int updateCounter(JPAUpdateClause update) {
+        em.flush();
+        long updated = update.execute();
+        em.clear();
+        return Math.toIntExact(updated);
     }
 
     // 목록은 OFFSET이 기준값(app.post.list-deferred-join-offset) 미만이면 한 쿼리로, 이상이면 두 단계(지연 조인)로 읽는다.
