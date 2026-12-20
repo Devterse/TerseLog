@@ -51,6 +51,14 @@ class JwtUtilTest {
     }
 
     @Test
+    @DisplayName("exp 클레임이 없는 토큰은 userId·tokenVersion이 있어도 MalformedJwtException")
+    void parseAccessToken_missingExp() {
+        String token = JwtTestSupport.tokenWithoutExp(7L, "alice", 0, JwtTestSupport.KEY);
+
+        assertThatThrownBy(() -> jwtUtil.parseAccessToken(token)).isInstanceOf(MalformedJwtException.class);
+    }
+
+    @Test
     @DisplayName("만료된 토큰은 ExpiredJwtException")
     void parseAccessToken_expired() {
         assertThatThrownBy(() -> jwtUtil.parseAccessToken(JwtTestSupport.expiredToken(1L, "a")))
