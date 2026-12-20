@@ -53,7 +53,8 @@ public class JwtUtil {
 
     /**
      * 토큰을 검증하고 userId·tokenVersion 클레임을 반환한다. username은 변경될 수 있으므로 인증 식별자로 쓰지 않는다.
-     * 서명 불일치, 만료, 형식 오류, userId·tokenVersion 클레임 누락 시 JwtException 발생
+     * 서명 불일치, 만료, 형식 오류, exp·userId·tokenVersion 클레임 누락 시 JwtException 발생
+     * (jjwt는 exp가 있을 때만 만료를 검사하므로, 서명키 유출 시 무기한 토큰이 통하지 않게 exp 누락도 거부한다)
      */
     public AccessTokenClaims parseAccessToken(String token) throws JwtException {
         return toAccessTokenClaims(parseClaims(token));
@@ -64,6 +65,9 @@ public class JwtUtil {
     }
 
     private AccessTokenClaims toAccessTokenClaims(Claims claims) {
+        if (claims.getExpiration() == null) {
+            throw new MalformedJwtException("exp 클레임이 없습니다.");
+        }
         Long userId = claims.get(AuthConstants.USER_ID, Long.class);
         Integer tokenVersion = claims.get(AuthConstants.TOKEN_VERSION, Integer.class);
         if (userId == null || tokenVersion == null) {

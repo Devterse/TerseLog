@@ -3,6 +3,9 @@
 규칙의 원본은 `CLAUDE.md`다. 이 문서는 auth 기능의 상세 동작(키 형식, 순서, 응답 코드, 한계)을 적는다.
 auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문서도 고친다.
 
+## Access Token
+- `JwtUtil.parseAccessToken`은 서명·만료 검증 뒤 `exp`·`userId`·`tokenVersion` 클레임이 하나라도 없으면 거부한다(`MalformedJwtException` → JWT 필터가 인증 없이 통과 → 보호 API는 401). jjwt는 `exp`가 있을 때만 만료를 검사하므로, 발급은 항상 `exp`를 넣지만 서명키가 샌 경우 만든 무기한 토큰이 통하지 않게 `exp` 누락도 막는다.
+
 ## Refresh Token
 - UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다.
 - HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
