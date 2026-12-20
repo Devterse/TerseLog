@@ -127,6 +127,7 @@ com.devterse.terselog
     - `noStandardStreams`: `System.out`/`System.err`·`printStackTrace()` 사용 금지(`@Slf4j` 로그 규칙).
     - `entitiesHaveNoPublicSetters`: `@Entity`에 `set`으로 시작하는 public 메서드 금지(Lombok `@Setter` 포함, 상태 변경은 의미 있는 엔티티 메서드로).
     - `controllersReturnResponseDto`: `@Controller`(`@RestController` 포함)의 요청 매핑 메서드(`@RequestMapping` 계열)는 `ResponseEntity<ResponseDto<...>>`를 반환한다.
+    - `noStringQueries`: Spring Data `@Query`(JPQL·네이티브 문자열 쿼리) 금지(아래 "엔티티 / JPA"의 문자열 쿼리 금지 규칙).
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
@@ -209,14 +210,15 @@ com.devterse.terselog
 - `@ManyToOne(fetch = LAZY)`만 쓴다. 상태 변경은 엔티티 메서드로 한다(`edit()`, `softDelete()`, `withdraw()`). setter는 쓰지 않는다. **엔티티는 DTO를 모른다**: 상태 변경 메서드는 요청 DTO 대신 값을 받고(`Post.edit(title, content, board)`, `Comment.edit(content)`), 서비스가 DTO에서 값을 꺼내 넘긴다. DTO는 API 형식이 바뀔 때, 엔티티는 도메인 규칙이 바뀔 때만 바뀌게 하기 위함이다. 반대 방향(`toEntity()`, 응답 DTO 생성자가 엔티티를 받음)은 허용한다. 단, 동시 갱신 카운터는 아래 원자 UPDATE 규칙을 따른다.
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 삭제 정책: 하위 데이터가 있는 부모는 cascade 삭제 대신 409로 막고(게시판 `BOARD_HAS_POSTS`), 회원은 지우지 않고 탈퇴(익명화)한다(`docs/user.md`). 부모 삭제가 허용된 경우(게시글 삭제처럼 딸린 행이 부모의 일부인 경우)에는 딸린 행을 벌크 DELETE로 지우고 다른 도메인 행은 이벤트로 지운다(`docs/post.md` "게시글 삭제"). 벌크 DELETE 전에는 지울 엔티티를 영속성 컨텍스트에 올리지 않는다(삭제된 행을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 난다).
 - 작성자 등 연관을 함께 보여 주는 조회·목록(게시글 조회·목록, 댓글·대댓글 목록)은 엔티티 대신 **프로젝션**(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 필요한 컬럼만 읽는다(작성자 비밀번호 해시·roles 추가 조회 없음). 목록 뒤에 붙이는 값은 서비스가 사본으로 채운다(`withLiked`, `withReplyCount`). 수정·삭제처럼 엔티티가 필요한 곳만 엔티티로 읽는다.
-- 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 `@Modifying` JPQL 원자 UPDATE로 바꾼다. `clearAutomatically` 사용 시 `flushAutomatically`도 함께 켠다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
-- **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 네이티브 락 쿼리(`lockById`, 좋아요는 응답 수 계산용 `findLikeCountByIdForUpdate`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
+- **문자열 쿼리(`@Query`) 금지**: 오타가 컴파일 때 잡히지 않으므로 JPQL·네이티브 문자열을 쓰지 않는다. 단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경·복잡한 조회는 QueryDSL(`XxxRepositoryCustom` + `XxxRepositoryImpl`)로 쓴다. 메서드 이름 delete는 엔티티를 읽어 하나씩 지우므로(벌크 아님) 일괄 삭제는 QueryDSL `delete`로 쓴다(`ArchitectureTest.noStringQueries`, `@NativeQuery` 포함). 테스트 코드의 검증용 `em.createQuery`는 대상이 아니다. 기존 예외: `UserRepository.findAllByIdInOrderByIdAsc`(관리자 감소 작업의 락, `@Lock` 메서드 이름 쿼리)는 락 순서 검증이 걸려 있어 그대로 둔다.
+- 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 QueryDSL 원자 UPDATE로 바꾼다(`PostRepositoryImpl`). 대기 중인 자식 INSERT/DELETE가 있으면 실행 전 `em.flush()`, 실행 후 영속성 컨텍스트가 낡지 않게 `em.clear()`를 명시한다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
+- **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 QueryDSL 스칼라 락 쿼리(`lockById`, 좋아요는 응답 수 계산용 `findLikeCountByIdForUpdate`, 모두 `setLockMode(PESSIMISTIC_WRITE)` → `FOR UPDATE`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserServiceImpl.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
 - **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 DB 작업·락 **전에** `check()`를 부른다(상세 `docs/post.md`).
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 등록·좋아요에서 로그인 회원 엔티티가 필요하면 `userRepository.getReferenceById(SecurityUtil.getLoginUserId())`로 참조만 쓴다(JWT 필터가 존재·탈퇴·tokenVersion을 이미 확인).
-- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** readOnly 때문에 MariaDB 드라이버가 연결 읽기 전용 전환 SET을 보내는 비용은 드라이버 속성 `readOnlyPropagatesToServer=false`로 없앴으므로(대가: 서버 쪽 READ ONLY 강제 없음, `docs/environment.md` "DB 접속 옵션") 성능을 이유로 readOnly를 빼지 않는다. 대신 readOnly 트랜잭션 안에서 쓰기 쿼리(`@Modifying`·네이티브 UPDATE/DELETE)를 부르지 않는다(DB가 거부하지 않는다).
+- 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** readOnly 때문에 MariaDB 드라이버가 연결 읽기 전용 전환 SET을 보내는 비용은 드라이버 속성 `readOnlyPropagatesToServer=false`로 없앴으므로(대가: 서버 쪽 READ ONLY 강제 없음, `docs/environment.md` "DB 접속 옵션") 성능을 이유로 readOnly를 빼지 않는다. 대신 readOnly 트랜잭션 안에서 쓰기 쿼리(QueryDSL UPDATE/DELETE 등)를 부르지 않는다(DB가 거부하지 않는다).
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
@@ -284,7 +286,7 @@ com.devterse.terselog
 | 바꾼 것 | 필요한 테스트 | 이유 |
 |---|---|---|
 | 서비스 로직·분기·예외·응답 코드 | 서비스 단위 테스트(Mockito) | 빠르고 분기를 모두 덮을 수 있다 |
-| 쿼리(QueryDSL·JPQL·네이티브)·제약·마이그레이션 | `*DbTest`(실제 MariaDB) | 목으로는 SQL 문법·방언·제약 위반을 잡지 못한다 |
+| 쿼리(QueryDSL·메서드 이름 쿼리)·제약·마이그레이션 | `*DbTest`(실제 MariaDB) | 목으로는 SQL 문법·방언·제약 위반을 잡지 못한다 |
 | 락·동시성·카운터 | 동시 요청을 보내는 `*DbTest`(예: `PostConcurrencyDbTest`) | 데드락·갱신 유실은 실제 동시 실행에서만 드러난다 |
 | Redis 키·TTL·Lua 스크립트 | `*RedisTest` | 원자성·만료 동작은 실제 Redis에서만 확인된다 |
 | 권한·공개 여부(`SecurityConfig`) | 실제 보안 필터 체인을 거치는 테스트(예: `SecurityFilterChainDbTest`) | 필터를 끈 MockMvc나 서비스 테스트로는 matcher 누락을 잡지 못한다 |

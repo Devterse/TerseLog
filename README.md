@@ -266,7 +266,7 @@ JWT는 서버에 상태를 두지 않아서, 비밀번호를 바꾸거나 탈퇴
   ```sql
   update Post p set p.viewCnt = p.viewCnt + 1 where p.id = :id
   ```
-- `@Modifying(flushAutomatically = true, clearAutomatically = true)`로 대기 중인 변경을 먼저 반영하고, 갱신 뒤에는 영속성 컨텍스트를 비워 이전 값이 남지 않게 했습니다.
+- QueryDSL 원자 UPDATE 전에 `em.flush()`로 대기 중인 변경을 먼저 반영하고, 갱신 뒤에는 `em.clear()`로 영속성 컨텍스트를 비워 이전 값이 남지 않게 했습니다.
 - 조회수는 같은 조회자(회원 ID, 비로그인은 IP)의 재조회를 24시간 동안 세지 않도록 Redis `SET NX` + TTL로 중복을 걸렀습니다. Redis에 문제가 생겨도 게시글 조회는 성공하고 조회수만 올리지 않습니다.
 
 ### 4. 댓글을 지우면 다른 사람의 대댓글까지 사라짐
