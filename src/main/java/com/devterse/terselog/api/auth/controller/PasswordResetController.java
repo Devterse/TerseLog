@@ -38,7 +38,7 @@ public class PasswordResetController {
     public ResponseEntity<ResponseDto<Void>> request(@Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
         // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
         passwordResetService.request(request.getEmail(), httpRequest.getRemoteAddr());
-        return ResponseEntity.ok(ResponseDto.of(PASSWORD_RESET_REQUESTED));
+        return ResponseDto.of(PASSWORD_RESET_REQUESTED).toResponseEntity();
     }
 
     @PostMapping("/confirm")
@@ -47,6 +47,6 @@ public class PasswordResetController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> confirm(@Valid @RequestBody PasswordResetConfirm request) {
         passwordResetService.confirm(request);
-        return ResponseEntity.ok(ResponseDto.of(PASSWORD_RESET_SUCCESS));
+        return ResponseDto.of(PASSWORD_RESET_SUCCESS).toResponseEntity();
     }
 }

@@ -39,7 +39,7 @@ public class CredentialController {
             + "처음 넘을 때 보안을 위해 모든 기기에서 로그아웃된다(횟수·기간은 서버 설정).")
     public ResponseEntity<ResponseDto<Void>> changePassword(@PathVariable Long id, @Valid @RequestBody PasswordChange request) {
         credentialService.changePassword(id, request);
-        return ResponseEntity.ok(ResponseDto.of(USER_PW_UPDATED));
+        return ResponseDto.of(USER_PW_UPDATED).toResponseEntity();
     }
 
     // 계정(로그인 아이디·이메일) 변경
@@ -49,7 +49,7 @@ public class CredentialController {
             + "현재 비밀번호가 틀리면 400(u009), 같은 아이디·이메일의 다른 회원이 있으면 409(u008). 이메일 인증이 필수인 설정에서 이메일을 바꾸면 새 주소로 인증 메일이 가고, 인증 전에는 다음 로그인이 403(a022)이다.")
     public ResponseEntity<ResponseDto<Void>> changeAccount(@PathVariable Long id, @Valid @RequestBody AccountChange request) {
         credentialService.changeAccount(id, request);
-        return ResponseEntity.ok(ResponseDto.of(USER_UPDATED));
+        return ResponseDto.of(USER_UPDATED).toResponseEntity();
     }
 
     // 회원 탈퇴
@@ -61,6 +61,6 @@ public class CredentialController {
             + "마지막 활성 관리자는 탈퇴할 수 없다(409 u016). 탈퇴하면 회원 정보를 익명화하고 글·댓글은 \"탈퇴한 회원\" 이름으로 남기며, 기존 토큰은 모두 무효가 된다.")
     public ResponseEntity<ResponseDto<Void>> withdraw(@PathVariable Long id, @Valid @RequestBody UserWithdraw request) {
         credentialService.withdraw(id, request);
-        return ResponseEntity.ok(ResponseDto.of(USER_DELETED));
+        return ResponseDto.of(USER_DELETED).toResponseEntity();
     }
 }

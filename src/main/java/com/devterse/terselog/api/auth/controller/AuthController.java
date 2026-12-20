@@ -36,7 +36,7 @@ public class AuthController {
                                                            HttpServletRequest httpRequest, HttpServletResponse response) {
         // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
         AuthResponse authResponse = authService.login(request, httpRequest.getRemoteAddr(), response);
-        return ResponseEntity.ok(ResponseDto.of(LOGIN_SUCCESS, authResponse));
+        return ResponseDto.of(LOGIN_SUCCESS, authResponse).toResponseEntity();
     }
 
     //Refresh Token을 사용해 Access Token 갱신
@@ -47,7 +47,7 @@ public class AuthController {
             @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
             HttpServletResponse response) {
         AuthResponse authResponse = authService.refreshAccessToken(refreshToken, response);
-        return ResponseEntity.ok(ResponseDto.of(ACCESS_TOKEN_SUCCESS, authResponse));
+        return ResponseDto.of(ACCESS_TOKEN_SUCCESS, authResponse).toResponseEntity();
     }
 
     //로그아웃
@@ -58,7 +58,7 @@ public class AuthController {
             @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,
             HttpServletResponse response) {
         authService.logout(refreshToken, response);
-        return ResponseEntity.ok(ResponseDto.of(LOGOUT_SUCCESS));
+        return ResponseDto.of(LOGOUT_SUCCESS).toResponseEntity();
     }
 
     //모든 기기에서 로그아웃
@@ -67,7 +67,7 @@ public class AuthController {
             + "다른 기기도 다음 요청부터 401이 되어 다시 로그인해야 한다.")
     public ResponseEntity<ResponseDto<Void>> logoutAll(HttpServletResponse response) {
         authService.logoutAll(response);
-        return ResponseEntity.ok(ResponseDto.of(LOGOUT_ALL_SUCCESS));
+        return ResponseDto.of(LOGOUT_ALL_SUCCESS).toResponseEntity();
     }
 
 }

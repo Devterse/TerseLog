@@ -37,7 +37,7 @@ public class EmailVerificationController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> resend(@Valid @RequestBody EmailVerificationRequest request, HttpServletRequest httpRequest) {
         emailVerificationService.resend(request.getEmail(), httpRequest.getRemoteAddr());
-        return ResponseEntity.ok(ResponseDto.of(EMAIL_VERIFICATION_REQUESTED));
+        return ResponseDto.of(EMAIL_VERIFICATION_REQUESTED).toResponseEntity();
     }
 
     @PostMapping("/confirm")
@@ -45,6 +45,6 @@ public class EmailVerificationController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> confirm(@Valid @RequestBody EmailVerificationConfirm request) {
         emailVerificationService.confirm(request.getToken());
-        return ResponseEntity.ok(ResponseDto.of(EMAIL_VERIFIED));
+        return ResponseDto.of(EMAIL_VERIFIED).toResponseEntity();
     }
 }
