@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, CommentServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, CommentService.class})
 class CommentConcurrencyDbTest {
 
     static final int ROUNDS = 30;

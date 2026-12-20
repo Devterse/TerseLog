@@ -45,13 +45,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class CommentServiceImplTest {
+class CommentServiceTest {
 
     @Mock PostRepository postRepository;
     @Mock CommentRepository commentRepository;
     @Mock UserRepository userRepository;
     @Mock CommentCreateRateLimiter commentCreateRateLimiter;
-    @InjectMocks CommentServiceImpl commentService;
+    @InjectMocks CommentService commentService;
 
     Post post;
     Comment comment;

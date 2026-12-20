@@ -26,7 +26,7 @@
   - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
   - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
   - 반영(`PostViewCountFlusher`): `app.post.view-flush-interval`(기본 10s, 이전 반영이 끝난 뒤부터) 마다 dirty에서 `app.post.view-flush-batch-size`(100)개 글을 SPOP하고 각 증가분을 GET + DEL하는 Lua로 원자적으로 꺼낸 뒤, 한 트랜잭션에서 id 오름차순으로 `view_cnt = view_cnt + delta` 원자 UPDATE를 한다(`PostRepository.addViewCount`). 꺼낸 배치가 가득 차면 다음 배치를 이어서 꺼낸다. 앱 종료 때(`SmartLifecycle` stop, phase 1: 웹 서버가 멈춘 뒤, Redis 연결이 멈추기 전) 한 번 더 반영한다(best effort). 끄는 설정은 없다.
-- 처리 순서(`PostServiceImpl.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → `recordView`.
+- 처리 순서(`PostService.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → `recordView`.
 - 응답 `viewCnt` = **DB에서 읽은 값 + 그 글의 아직 반영되지 않은 증가분**(첫 조회면 이번 조회 포함, 중복 조회여도 같은 스크립트가 읽어 더한다). 반영이 DB 읽기와 Redis 호출 사이에 끝나면 그 반영분이 이 응답에서 빠질 수 있다(일시적으로 적게 보일 뿐 많게 보이지는 않는다: 반영은 Redis에서 꺼낸 뒤 DB에 더하므로 같은 증가분이 양쪽에 동시에 잡히지 않는다).
 - 목록(`viewCnt`)은 DB 값만 쓰므로 최대 반영 주기만큼 늦다.
 - 정확성:

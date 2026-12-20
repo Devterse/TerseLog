@@ -45,7 +45,7 @@ class UserRoleServiceTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock ApplicationEventPublisher eventPublisher;
-    @InjectMocks UserServiceImpl userService;
+    @InjectMocks UserService userService;
 
     @AfterEach
     void tearDown() {

@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, CommentServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, CommentService.class})
 class CommentListDbTest {
 
     @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;   // Redis 없이 실행(등록 횟수 제한은 단위 테스트로 확인)

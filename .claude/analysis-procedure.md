@@ -167,7 +167,7 @@ done
 
 | 간선 | 유형 | 처리 |
 |---|---|---|
-| `BoardServiceImpl` → `PostRepository`(게시판 삭제 전 글 존재 확인) | (f) | 인정된 예외. `ArchitectureTest`의 `ignoreDependency`에 이유와 함께 기록 |
+| `BoardService` → `PostRepository`(게시판 삭제 전 글 존재 확인) | (f) | 인정된 예외. `ArchitectureTest`의 `ignoreDependency`에 이유와 함께 기록 |
 
 정리 기록(같은 날 점검한 위반 10건과 해결):
 (chat 패키지는 2026-12-19 제거)

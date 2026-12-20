@@ -40,7 +40,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-// 비밀번호·계정 변경(CredentialService). UserServiceImpl에서 auth로 옮기면서 테스트도 함께 옮겼다
+// 비밀번호·계정 변경(CredentialService). UserService에서 auth로 옮기면서 테스트도 함께 옮겼다
 @ExtendWith(MockitoExtension.class)
 class CredentialServiceTest {
 

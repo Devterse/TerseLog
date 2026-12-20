@@ -65,12 +65,12 @@ com.devterse.terselog
 | 요청 DTO | `{대상}{행위}` 명사구. 대상이 그 자체로 행위 명사(로그인·비밀번호 재설정·이메일 인증)면 `Request`(요청)·`Confirm`(확인)을 붙인다 | `PostCreate`, `PostEdit`, `UserJoin`, `UserRoleUpdate`, `AccountChange`, `PasswordChange`, `LoginRequest`, `PasswordResetConfirm` |
 | 조회 조건 DTO | `{대상}Search`(검색·정렬), 페이징은 공통 `PagingDto` | `PostSearch` |
 | 응답 DTO | `{대상}Response`. 같은 대상의 다른 모양은 앞에 성격을 붙인다. 도메인 DTO에 적용하고, common의 공통 봉투(`ResponseDto`, `PageResponse`, `PagingDto`, `ValidationError`)는 예외다 | `PostResponse`, `PostSummaryResponse`, `PostLikeResponse`, `AuthorResponse` |
-| 서비스 | 도메인 CRUD 서비스는 `XxxService`(인터페이스) + `XxxServiceImpl`. 구현이 하나뿐인 흐름 전용 서비스는 인터페이스 없이 구체 클래스 `XxxService`로 둔다(과한 추상화 금지) | `PostServiceImpl`, `PasswordResetService`, `SessionRevocationService` |
+| 서비스 | 구체 클래스 `XxxService` 하나로 둔다(도메인 CRUD·흐름 전용 모두). 인터페이스는 구현이 여러 개이거나, 교체가 확실하거나, 계층 방향을 지키려고 의존을 뒤집을 때만 둔다(과한 추상화 금지) | `PostService`, `PasswordResetService`, `SessionRevocationService`, 인터페이스: `ImageStorage` + `LocalImageStorage`(교체), `ImageReferenceChecker`(image가 post를 모르게 config가 구현을 조립) |
 | 리포지토리 | JPA는 `XxxRepository` + (QueryDSL이 필요하면) `XxxRepositoryCustom` + `XxxRepositoryImpl`. Redis 저장소는 구체 클래스 `XxxRepository` | `PostRepositoryImpl`, `RefreshTokenRepository`, `PostViewRepository` |
 | 응답 코드·예외 | 도메인별 `XxxCode`(enum), `XxxException`(정적 팩토리는 상황 이름: `notFound()`, `accessDenied()`) | `PostCode`, `PostException.notFound()` |
 | 이벤트·리스너 | 이벤트는 일어난 일(과거형·진행형) `{대상}{사건}Event`. 리스너 메서드는 `on{사건}`(이벤트 이름에서 `Event`를 뺀 것)이고, 받는 쪽에 그 일을 맡을 서비스가 있으면 그 서비스의 메서드로, 없을 때만 전용 클래스 `{받는 쪽}{사건}Listener`를 둔다 | `UserWithdrawnEvent`, `PostDeletingEvent`, `SessionRevocationService.onUserWithdrawn`, `CommentPostDeletionListener` |
 | 설정 클래스 | 조립은 `XxxConfig`(config 패키지), 설정값 묶음은 `XxxProperties`(`@ConfigurationProperties`) | `SecurityConfig`, `PasswordResetProperties` |
-| 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceImplTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
+| 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
 
 - 기존 예외(새 코드의 선례로 삼지 않는다):
   - `JwtConfig`: 이름은 Config지만 `@ConfigurationProperties`(설정값 묶음)다. 테스트·문서 참조가 많아 이름은 유지한다.
@@ -132,7 +132,7 @@ com.devterse.terselog
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
-- 인정된 예외(`ArchitectureTest`의 `ignoreDependency`): `BoardServiceImpl` → `PostRepository`(게시판 삭제 전 글 존재 확인, 패턴 "부모가 자식 존재만 확인"). 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면 응답이 `BOARD_HAS_POSTS` 대신 공통 1003이 된다. 이 클래스 쌍만 허용하고 다른 board → post 의존은 막는다.
+- 인정된 예외(`ArchitectureTest`의 `ignoreDependency`): `BoardService` → `PostRepository`(게시판 삭제 전 글 존재 확인, 패턴 "부모가 자식 존재만 확인"). 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면 응답이 `BOARD_HAS_POSTS` 대신 공통 1003이 된다. 이 클래스 쌍만 허용하고 다른 board → post 의존은 막는다.
 - 보안 도구(`SecurityUtil`, `CustomUserDetails`, `SecurityCode`)는 `common.security`에 있다. common은 다른 도메인을 모르므로 `SecurityUtil`은 `Role`·`AuthConstants` 대신 `ADMIN_AUTHORITY`("ROLE_ADMIN") 상수를 쓰고, 값이 auth의 권한 형식과 같은지는 `SecurityUtilTest`가 확인한다. `AuthException.unauthorizedAccess()/accessDenied()`는 `SecurityCode`(a012·a013)를 쓴다. auth 밖의 도메인은 `AuthException` 대신 `CustomException.of(SecurityCode.ACCESS_DENIED)`를 쓴다.
 - 현재 위반 목록과 분석 방법은 `.claude/analysis-procedure.md` 4장에 있다. 정리 전까지 기존 위반을 새 코드의 선례로 삼지 않는다.
 
@@ -214,7 +214,7 @@ com.devterse.terselog
 - **문자열 쿼리(`@Query`) 금지**: 오타가 컴파일 때 잡히지 않으므로 JPQL·네이티브 문자열을 쓰지 않는다. 단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경·복잡한 조회는 QueryDSL(`XxxRepositoryCustom` + `XxxRepositoryImpl`)로 쓴다. 메서드 이름 delete는 엔티티를 읽어 하나씩 지우므로(벌크 아님) 일괄 삭제는 QueryDSL `delete`로 쓴다(`ArchitectureTest.noStringQueries`, `@NativeQuery` 포함). 테스트 코드의 검증용 `em.createQuery`는 대상이 아니다. 락 쿼리는 모두 QueryDSL `setLockMode(PESSIMISTIC_WRITE)`로 쓴다(`@Lock` 메서드 이름 쿼리도 쓰지 않는다, `ArchitectureTest.noLockAnnotation`).
 - 동시 갱신되는 카운터(viewCnt, commentCnt, likeCnt)는 엔티티 변경이 아니라 QueryDSL 원자 UPDATE로 바꾼다(`PostRepositoryImpl`). 대기 중인 자식 INSERT/DELETE가 있으면 실행 전 `em.flush()`, 실행 후 영속성 컨텍스트가 낡지 않게 `em.clear()`를 명시한다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글·좋아요)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 좋아요·취소, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 QueryDSL 스칼라 락 쿼리(`lockById`, 좋아요는 응답 수 계산용 `findLikeCountByIdForUpdate`, 모두 `setLockMode(PESSIMISTIC_WRITE)` → `FOR UPDATE`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
-- **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserServiceImpl.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
+- **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserService.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
 - **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 DB 작업·락 **전에** `check()`를 부른다(상세 `docs/post.md`).
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.

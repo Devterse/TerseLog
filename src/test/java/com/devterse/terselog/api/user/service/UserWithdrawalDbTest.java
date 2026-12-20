@@ -40,7 +40,7 @@ import static org.mockito.BDDMockito.given;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, CustomUserDetailsService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserService.class, CustomUserDetailsService.class})
 class UserWithdrawalDbTest {
 
     @Autowired EntityManager em;
