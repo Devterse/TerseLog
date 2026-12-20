@@ -71,7 +71,7 @@ jobs:
         run: |
           ./gradlew bootJar --no-daemon
           jar="$(ls build/libs/*.jar | grep -v -- '-plain.jar' | head -1)"
-          java -jar "$jar" --server.port=18080 > smoke-app.log 2>&1 &
+          java -jar "$jar" --server.port=18080 --spring.datasource.url=jdbc:mariadb://localhost:1/broken > smoke-app.log 2>&1 &
           pid=$!
           code=000
           for _ in $(seq 1 60); do
