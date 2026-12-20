@@ -19,6 +19,7 @@ import com.tngtech.archunit.library.Architectures.LayeredArchitecture;
 import com.tngtech.archunit.library.freeze.ViolationLineMatcher;
 
 import jakarta.persistence.Entity;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,6 +31,7 @@ import java.util.regex.Pattern;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS;
@@ -154,6 +156,12 @@ class ArchitectureTest {
                     .and().arePublic()
                     .should().haveNameNotMatching("set[A-Z_0-9].*")
                     .as("엔티티에는 set으로 시작하는 public 메서드가 없다(상태 변경은 edit() 같은 의미 있는 메서드로)");
+
+    /** 문자열 쿼리는 오타가 컴파일 때 안 잡힌다. 단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경은 QueryDSL. */
+    @ArchTest
+    static final ArchRule noStringQueries =
+            noMethods().should().beMetaAnnotatedWith(Query.class)   // meta: @Query를 덧붙인 @NativeQuery도 잡는다
+                    .as("문자열 쿼리(@Query)를 쓰지 않는다(단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경은 QueryDSL)");
 
     /**
      * 컨트롤러({@code @Controller}, {@code @RestController} 포함)의 HTTP 요청 매핑 메서드는 {@code ResponseEntity<ResponseDto<T>>}를 반환한다
