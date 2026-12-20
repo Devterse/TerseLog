@@ -45,6 +45,22 @@ class ListIndexMigrationDbTest {
         assertThat(indexColumns("idx_comment_user")).containsExactly("user_id");
     }
 
+    @Test
+    @DisplayName("V11: 복합 인덱스가 덮는 FK 단일 인덱스는 없고, 복합 인덱스와 FK 제약은 남아 있다")
+    void redundantFkIndexesDropped_fkConstraintsKept() {
+        assertThat(indexColumns("idx_post_board")).isEmpty();
+        assertThat(indexColumns("idx_comment_post")).isEmpty();
+        assertThat(indexColumns("idx_comment_parent")).isEmpty();
+        assertThat(indexColumns("idx_post_board_created")).first().isEqualTo("board_id");
+        assertThat(indexColumns("idx_comment_post_parent_created")).first().isEqualTo("post_id");
+        assertThat(indexColumns("idx_comment_parent_created")).first().isEqualTo("parent_id");
+
+        List<String> fks = jdbc.queryForList(
+                "SELECT constraint_name FROM information_schema.REFERENTIAL_CONSTRAINTS "
+                        + "WHERE constraint_schema = DATABASE()", String.class);
+        assertThat(fks).contains("fk_post_board", "fk_comment_post", "fk_comment_parent");
+    }
+
     private List<String> indexColumns(String name) {
         return jdbc.queryForList(
                 "SELECT column_name FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
