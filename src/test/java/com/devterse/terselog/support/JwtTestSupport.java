@@ -39,4 +39,10 @@ public final class JwtTestSupport {
         return Jwts.builder().subject(username).claim("userId", userId)
                 .expiration(new Date(System.currentTimeMillis() - 1_000L)).signWith(KEY).compact();
     }
+
+    /** exp 없이 userId·tokenVersion은 있는 토큰. 주어진 키로 서명한다(통합 테스트는 앱의 키를 넘긴다) */
+    public static String tokenWithoutExp(Long userId, String username, int tokenVersion, SecretKey key) {
+        return Jwts.builder().subject(username).claim("userId", userId).claim("tokenVersion", tokenVersion)
+                .signWith(key).compact();
+    }
 }
