@@ -95,7 +95,7 @@ public class User extends BaseEntity {
         this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
     }
 
-    // 닉네임은 공개 프로필이라 본인 확인 없이 바꾼다(UserServiceImpl.editUser)
+    // 닉네임은 공개 프로필이라 본인 확인 없이 바꾼다(UserService.editUser)
     public void changeNickname(String nickname) {
         this.nickname = nickname;
     }

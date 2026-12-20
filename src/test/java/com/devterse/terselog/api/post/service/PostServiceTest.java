@@ -53,7 +53,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class PostServiceImplTest {
+class PostServiceTest {
 
     @Mock PostRepository postRepository;
     @Mock BoardRepository boardRepository;
@@ -62,7 +62,7 @@ class PostServiceImplTest {
     @Mock PostLikeRepository postLikeRepository;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock PostCreateRateLimiter postCreateRateLimiter;
-    @InjectMocks PostServiceImpl postService;
+    @InjectMocks PostService postService;
 
     Post post;
     Board board;

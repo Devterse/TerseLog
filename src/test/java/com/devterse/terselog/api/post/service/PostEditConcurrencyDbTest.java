@@ -8,7 +8,6 @@ import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.dto.request.CommentEdit;
 import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.comment.service.CommentService;
-import com.devterse.terselog.api.comment.service.CommentServiceImpl;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
@@ -53,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentPostDeletionListener.class, CommentServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentPostDeletionListener.class, CommentService.class})
 class PostEditConcurrencyDbTest {
 
     static final int LIKERS = 8;

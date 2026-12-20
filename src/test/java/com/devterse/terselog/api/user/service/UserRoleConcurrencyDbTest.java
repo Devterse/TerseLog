@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserServiceImpl.class, SessionRevocationService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, UserService.class, SessionRevocationService.class})
 class UserRoleConcurrencyDbTest {
 
     static final int REPEAT = 20;

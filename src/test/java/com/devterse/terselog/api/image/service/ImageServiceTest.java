@@ -46,7 +46,7 @@ import static org.mockito.Mockito.*;
 
 /** 실제 ImageSanitizer와 작은 실제 이미지로 업로드 흐름(미리 확인 → 판별 → 재인코딩 → 한도 예약 → 저장)을 확인한다. */
 @ExtendWith(MockitoExtension.class)
-class ImageServiceImplTest {
+class ImageServiceTest {
 
     static final Long USER_ID = 7L;
 
@@ -55,7 +55,7 @@ class ImageServiceImplTest {
     @Mock ImageUploadQuotaRepository quota;
     @Mock ImageRepository imageRepository;
     @Mock ImageReferenceChecker referenceChecker;
-    ImageServiceImpl imageService;
+    ImageService imageService;
 
     @BeforeEach
     void setUp() {
@@ -64,8 +64,8 @@ class ImageServiceImplTest {
         TestAuth.login(USER_ID, Role.USER);
     }
 
-    private ImageServiceImpl newService(ImageStorage imageStorage, int maxConcurrent, java.time.Duration wait) {
-        return new ImageServiceImpl(imageStorage, new ImageSanitizer(40_000_000L, maxConcurrent, wait), quota,
+    private ImageService newService(ImageStorage imageStorage, int maxConcurrent, java.time.Duration wait) {
+        return new ImageService(imageStorage, new ImageSanitizer(40_000_000L, maxConcurrent, wait), quota,
                 imageRepository, referenceChecker);
     }
 
@@ -128,7 +128,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("실제 로컬 저장소에 저장한 파일은 원본이 아니라 재인코딩된 이미지다")
     void upload_withLocalStorage() throws Exception {
-        ImageServiceImpl real = newService(new LocalImageStorage(dir.resolve("images").toString(), "/images", ""),
+        ImageService real = newService(new LocalImageStorage(dir.resolve("images").toString(), "/images", ""),
                 2, java.time.Duration.ofSeconds(3));
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         byte[] original = pngWithTextAndTrailer(png(12, 12));
@@ -232,7 +232,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("동시 처리 자리가 없으면 i017(503)이고 한도 예약·저장을 하지 않는다")
     void upload_processingBusy() {
-        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
+        ImageService busy = newService(storage, 0, java.time.Duration.ofMillis(50));
 
         assertThatThrownBy(() -> busy.upload(file(png(8, 8))))
                 .satisfies(e -> {
@@ -479,7 +479,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("자리가 꽉 차 503(i017)이면 헤더용 getInputStream 1번만 읽고 getBytes는 부르지 않는다")
     void upload_busy_readsOnlyHeader() {
-        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
+        ImageService busy = newService(storage, 0, java.time.Duration.ofMillis(50));
         CountingFile file = new CountingFile(png(8, 8), false, 0);
 
         assertThatThrownBy(() -> busy.upload(file))
@@ -493,7 +493,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("지원하지 않는 형식(GIF·HTML)은 자리가 0개여도 503이 아니라 415이고 헤더만 읽는다")
     void upload_unsupported_beforePermit() {
-        ImageServiceImpl busy = newService(storage, 0, java.time.Duration.ofMillis(50));
+        ImageService busy = newService(storage, 0, java.time.Duration.ofMillis(50));
         byte[] gif = "GIF89a\1\0\1\0\0\0\0;".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
         byte[] html = "<html><script>alert(1)</script>".getBytes();
 
@@ -528,7 +528,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("본문 읽기가 IOException(i013)으로 실패해도 자리를 반납해 같은 서비스의 다음 업로드가 성공한다")
     void upload_bodyReadFailure_releasesPermit() throws Exception {
-        ImageServiceImpl single = newService(storage, 1, java.time.Duration.ofMillis(200));
+        ImageService single = newService(storage, 1, java.time.Duration.ofMillis(200));
         CountingFile broken = new CountingFile(png(8, 8), true, 2);   // 헤더(1번)는 읽히고 본문(2번)에서 실패
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));
@@ -543,7 +543,7 @@ class ImageServiceImplTest {
     @Test
     @DisplayName("디코드 실패(i014) 뒤에도 자리를 반납해 다음 업로드가 성공한다")
     void upload_decodeFailure_releasesPermit() throws Exception {
-        ImageServiceImpl single = newService(storage, 1, java.time.Duration.ofMillis(200));
+        ImageService single = newService(storage, 1, java.time.Duration.ofMillis(200));
         byte[] fake = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         given(storage.store(any(InputStream.class), anyString())).willAnswer(inv -> "/images/" + inv.getArgument(1));

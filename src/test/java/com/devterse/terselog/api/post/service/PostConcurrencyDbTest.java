@@ -6,7 +6,6 @@ import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.service.CommentService;
-import com.devterse.terselog.api.comment.service.CommentServiceImpl;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
@@ -57,7 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentPostDeletionListener.class, CommentServiceImpl.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentPostDeletionListener.class, CommentService.class})
 class PostConcurrencyDbTest {
 
     static final int THREADS = 10;

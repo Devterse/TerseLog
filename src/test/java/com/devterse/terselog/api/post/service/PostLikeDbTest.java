@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostServiceImpl.class, CommentPostDeletionListener.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentPostDeletionListener.class})
 class PostLikeDbTest {
 
     @Autowired EntityManager em;

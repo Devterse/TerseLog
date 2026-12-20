@@ -39,13 +39,13 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class UserServiceImplTest {
+class UserServiceTest {
 
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock UserJoinRateLimiter joinRateLimiter;
-    @InjectMocks UserServiceImpl userService;
+    @InjectMocks UserService userService;
 
     User user;
 

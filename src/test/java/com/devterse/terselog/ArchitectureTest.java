@@ -1,6 +1,6 @@
 package com.devterse.terselog;
 
-import com.devterse.terselog.api.board.service.BoardServiceImpl;
+import com.devterse.terselog.api.board.service.BoardService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -112,7 +112,7 @@ class ArchitectureTest {
                     // 인정된 예외(CLAUDE.md "자동 검사와 예외", 패턴 "부모가 자식 존재만 확인"): 게시판 삭제 전에 글이 있는지만 확인해
                     // 409(BOARD_HAS_POSTS)로 막는다. 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면
                     // 응답이 게시판 코드가 아닌 공통 1003이 된다. 이 클래스·대상 사이의 의존만 허용하고 다른 board → post 의존은 계속 막는다
-                    .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
+                    .ignoreDependency(belongToAnyOf(BoardService.class), belongToAnyOf(PostRepository.class))
                     .as("패키지는 계층표 방향(위에서 아래)으로만 의존한다"))
             .associateViolationLinesVia(IGNORE_CONSTRUCTOR_ARGS_AND_LINE_NUMBERS);
 
@@ -124,7 +124,7 @@ class ArchitectureTest {
     static final ArchRule domainPackagesAreFreeOfCycles =
             slices().matching(API + "(*)..")
                     .should().beFreeOfCycles()
-                    .ignoreDependency(belongToAnyOf(BoardServiceImpl.class), belongToAnyOf(PostRepository.class))
+                    .ignoreDependency(belongToAnyOf(BoardService.class), belongToAnyOf(PostRepository.class))
                     .as("도메인 패키지 사이에 순환 의존이 없다");
 
     /**
