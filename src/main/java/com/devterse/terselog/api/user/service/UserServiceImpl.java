@@ -177,7 +177,7 @@ public class UserServiceImpl implements UserService {
         Set<Long> ids = new TreeSet<>(List.of(userIds));
         userRepository.findAllByRolesContainingAndDeletedFalse(Role.ADMIN)
                 .forEach(admin -> ids.add(admin.getId()));
-        return userRepository.findAllByIdInOrderByIdAsc(ids);
+        return userRepository.findAllByIdForUpdate(ids);
     }
 
     private static Optional<User> findActive(List<User> users, Long id) {

@@ -2,17 +2,14 @@ package com.devterse.terselog.api.user.repository;
 
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface UserRepository extends JpaRepository<User, Long> {
+public interface UserRepository extends JpaRepository<User, Long>, UserRepositoryCustom {
     Optional<User> findByUsername(String username);
 
     // 로그인 잠금 키용 id만 읽는다(엔티티를 올리면 비밀번호 해시까지 읽고 roles 조회가 한 번 더 나간다)
@@ -47,13 +44,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * 엔티티 대신 id만 읽는다: 엔티티를 먼저 올리면 뒤의 락 조회가 이미 올라간(락 전에 읽은) 인스턴스를 그대로 돌려줘 최신 값을 못 본다.
      */
     List<UserIdOnly> findAllByRolesContainingAndDeletedFalse(Role role);
-
-    /**
-     * 회원 행들을 id 오름차순으로 배타 락(SELECT ... FOR UPDATE)으로 잡는다. 모든 경로가 같은 순서로 잡아 데드락을 막는다.
-     * 탈퇴 회원도 포함해 돌려주므로 호출한 쪽이 탈퇴 여부를 확인한다.
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<User> findAllByIdInOrderByIdAsc(Collection<Long> ids);
 
     interface UserIdOnly {
         Long getId();

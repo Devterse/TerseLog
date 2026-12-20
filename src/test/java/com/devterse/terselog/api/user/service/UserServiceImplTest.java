@@ -64,7 +64,7 @@ class UserServiceImplTest {
 
     // 탈퇴·역할 변경은 활성 관리자 id(락 없음) 조회 후 관련 회원을 한 문장으로 잠가 읽는다. 잠금 조회 결과를 스텁한다
     private void stubLock(User... locked) {
-        given(userRepository.findAllByIdInOrderByIdAsc(anyCollection())).willReturn(java.util.List.of(locked));
+        given(userRepository.findAllByIdForUpdate(anyCollection())).willReturn(java.util.List.of(locked));
     }
 
     private UserEdit edit() {

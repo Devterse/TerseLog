@@ -69,7 +69,7 @@ class UserRoleServiceTest {
     }
 
     private void stubLock(User... locked) {
-        given(userRepository.findAllByIdInOrderByIdAsc(anyCollection())).willReturn(List.of(locked));
+        given(userRepository.findAllByIdForUpdate(anyCollection())).willReturn(List.of(locked));
     }
 
     private void assertCode(Runnable r, Class<? extends CustomException> type, Object code) {
@@ -209,7 +209,7 @@ class UserRoleServiceTest {
         userService.changeRole(2L, Role.ADMIN);
 
         ArgumentCaptor<Collection<Long>> captor = ArgumentCaptor.forClass(Collection.class);
-        verify(userRepository).findAllByIdInOrderByIdAsc(captor.capture());
+        verify(userRepository).findAllByIdForUpdate(captor.capture());
         assertThat(captor.getValue()).containsExactlyInAnyOrder(1L, 2L, 5L);
     }
 
