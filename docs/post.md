@@ -52,7 +52,7 @@
 
 ## 좋아요
 - `PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`. 좋아요·취소는 멱등이다.
-- 게시글 행 락은 엔티티 대신 네이티브 `SELECT like_cnt ... FOR UPDATE`(`PostRepository.findLikeCountByIdForUpdate`)로 잡고(본문 TEXT를 읽지 않음), 응답 `likeCnt`는 잠근 값으로 계산한다: 좋아요는 INSERT했으면 +1, 취소는 지웠으면 -1(0 아래로 내리지 않음), 바뀐 게 없으면 잠근 값 그대로. 락을 잡고 있어 그사이 다른 변경이 없으므로 다시 읽지 않는다.
+- 게시글 행 락은 엔티티 대신 QueryDSL 스칼라 조회 + 비관적 락(`SELECT like_cnt ... FOR UPDATE`)(`PostRepository.findLikeCountByIdForUpdate`)로 잡고(본문 TEXT를 읽지 않음), 응답 `likeCnt`는 잠근 값으로 계산한다: 좋아요는 INSERT했으면 +1, 취소는 지웠으면 -1(0 아래로 내리지 않음), 바뀐 게 없으면 잠근 값 그대로. 락을 잡고 있어 그사이 다른 변경이 없으므로 다시 읽지 않는다.
 - 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
 
 ## 게시글 삭제
@@ -60,7 +60,7 @@
 - 순서: 댓글 → 좋아요 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 
 ## 댓글 변경의 게시글 행 락
-- 댓글 등록·수정·삭제는 게시글 엔티티가 필요 없으므로 네이티브 `SELECT id ... FOR UPDATE`(`PostRepository.lockById`)로 게시글 행 락만 잡는다(없는 글이면 404 `p003`). 등록의 `Comment.post`는 `getReferenceById` 참조다. 게시글 수정·삭제는 엔티티가 필요해 `findByIdForUpdate`를 쓴다. 락 순서(게시글 행 먼저)는 모두 같다.
+- 댓글 등록·수정·삭제는 게시글 엔티티가 필요 없으므로 QueryDSL 스칼라 조회 + 비관적 락(`SELECT id ... FOR UPDATE`)(`PostRepository.lockById`)로 게시글 행 락만 잡는다(없는 글이면 404 `p003`). 등록의 `Comment.post`는 `getReferenceById` 참조다. 게시글 수정·삭제는 엔티티가 필요해 `findByIdForUpdate`를 쓴다. 락 순서(게시글 행 먼저)는 모두 같다.
 
 ## 댓글 목록
 - 부모 댓글 목록(`GET /posts/{postId}/comments`)은 최신순(`create_at DESC, id DESC`), 대댓글 목록(`GET /posts/{postId}/comments/{commentId}/replies`)은 대화 흐름대로 오래된 순(`create_at ASC, id ASC`)이다.
