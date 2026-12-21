@@ -176,7 +176,7 @@ done
 | 1·2 | `UserController` → `PostService`·`CommentService`(내 글·내 댓글) | post의 `MyPostController`, comment의 `MyCommentController`로 이동(URL 유지). 이후 기능 자체가 삭제됨(2026-12-15) |
 | 3 | `UserServiceImpl` → `ChatMemberRepository` | `UserWithdrawnEvent` → chat `ChatMemberWithdrawalListener` |
 | 4 | `WebSocketAuthInterceptor` → chat | 경로·멤버 규칙을 chat `ChatChannelInterceptor`로 분리(auth는 인증만) |
-| 5 | `PostServiceImpl` → `CommentRepository` | `PostDeletingEvent` → comment `CommentPostDeletionListener`(게시글 행 락 뒤, 좋아요 삭제 앞) |
+| 5 | `PostServiceImpl` → `CommentRepository` | `PostDeletingEvent` → comment `CommentPostDeletionListener`(게시글 행 락 뒤, 당시 좋아요 삭제 앞) |
 | 6 | `UserServiceImpl` → auth | 비밀번호 변경을 auth `CredentialService`로 이동, 탈퇴 시 Refresh 삭제는 이벤트 리스너, `SecurityUtil`·`CustomUserDetails`·`SecurityCode`는 `common.security`로 이동 |
 | 7 | `BoardServiceImpl` → `PostRepository` | 인정된 예외로 기록 |
 | 8 | `AuthorResponse`가 post에 있음 | `user.dto.response`로 이동 |
@@ -229,6 +229,7 @@ done
 | 2026-12-20 | 분할창 에이전트의 보고를 받고 창을 닫은 뒤, 리뷰 수정 요청을 그 에이전트에게 SendMessage로 보냄 → 프로세스가 없어 처리되지 않았고, 사용자가 진행 상황을 물어서야 발견 | 상태 미확인(보낸 것을 처리된 것으로 간주) | 수정 반복이 남은 에이전트는 리뷰가 끝날 때까지 창을 닫지 않는다. 닫은 뒤라면 새 에이전트로 보낸다. 요청을 보낸 뒤에는 결과물(파일 변경)로 처리 여부를 확인한다 | `git status`·해당 줄 grep |
 | 2026-12-20 | 같은 저장소 디렉터리에서 tester(전체 테스트)와 reviewer(개별 테스트)가 동시에 gradle을 돌려, 테스트는 912/912 통과인데 BUILD FAILED가 한 번 나옴(단독 재실행은 성공, 다른 날 같은 상황에서 "Could not write XML test results" 보고). 원인은 추정 | 공유 자원 누락(같은 `build/` 디렉터리) | 같은 디렉터리에서 병렬 에이전트가 gradle을 동시에 돌리지 않는다: reviewer는 tester가 끝난 뒤 실행하거나 실행 없이 읽기만, 필요하면 worktree를 나눈다. 판정은 메인 세션의 단독 전체 실행으로 | 단독 `./gradlew test --rerun` |
 | 2026-12-20 | #44(관리자 락을 UserRepositoryImpl로)가 전체 테스트·CI·리뷰를 통과했지만 **실제 서버가 기동하지 않음**(QueryDslConfig가 EntityManager 빈을 생성자 주입 → 서블릿 필터 등록 빈(jwtAuthenticationFilterRegistration)이 일반 빈보다 먼저(onRefresh) 만들어지는 실제 기동 순서에서 빈이 아직 없음). 같은 날 다른 작업의 재현 실험 중 앱이 안 떠서 발견 | 검증 환경 차이(MOCK `@SpringBootTest`는 내장 서버를 띄우지 않아 실제 기동 순서를 재현 못 함) | 빈 연결(리포지토리 조각·설정 클래스 주입·필터)을 바꾸면 실제 서버로 기동해 본다. `contextLoads`를 `RANDOM_PORT`로 바꿔 상시 검사 | `TerselogApplicationTests`(실제 내장 서버), jar 기동 |
+| 2026-12-20 | 분할창 에이전트에게 후속 요청(테스트 1건 정리)을 보낸 뒤, 그 에이전트가 끝났는지 확인하지 않고 창을 닫고 메인 세션이 전체 테스트를 돌려 `Too many connections`로 25건 실패(에이전트가 같은 디렉터리에서 테스트 실행 중) | 상태 미확인 + 공유 자원 | 후속 요청을 보냈으면 그 결과(보고 또는 파일 변경)를 받은 뒤에 창을 닫고 gradle을 실행한다. 실행 직전 `ps`로 GradleWorkerMain이 없는지 확인 | `ps -axo command \| grep GradleWorkerMain` |
 
 참고(확인해서 잡은 예): chat 제거 분석에서 websocket 의존성이 실행기 빈을 여러 개 만들어 `@Async`가 `SimpleAsyncTaskExecutor`로 떨어지던 것을 jar의 자동 구성 조건을 읽어 미리 찾았다. 의존성 추가·제거 때는 자동 구성 조건(`@ConditionalOnMissingBean` 등)으로 바뀌는 빈을 확인한다.
 
