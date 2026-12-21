@@ -16,7 +16,7 @@ public class UserResponse {
     private final Set<Role> roles;
     private final boolean emailVerified;
 
-    public UserResponse(User user) {
+    private UserResponse(User user) {
         this.id = user.getId();
         this.username = user.getUsername();
         this.email = user.getEmail();

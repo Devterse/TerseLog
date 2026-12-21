@@ -11,7 +11,7 @@ public class ImageResponse {
 
     private final String url;
 
-    public ImageResponse(String url) {
+    private ImageResponse(String url) {
         this.url = url;
     }
 

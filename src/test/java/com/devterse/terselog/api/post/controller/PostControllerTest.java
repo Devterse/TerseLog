@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.controller;
 
+import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
 import com.devterse.terselog.api.post.service.PostService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +33,8 @@ class PostControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new PostController(service)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new PostController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     @Test
@@ -59,6 +61,39 @@ class PostControllerTest {
         mockMvc.perform(get("/api/v1/boards/1/posts").param("keyValue", "a".repeat(101)))
                 .andExpect(status().isBadRequest());
         verify(service, never()).getList(eq(1L), any(PostSearch.class), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("게시글 등록 시 필수값이 비어 있으면 400과 1001 코드를 반환한다")
+    void create_invalid_body() throws Exception {
+        mockMvc.perform(post("/api/v1/boards/1/posts").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("1001"));
+    }
+
+    @Test
+    @DisplayName("목록 검색어 101자 초과는 400과 1001 코드를 반환한다")
+    void getList_keywordTooLong_body() throws Exception {
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("keyValue", "a".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("1001"));
+    }
+
+    @Test
+    @DisplayName("앞뒤 공백 포함 105자라도 trim 뒤 100자면 400이 아니고 서비스에는 지운 값이 전달된다")
+    void getList_keywordTrimmedWithinLimit() throws Exception {
+        given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class))).willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+        String padded = "  " + "a".repeat(100) + "   ";
+
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("keyValue", padded))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value(200));
+
+        org.mockito.ArgumentCaptor<PostSearch> captor = org.mockito.ArgumentCaptor.forClass(PostSearch.class);
+        verify(service).getList(eq(1L), captor.capture(), any(Pageable.class));
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().getKeyValue()).isEqualTo("a".repeat(100));
     }
 
     @Test

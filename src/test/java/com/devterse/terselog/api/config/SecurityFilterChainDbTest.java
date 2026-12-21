@@ -346,6 +346,9 @@ class SecurityFilterChainDbTest {
         String json = MediaType.APPLICATION_JSON_VALUE;
         String image = "0b6f4a8e-3c1d-4f2a-9e7b-123456789abc.png";
         return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of("PUT 게시글 수정", put("/api/v1/posts/1").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("PUT 게시판 수정", put("/api/v1/boards/1").contentType(json).content("{}")),
+                org.junit.jupiter.params.provider.Arguments.of("DELETE 게시판 삭제", delete("/api/v1/boards/1")),
                 org.junit.jupiter.params.provider.Arguments.of("POST 댓글 등록", post("/api/v1/posts/1/comments").contentType(json).content("{}")),
                 org.junit.jupiter.params.provider.Arguments.of("PUT 댓글 수정", put("/api/v1/posts/1/comments/1").contentType(json).content("{}")),
                 org.junit.jupiter.params.provider.Arguments.of("DELETE 댓글 삭제", delete("/api/v1/posts/1/comments/1")),

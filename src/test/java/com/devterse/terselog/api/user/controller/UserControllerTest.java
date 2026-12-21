@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.user.controller;
 
+import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
 import com.devterse.terselog.api.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,7 +26,8 @@ class UserControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(service)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new UserController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     @Test

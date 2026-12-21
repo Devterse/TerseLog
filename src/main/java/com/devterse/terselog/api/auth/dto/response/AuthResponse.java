@@ -6,7 +6,7 @@ import lombok.Getter;
 public class AuthResponse {
     private final String accessToken;
 
-    public AuthResponse(String accessToken) {
+    private AuthResponse(String accessToken) {
         this.accessToken = accessToken;
     }
 

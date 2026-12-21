@@ -20,6 +20,7 @@
 - 생성 규칙(`post.preview.PostPreview.from`): 본문 앞 `PostPreview.SOURCE_LENGTH`(1,000자, 코드 포인트 기준)만 입력으로 써서 마크다운 기호(제목·인용·목록·강조·코드 블록·이미지·링크 주소·표)를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄인 뒤 앞 100자(코드 포인트 기준, 이모지를 반으로 자르지 않음)를 자른다. 렌더링이 아닌 근사치이고 원시 HTML은 글자 그대로 둔다. 앞부분이 이미지·코드 블록뿐이면 빈 문자열일 수 있다.
 - 기존 글은 `V7__post_preview.sql`(컬럼 추가, 기본값 `''`) 다음 Java 마이그레이션 `db.migration.V8__backfill_post_preview`가 id 순 1,000행씩 `SUBSTRING(content, 1, 1000)`을 읽어 채운다(로컬 10만 건 약 15초). **생성 규칙을 바꾸면** 저장된 미리보기는 자동으로 바뀌지 않으므로 기존 글을 다시 계산하는 새 `V{n}` 마이그레이션을 함께 추가한다(V8은 이미 적용된 DB에서 다시 실행되지 않는다).
 - 본문 검색(`CONTENT`)은 원문 LIKE라 마크다운 기호·이미지 주소도 검색된다. 검색어는 `PostSearch.KEYWORD_MAX_LENGTH`(100자)로 제한한다.
+- 검색어(`keyValue`)는 `PostSearch` 생성자에서 앞뒤 공백을 지운다(`StringUtils.trimWhitespace`). 공백만인 검색어는 빈 문자열이 되어 검색 조건 없이 조회하고(`PostRepositoryImpl.searchCondition`), 길이 제한(`@Size`)은 공백을 지운 뒤의 값에 적용된다(검증이 객체 생성 뒤에 돈다). 가운데 공백은 그대로 검색어에 포함된다.
 
 ## 조회수
 - 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{IP}`, IP는 `ClientIp.normalize`로 앞뒤 공백을 지우고 비어 있으면 `unknown`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).

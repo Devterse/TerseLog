@@ -24,8 +24,8 @@ public class PostResponse {
     private final Instant createAt;
     private final Instant updateAt;
 
-    // 엔티티 한 건 변환용(게시글 조회는 QueryDSL 프로젝션을 쓴다). 지금은 테스트에서 쓴다
-    public PostResponse(Post post) {
+    // 엔티티 한 건 변환용(게시글 조회는 QueryDSL 프로젝션을 쓴다). 외부에서는 of(Post)로 만든다(of(Post)는 지금 테스트에서만 쓴다)
+    private PostResponse(Post post) {
         this.id = post.getId();
         this.title = post.getTitle();
         this.content = post.getContent();
@@ -47,7 +47,7 @@ public class PostResponse {
                         Long userId, String userNickname, boolean userDeleted,
                         LocalDateTime createAt, LocalDateTime updateAt) {
         this(id, title, content, viewCnt, commentCnt,
-                new BoardResponse(boardId, boardName, boardDescription, boardWritePermission),
+                BoardResponse.of(boardId, boardName, boardDescription, boardWritePermission),
                 AuthorResponse.of(userId, userNickname, userDeleted),
                 UtcTime.toInstant(createAt), UtcTime.toInstant(updateAt));
     }

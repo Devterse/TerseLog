@@ -30,8 +30,8 @@ public class PostSummaryResponse {
     private final Instant createAt;
     private final Instant updateAt;
 
-    // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 지금은 테스트에서만 쓴다
-    public PostSummaryResponse(Post post) {
+    // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 외부에서는 of(Post)로 만든다(of(Post)는 지금 테스트에서만 쓴다)
+    private PostSummaryResponse(Post post) {
         this.id = post.getId();
         this.title = post.getTitle();
         this.preview = post.getPreview();
@@ -57,7 +57,7 @@ public class PostSummaryResponse {
         this.preview = preview;
         this.viewCnt = viewCnt;
         this.commentCnt = commentCnt;
-        this.board = new BoardResponse(boardId, boardName, boardDescription, boardWritePermission);
+        this.board = BoardResponse.of(boardId, boardName, boardDescription, boardWritePermission);
         this.user = AuthorResponse.of(userId, userNickname, userDeleted);
         this.createAt = UtcTime.toInstant(createAt);
         this.updateAt = UtcTime.toInstant(updateAt);

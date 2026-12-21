@@ -23,7 +23,7 @@ public class BoardService {
 
     @Transactional(readOnly = true)
     public List<BoardResponse> findAll() {
-        return boardRepository.findAll(Sort.by("id")).stream().map(BoardResponse::new).toList();
+        return boardRepository.findAll(Sort.by("id")).stream().map(BoardResponse::of).toList();
     }
 
     @Transactional(readOnly = true)

@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.board.controller;
 
+import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.dto.request.BoardCreate;
 import com.devterse.terselog.api.board.dto.request.BoardEdit;
@@ -33,7 +34,8 @@ class BoardControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new BoardController(service)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new BoardController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     @Test
