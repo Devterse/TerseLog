@@ -19,10 +19,11 @@ public class Board extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(length = NAME_MAX_LENGTH)
+    // 요청 DTO(BoardCreate·BoardEdit)가 이미 필수로 받고, DB도 NOT NULL로 막는다(V13)
+    @Column(length = NAME_MAX_LENGTH, nullable = false)
     private String name;
 
-    @Column(length = DESCRIPTION_MAX_LENGTH)
+    @Column(length = DESCRIPTION_MAX_LENGTH, nullable = false)
     private String description;
 
     // 글쓰기 권한. 값을 주지 않으면 로그인 회원 누구나 쓸 수 있다

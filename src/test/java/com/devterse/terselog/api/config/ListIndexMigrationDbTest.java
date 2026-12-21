@@ -82,6 +82,33 @@ class ListIndexMigrationDbTest {
         assertThat(fks).contains("fk_post_board").doesNotContain("fk_post_like_post", "fk_post_like_user");
     }
 
+    @Test
+    @DisplayName("V13: 게시판 이름·설명은 NOT NULL이고 uk_board_name 유니크 인덱스는 유지된다")
+    void boardNameDescriptionNotNull_uniqueKept() {
+        List<String> notNull = jdbc.queryForList(
+                "SELECT column_name FROM information_schema.COLUMNS WHERE table_schema = DATABASE() "
+                        + "AND table_name = 'tb_board' AND is_nullable = 'NO' AND column_name IN ('name','description')",
+                String.class);
+        assertThat(notNull).containsExactlyInAnyOrder("name", "description");
+        assertThat(indexColumns("uk_board_name")).containsExactly("name");
+        Integer nonUnique = jdbc.queryForObject(
+                "SELECT MAX(non_unique) FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
+                        + "AND index_name = 'uk_board_name'", Integer.class);
+        assertThat(nonUnique).isZero();
+    }
+
+    @Test
+    @DisplayName("V13: 이름 또는 설명이 NULL인 게시판 행은 DB가 거부한다")
+    void boardNullNameOrDescription_rejected() {
+        String u = java.util.UUID.randomUUID().toString().substring(0, 8);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO tb_board (name, description, write_permission, create_at, update_at) VALUES (NULL, 'd', 'USER', NOW(), NOW())"))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO tb_board (name, description, write_permission, create_at, update_at) VALUES ('n" + u + "', NULL, 'USER', NOW(), NOW())"))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
     private List<String> indexColumns(String name) {
         return jdbc.queryForList(
                 "SELECT column_name FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
