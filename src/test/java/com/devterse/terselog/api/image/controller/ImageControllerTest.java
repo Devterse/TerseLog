@@ -1,5 +1,7 @@
 package com.devterse.terselog.api.image.controller;
 
+import com.devterse.terselog.api.image.exception.ImageExceptionHandler;
+import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
 import com.devterse.terselog.api.image.constants.ImageCode;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
 import com.devterse.terselog.api.image.service.ImageService;
@@ -27,7 +29,8 @@ class ImageControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new ImageController(imageService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new ImageController(imageService))
+                .setControllerAdvice(new GlobalExceptionHandler(), new ImageExceptionHandler()).build();
     }
 
     @Test
