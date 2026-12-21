@@ -308,7 +308,7 @@ com.devterse.terselog
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
 - 여러 도메인이 쓰는 테스트 도우미(`RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
 - `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
-- `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다.
+- `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다. 테스트 뒤에 실제 jar를 띄워 공개 API가 200인지 보는 스모크 단계가 있다(테스트 환경과 실제 실행의 차이를 메움).
 - CI 서비스 컨테이너는 command를 못 바꿔 서버 collation이 이미지 기본값이지만, 테이블은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정해 만든다(로컬 compose와 같음). CI DB는 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 잡는다. 현재 코드는 DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
 - 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다. 예외: ArchUnit 규칙(`ArchitectureTest`)은 엔진이 `@DisplayName`을 지원하지 않아 필드명(영문) + 주석 + `.as("한국어")`로 설명한다.
@@ -340,7 +340,7 @@ com.devterse.terselog
 
 | 바꾼 것 | 확인할 것 |
 |---|---|
-| 모든 변경 | `./gradlew test` 전체 통과(`ArchitectureTest` 포함), 계층표·패턴에 맞는 위치, 요청 범위 밖 코드 미수정 |
+| 모든 변경 | `./gradlew test` 전체 통과(`ArchitectureTest`, 실제 내장 서버 기동 `TerselogApplicationTests` 포함), CI 스모크(실제 jar 기동 후 `GET /api/v1/boards` 200) 통과, 계층표·패턴에 맞는 위치, 요청 범위 밖 코드 미수정 |
 | 엔드포인트 추가·변경 | "RESTful API 설계"(복수형 자원 URL, 하위 자원 경로, 메서드 의미, 상태 코드), `SecurityConfig` matcher(HTTP 메서드별, `/api/v1/auth/**` 아래면 `authenticated()` 별도), 본인·ADMIN 확인, 요청 DTO에 권한 필드(roles·userId 등) 없음(mass assignment), `@Valid`, `@Operation(summary)`·공개 API의 `@SecurityRequirements`, `ResponseDto`+`XxxCode`, API 계약 호환성 |
 | 응답 코드 | 도메인 `XxxCode`에 추가, 기존 코드 재사용·의미 변경 없음 |
 | 엔티티·스키마 | 새 `V{n}` 마이그레이션(적용된 파일 수정 금지), ENUM 상수면 `ALTER ... MODIFY`, NOT NULL 추가 시 DEFAULT, 목록 쿼리면 인덱스와 `EXPLAIN` |
