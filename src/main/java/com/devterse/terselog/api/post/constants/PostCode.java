@@ -17,8 +17,7 @@ public enum PostCode implements CodeData {
     POST_DELETED("p006", HttpStatus.OK, "게시글이 삭제되었습니다."),
     POST_UPDATE_FORBIDDEN("p008", HttpStatus.FORBIDDEN, "게시글을 수정할 권한이 없습니다."),
     POST_DELETE_FORBIDDEN("p009", HttpStatus.FORBIDDEN, "게시글을 삭제할 권한이 없습니다."),
-    POST_LIKED("p010", HttpStatus.OK, "게시글에 좋아요를 눌렀습니다."),
-    POST_UNLIKED("p011", HttpStatus.OK, "게시글 좋아요를 취소했습니다."),
+    // p010·p011(좋아요·좋아요 취소)은 좋아요 기능 제거(2026-12-20)로 지웠다. 응답 코드는 재사용하지 않는다
     POST_CREATE_RATE_LIMITED("p013", HttpStatus.TOO_MANY_REQUESTS, "게시글을 너무 자주 등록했습니다. 잠시 후 다시 시도하세요.");
 
     private final String code;

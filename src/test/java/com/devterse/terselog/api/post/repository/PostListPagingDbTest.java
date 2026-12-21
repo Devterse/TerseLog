@@ -69,13 +69,13 @@ abstract class PostListPagingDbTest {
         return b;
     }
 
-    private Post save(Board b, String title, String content, int like, int comment, int view, String createAt) {
+    private Post save(Board b, String title, String content, int comment, int view, String createAt) {
         Post p = Post.builder().title(title).content(content).board(b).user(user).build();
         em.persist(p);
         em.flush();
         // 엔티티의 createAt은 updatable=false지만 QueryDSL 벌크 UPDATE에는 적용되지 않아 과거 시각을 넣을 수 있다
         query.update(post)
-                .set(post.likeCnt, like).set(post.commentCnt, comment).set(post.viewCnt, view)
+                .set(post.commentCnt, comment).set(post.viewCnt, view)
                 .set(post.createAt, LocalDateTime.parse(createAt, CREATE_AT_FORMAT))
                 .where(post.id.eq(p.getId())).execute();
         return p;
@@ -95,13 +95,13 @@ abstract class PostListPagingDbTest {
     List<Post> seedTies() {
         String t1 = "2026-01-01 00:00:00", t2 = "2026-01-02 00:00:00";
         return List.of(
-                save(board, "p1", "c", 1, 2, 3, t1),
-                save(board, "p2", "c", 1, 2, 3, t1),
-                save(board, "p3", "c", 5, 0, 9, t2),
-                save(board, "p4", "c", 5, 0, 9, t2),
-                save(board, "p5", "c", 1, 7, 3, t1),
-                save(board, "p6", "c", 5, 2, 1, t2),
-                save(board, "p7", "c", 0, 2, 9, t1));
+                save(board, "p1", "c", 2, 3, t1),
+                save(board, "p2", "c", 2, 3, t1),
+                save(board, "p3", "c", 0, 9, t2),
+                save(board, "p4", "c", 0, 9, t2),
+                save(board, "p5", "c", 7, 3, t1),
+                save(board, "p6", "c", 2, 1, t2),
+                save(board, "p7", "c", 2, 9, t1));
     }
 
     private void assertSorted(PostSortType type, Comparator<Post> key) {
@@ -133,12 +133,6 @@ abstract class PostListPagingDbTest {
     }
 
     @Test
-    @DisplayName("좋아요순은 like_cnt 내림차순, 동순위는 id 내림차순이다")
-    void sort_likes() {
-        assertSorted(PostSortType.LIKES, desc(p -> likeOf(p.getTitle())));
-    }
-
-    @Test
     @DisplayName("댓글순은 comment_cnt 내림차순, 동순위는 id 내림차순이다")
     void sort_comment() {
         assertSorted(PostSortType.COMMENT, desc(p -> commentOf(p.getTitle())));
@@ -150,7 +144,6 @@ abstract class PostListPagingDbTest {
         assertSorted(PostSortType.HITS, desc(p -> viewOf(p.getTitle())));
     }
 
-    private static int likeOf(String t) { return new int[]{1, 1, 5, 5, 1, 5, 0}[t.charAt(1) - '1']; }
     private static int commentOf(String t) { return new int[]{2, 2, 0, 0, 7, 2, 2}[t.charAt(1) - '1']; }
     private static int viewOf(String t) { return new int[]{3, 3, 9, 9, 3, 1, 9}[t.charAt(1) - '1']; }
 
@@ -158,9 +151,9 @@ abstract class PostListPagingDbTest {
     @DisplayName("검색: TITLE은 제목만, CONTENT는 본문만, 타입 없이는 둘 중 하나라도 맞으면 찾는다(대소문자 무시)")
     void search_types() {
         String t = "2026-01-01 00:00:00";
-        Post inTitle = save(board, "Hello title", "x", 0, 0, 0, t);
-        Post inContent = save(board, "x", "say hello", 0, 0, 0, t);
-        Post none = save(board, "x", "x", 0, 0, 0, t);
+        Post inTitle = save(board, "Hello title", "x", 0, 0, t);
+        Post inContent = save(board, "x", "say hello", 0, 0, t);
+        Post none = save(board, "x", "x", 0, 0, t);
 
         Page<PostSummaryResponse> title = list(board, PostSearch.builder().searchType(PostSearchType.TITLE).keyValue("hello").build(), 0, 10);
         Page<PostSummaryResponse> content = list(board, PostSearch.builder().searchType(PostSearchType.CONTENT).keyValue("hello").build(), 0, 10);
@@ -224,10 +217,10 @@ abstract class PostListPagingDbTest {
     @DisplayName("다른 게시판의 글은 섞이지 않는다")
     void otherBoard_notMixed() {
         Board other = newBoard("o" + UUID.randomUUID().toString().substring(0, 6));
-        Post mine = save(board, "mine", "c", 9, 9, 9, "2026-01-01 00:00:00");
-        save(other, "theirs", "c", 99, 99, 99, "2026-02-01 00:00:00");
+        Post mine = save(board, "mine", "c", 9, 9, "2026-01-01 00:00:00");
+        save(other, "theirs", "c", 99, 99, "2026-02-01 00:00:00");
 
-        Page<PostSummaryResponse> page = list(board, PostSearch.builder().sortType(PostSortType.LIKES).build(), 0, 10);
+        Page<PostSummaryResponse> page = list(board, PostSearch.builder().sortType(PostSortType.COMMENT).build(), 0, 10);
 
         assertThat(ids(page)).containsExactly(mine.getId());
         assertThat(page.getTotalElements()).isEqualTo(1);

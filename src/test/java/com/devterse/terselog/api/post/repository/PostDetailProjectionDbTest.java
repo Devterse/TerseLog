@@ -60,8 +60,6 @@ class PostDetailProjectionDbTest {
         assertThat(detail).usingRecursiveComparison().isEqualTo(expected);
         assertThat(detail.getBoard().getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
         assertThat(detail.getUser().getNickname()).isEqualTo("n" + u);
-        assertThat(detail.isLiked()).isFalse();
-        assertThat(detail.withLiked(true).isLiked()).isTrue();
     }
 
     @Test

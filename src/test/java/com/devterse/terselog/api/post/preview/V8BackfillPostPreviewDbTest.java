@@ -50,7 +50,7 @@ class V8BackfillPostPreviewDbTest {
             }
             try {
                 try (PreparedStatement insert = connection.prepareStatement(
-                        "INSERT INTO " + TEMP_TABLE + " (id, title, content, like_cnt, view_cnt, comment_cnt, board_id, user_id) VALUES (?, 't', ?, 0, 0, 0, 1, 1)")) {
+                        "INSERT INTO " + TEMP_TABLE + " (id, title, content, view_cnt, comment_cnt, board_id, user_id) VALUES (?, 't', ?, 0, 0, 1, 1)")) {
                     contentsById.forEach((id, content) -> {
                         try {
                             insert.setLong(1, id);

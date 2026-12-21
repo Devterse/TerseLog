@@ -42,7 +42,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.devterse.terselog.api.board.entity.QBoard.board;
 import static com.devterse.terselog.api.comment.entity.QComment.comment;
 import static com.devterse.terselog.api.post.entity.QPost.post;
-import static com.devterse.terselog.api.post.entity.QPostLike.postLike;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -98,7 +97,6 @@ class PostEditConcurrencyDbTest {
         tx.executeWithoutResult(s -> {
             query.delete(comment).where(comment.post.id.eq(postId), comment.parent.isNotNull()).execute();
             query.delete(comment).where(comment.post.id.eq(postId)).execute();
-            query.delete(postLike).where(postLike.post.id.eq(postId)).execute();
             query.delete(post).where(post.id.eq(postId)).execute();
             query.delete(board).where(board.id.eq(boardId)).execute();
             for (Long id : userIds) {
@@ -139,8 +137,8 @@ class PostEditConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("게시글 수정이 좋아요·조회수 반영(addViewCount)과 동시에 실행돼도 모두 성공하고 like_cnt는 좋아요 행 수, view_cnt는 반영한 합과 같다(유실 없음)")
-    void editWithLikesAndViewCountFlush() throws Exception {
+    @DisplayName("게시글 수정이 조회수 반영(addViewCount)과 동시에 실행돼도 모두 성공하고 view_cnt는 반영한 합과 같다(유실 없음)")
+    void editWithViewCountFlush() throws Exception {
         // given
         List<Long> users = new ArrayList<>();
         List<Runnable> tasks = new ArrayList<>();
@@ -154,7 +152,6 @@ class PostEditConcurrencyDbTest {
         for (int i = 1; i <= LIKERS; i++) {
             users.add(userIds.get(i));
             tasks.add(() -> {
-                postService.like(postId);
                 for (int r = 0; r < VIEWS_PER_THREAD; r++) {
                     int delta = 1 + r % 3;
                     tx.executeWithoutResult(s -> assertThat(postRepository.addViewCount(postId, delta)).isEqualTo(1));
@@ -170,9 +167,6 @@ class PostEditConcurrencyDbTest {
         assertThat(errors).isEmpty();
         em.clear();
         Post post = em.find(Post.class, postId);
-        long likeRows = query.select(postLike.count()).from(postLike).where(postLike.post.id.eq(postId)).fetchOne();
-        assertThat(likeRows).isEqualTo(LIKERS);
-        assertThat(post.getLikeCnt()).isEqualTo(LIKERS);
         assertThat(post.getViewCnt()).isEqualTo(views.get());
         assertThat(post.getTitle()).startsWith("t");
     }

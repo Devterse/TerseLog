@@ -25,7 +25,6 @@ public class PostSummaryResponse {
     private final String preview;
     private final int viewCnt;
     private final int commentCnt;
-    private final int likeCnt;
     private final BoardResponse board;
     private final AuthorResponse user;
     private final Instant createAt;
@@ -38,7 +37,6 @@ public class PostSummaryResponse {
         this.preview = post.getPreview();
         this.viewCnt = post.getViewCnt();
         this.commentCnt = post.getCommentCnt();
-        this.likeCnt = post.getLikeCnt();
         this.board = BoardResponse.of(post.getBoard());
         this.user = AuthorResponse.of(post.getUser());
         this.createAt = UtcTime.toInstant(post.getCreateAt());
@@ -50,7 +48,7 @@ public class PostSummaryResponse {
      * 게시판·작성자는 엔티티 대신 응답에 쓰는 컬럼만 받는다(작성자 비밀번호 해시·email·roles를 읽지 않게)
      */
     @QueryProjection
-    public PostSummaryResponse(Long id, String title, String preview, int viewCnt, int commentCnt, int likeCnt,
+    public PostSummaryResponse(Long id, String title, String preview, int viewCnt, int commentCnt,
                                Long boardId, String boardName, String boardDescription, BoardWritePermission boardWritePermission,
                                Long userId, String userNickname, boolean userDeleted,
                                LocalDateTime createAt, LocalDateTime updateAt) {
@@ -59,7 +57,6 @@ public class PostSummaryResponse {
         this.preview = preview;
         this.viewCnt = viewCnt;
         this.commentCnt = commentCnt;
-        this.likeCnt = likeCnt;
         this.board = new BoardResponse(boardId, boardName, boardDescription, boardWritePermission);
         this.user = AuthorResponse.of(userId, userNickname, userDeleted);
         this.createAt = UtcTime.toInstant(createAt);

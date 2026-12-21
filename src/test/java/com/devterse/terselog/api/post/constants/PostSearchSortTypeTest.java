@@ -20,7 +20,6 @@ class PostSearchSortTypeTest {
     @DisplayName("PostSortType 각 상수는 기대 경로의 DESC 정렬을 반환한다")
     void sortType_toOrder() {
         assertDesc(PostSortType.RECENT, post.createAt);
-        assertDesc(PostSortType.LIKES, post.likeCnt);
         assertDesc(PostSortType.COMMENT, post.commentCnt);
         assertDesc(PostSortType.HITS, post.viewCnt);
     }

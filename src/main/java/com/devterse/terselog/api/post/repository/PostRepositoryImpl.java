@@ -52,7 +52,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     public Optional<PostResponse> findDetailById(Long id) {
         PostResponse result = jpaQueryFactory
                 .select(new QPostResponse(post.id, post.title, post.content,
-                        post.viewCnt, post.commentCnt, post.likeCnt,
+                        post.viewCnt, post.commentCnt,
                         board.id, board.name, board.description, board.writePermission,
                         user.id, user.nickname, user.deleted,
                         post.createAt, post.updateAt))
@@ -76,22 +76,10 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .fetchOne());
     }
 
-    // 좋아요·취소용 게시글 행 락. 잡지 않으면 좋아요 INSERT의 FK 검사(게시글 행 공유 락)와 likeCnt UPDATE(배타 락)가
-    // 동시 요청끼리 데드락을 낸다. 엔티티(본문 TEXT 포함) 대신 잠근 시점의 좋아요 수만 읽어 응답 계산에 쓴다. 없는 글이면 empty.
-    // 스칼라 조회에도 Hibernate가 FOR UPDATE를 붙인다(select p1_0.like_cnt from tb_post p1_0 where p1_0.id=? for update,
-    // 다른 트랜잭션의 같은 글 락을 기다린다: PostConcurrencyDbTest).
-    // 아래 두 락 쿼리는 트랜잭션의 첫 DB 쿼리로 부른다(쿼리 전 자동 flush로 대기 중인 변경이 락보다 먼저 나가면 락 순서가 깨진다)
-    @Override
-    public Optional<Integer> findLikeCountByIdForUpdate(Long id) {
-        return Optional.ofNullable(jpaQueryFactory
-                .select(post.likeCnt)
-                .from(post)
-                .where(post.id.eq(id))
-                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
-                .fetchOne());
-    }
-
-    // 댓글 등록·수정·삭제용 게시글 행 락. 엔티티가 필요 없으므로 id만 읽어 락만 잡는다(이유는 위와 같다). 없는 글이면 empty
+    // 댓글 등록·수정·삭제용 게시글 행 락. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와 commentCnt UPDATE(배타 락)가
+    // 동시 요청끼리 데드락을 낸다. 엔티티(본문 TEXT 포함)가 필요 없으므로 id만 읽어 락만 잡는다. 없는 글이면 empty.
+    // 스칼라 조회에도 Hibernate가 FOR UPDATE를 붙인다(다른 트랜잭션의 같은 글 락을 기다린다: PostConcurrencyDbTest).
+    // 트랜잭션의 첫 DB 쿼리로 부른다(쿼리 전 자동 flush로 대기 중인 변경이 락보다 먼저 나가면 락 순서가 깨진다)
     @Override
     public Optional<Long> lockById(Long id) {
         return Optional.ofNullable(jpaQueryFactory
@@ -133,26 +121,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .where(post.id.eq(id)));
     }
 
-    // 좋아요 수도 원자적으로 갱신한다
-    @Override
-    public int incrementLikeCount(Long id) {
-        return updateCounter(jpaQueryFactory
-                .update(post)
-                .set(post.likeCnt, post.likeCnt.add(1))
-                .where(post.id.eq(id)));
-    }
-
-    @Override
-    public int decrementLikeCount(Long id) {
-        return updateCounter(jpaQueryFactory
-                .update(post)
-                .set(post.likeCnt, new CaseBuilder()
-                        .when(post.likeCnt.gt(0)).then(post.likeCnt.subtract(1))
-                        .otherwise(0))
-                .where(post.id.eq(id)));
-    }
-
-    // 댓글·좋아요 카운터 UPDATE 공통: 대기 중인 자식 INSERT/DELETE를 먼저 flush하고(중복 좋아요는 여기서 제약 위반),
+    // 댓글 카운터 UPDATE 공통: 대기 중인 자식 INSERT/DELETE를 먼저 flush하고,
     // 갱신 후 영속성 컨텍스트를 비운다(벌크 UPDATE는 영속성 컨텍스트를 갱신하지 않으므로 옛 카운터 값이 남지 않게)
     private int updateCounter(JPAUpdateClause update) {
         em.flush();
@@ -191,7 +160,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 두 단계(지연 조인) 목록.
     // 1단계: 조인 없이 그 페이지의 id만 고른다. 검색·정렬 조건은 모두 post 컬럼이고 board·user는 NOT NULL FK 내부 조인이라
     //        조인을 빼도 고르는 행과 순서가 같다. 정렬마다 (board_id, 정렬 기준, id) 인덱스만 읽는다(커버링,
-    //        RECENT는 idx_post_board_created, LIKES/COMMENT/HITS는 V10의 idx_post_board_{like,comment,view}_cnt).
+    //        RECENT는 idx_post_board_created, COMMENT/HITS는 V10의 idx_post_board_{comment,view}_cnt).
     // 2단계: 고른 id(최대 페이지 크기)만 본 컬럼·게시판·작성자를 읽는다. 게시판 조건을 다시 걸어 1·2단계 사이에
     //        다른 게시판으로 옮겨진 글은 빼고, 삭제와 같이 그 페이지만 덜 찬다.
     // 한 쿼리로 읽으면 깊은 OFFSET에서 버리는 행까지 전체 행 읽기와 조인을 한다
@@ -234,7 +203,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     private QPostSummaryResponse summary() {
         return new QPostSummaryResponse(post.id, post.title,
                 post.preview,
-                post.viewCnt, post.commentCnt, post.likeCnt,
+                post.viewCnt, post.commentCnt,
                 board.id, board.name, board.description, board.writePermission,
                 user.id, user.nickname, user.deleted,
                 post.createAt, post.updateAt);

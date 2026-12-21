@@ -18,8 +18,6 @@ public interface PostRepositoryCustom {
     // 게시글 행 락(SELECT ... FOR UPDATE). 이유와 호출 순서는 PostRepositoryImpl 주석
     Optional<Post> findByIdForUpdate(Long id);
 
-    Optional<Integer> findLikeCountByIdForUpdate(Long id);
-
     Optional<Long> lockById(Long id);
 
     // 카운터 원자 UPDATE. 반환값은 갱신된 행 수(없는 글이면 0)
@@ -28,8 +26,4 @@ public interface PostRepositoryCustom {
     int incrementCommentCount(Long id);
 
     int decrementCommentCount(Long id, int count);
-
-    int incrementLikeCount(Long id);
-
-    int decrementLikeCount(Long id);
 }

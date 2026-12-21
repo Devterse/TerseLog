@@ -90,4 +90,40 @@ class PostControllerTest {
                 .andExpect(jsonPath("$.data.number").doesNotExist())
                 .andExpect(jsonPath("$.data.pageable").doesNotExist());
     }
+
+    @Test
+    @DisplayName("지원하지 않는 정렬 기준 LIKES는 400이고 서비스를 호출하지 않는다")
+    void getList_likesSort_badRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/boards/1/posts").param("sortType", "LIKES"))
+                .andExpect(status().isBadRequest());
+        verify(service, never()).getList(eq(1L), any(PostSearch.class), any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("조회순(HITS)과 댓글순(COMMENT)은 유효한 정렬 기준이다")
+    void getList_validSorts_ok() throws Exception {
+        given(service.getList(eq(1L), any(PostSearch.class), any(Pageable.class))).willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+        for (String sort : new String[]{"HITS", "COMMENT"}) {
+            mockMvc.perform(get("/api/v1/boards/1/posts").param("sortType", sort))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @DisplayName("게시글 조회는 요청의 remoteAddr을 서비스에 넘기고 응답에 viewCnt·commentCnt가 있으며 likeCnt·liked는 없다")
+    void get_passesRemoteAddr_andHasViewCnt() throws Exception {
+        com.devterse.terselog.api.user.entity.User author = com.devterse.terselog.api.user.entity.User.builder().username("a").email("a@a.com").nickname("nn").password("pw")
+                .roles(java.util.Set.of(com.devterse.terselog.api.user.constants.Role.USER)).build();
+        com.devterse.terselog.api.board.entity.Board board = com.devterse.terselog.api.board.entity.Board.builder().name("b").description("d").build();
+        com.devterse.terselog.api.post.entity.Post entity = com.devterse.terselog.api.post.entity.Post.builder().title("t").content("c").board(board).user(author).build();
+        given(service.get(eq(5L), eq("9.9.9.9"))).willReturn(com.devterse.terselog.api.post.dto.response.PostResponse.of(entity).withViewCnt(4));
+
+        mockMvc.perform(get("/api/v1/posts/5").with(r -> { r.setRemoteAddr("9.9.9.9"); return r; }))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("t"))
+                .andExpect(jsonPath("$.data.viewCnt").value(4))
+                .andExpect(jsonPath("$.data.commentCnt").value(0))
+                .andExpect(jsonPath("$.data.likeCnt").doesNotExist())
+                .andExpect(jsonPath("$.data.liked").doesNotExist());
+    }
 }

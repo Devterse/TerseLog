@@ -10,7 +10,6 @@ import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
-import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.service.PostService;
@@ -41,7 +40,7 @@ public class PostController {
     }
 
     @GetMapping("/posts/{postId}")
-    @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다. liked는 로그인 사용자의 좋아요 여부(비로그인은 false).")
+    @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId, HttpServletRequest request) {
         // 비로그인 조회자 구분용. 프록시 뒤라면 server.forward-headers-strategy 설정이 있어야 실제 클라이언트 IP가 된다
@@ -63,21 +62,9 @@ public class PostController {
     }
 
     @DeleteMapping("/posts/{postId}")
-    @Operation(summary = "게시글 삭제", description = "작성자 또는 ADMIN. 댓글·좋아요도 함께 삭제된다.")
+    @Operation(summary = "게시글 삭제", description = "작성자 또는 ADMIN. 댓글도 함께 삭제된다.")
     public ResponseEntity<ResponseDto<Void>> delete(@PathVariable Long postId) {
         postService.delete(postId);
         return ResponseDto.of(POST_DELETED).toResponseEntity();
-    }
-
-    @PostMapping("/posts/{postId}/likes")
-    @Operation(summary = "좋아요", description = "이미 눌렀으면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
-    public ResponseEntity<ResponseDto<PostLikeResponse>> like(@PathVariable Long postId) {
-        return ResponseDto.of(POST_LIKED, postService.like(postId)).toResponseEntity();
-    }
-
-    @DeleteMapping("/posts/{postId}/likes")
-    @Operation(summary = "좋아요 취소", description = "누르지 않은 상태면 상태를 바꾸지 않는다. 좋아요 여부와 현재 좋아요 수를 돌려준다.")
-    public ResponseEntity<ResponseDto<PostLikeResponse>> unlike(@PathVariable Long postId) {
-        return ResponseDto.of(POST_UNLIKED, postService.unlike(postId)).toResponseEntity();
     }
 }

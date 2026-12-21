@@ -61,6 +61,27 @@ class ListIndexMigrationDbTest {
         assertThat(fks).contains("fk_post_board", "fk_comment_post", "fk_comment_parent");
     }
 
+    @Test
+    @DisplayName("V12: 좋아요 테이블·like_cnt 컬럼과 그 정렬 인덱스는 없고, 조회수·댓글순·최근순 인덱스와 fk_post_board는 남아 있다")
+    void likesDropped() {
+        Integer likeTables = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.TABLES WHERE table_schema = DATABASE() AND table_name = 'tb_post_like'",
+                Integer.class);
+        assertThat(likeTables).isZero();
+        List<String> postColumns = jdbc.queryForList(
+                "SELECT column_name FROM information_schema.COLUMNS WHERE table_schema = DATABASE() AND table_name = 'tb_post'",
+                String.class);
+        assertThat(postColumns).contains("comment_cnt", "view_cnt").doesNotContain("like_cnt");
+        assertThat(indexColumns("idx_post_board_like_cnt")).isEmpty();
+        assertThat(indexColumns("idx_post_board_view_cnt")).containsExactly("board_id", "view_cnt", "id");
+        assertThat(indexColumns("idx_post_board_comment_cnt")).containsExactly("board_id", "comment_cnt", "id");
+        assertThat(indexColumns("idx_post_board_created")).containsExactly("board_id", "create_at", "id");
+        List<String> fks = jdbc.queryForList(
+                "SELECT constraint_name FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE constraint_schema = DATABASE()",
+                String.class);
+        assertThat(fks).contains("fk_post_board").doesNotContain("fk_post_like_post", "fk_post_like_user");
+    }
+
     private List<String> indexColumns(String name) {
         return jdbc.queryForList(
                 "SELECT column_name FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
