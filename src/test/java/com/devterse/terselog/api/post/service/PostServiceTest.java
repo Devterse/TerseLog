@@ -13,9 +13,6 @@ import com.devterse.terselog.api.post.dto.request.PostSearch;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
-import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
-import com.devterse.terselog.api.post.entity.PostLike;
-import com.devterse.terselog.api.post.repository.PostLikeRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
@@ -59,7 +56,6 @@ class PostServiceTest {
     @Mock BoardRepository boardRepository;
     @Mock UserRepository userRepository;
     @Mock PostViewRepository postViewRepository;
-    @Mock PostLikeRepository postLikeRepository;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock PostCreateRateLimiter postCreateRateLimiter;
     @InjectMocks PostService postService;
@@ -140,11 +136,10 @@ class PostServiceTest {
 
         postService.delete(100L);
 
-        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 좋아요 → 게시글 순서
-        InOrder order = inOrder(postRepository, eventPublisher, postLikeRepository);
+        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 게시글 순서
+        InOrder order = inOrder(postRepository, eventPublisher);
         order.verify(postRepository).findByIdForUpdate(100L);
         order.verify(eventPublisher).publishEvent(new PostDeletingEvent(100L));
-        order.verify(postLikeRepository).deleteAllByPostId(100L);
         order.verify(postRepository).delete(post);
     }
 
@@ -156,11 +151,10 @@ class PostServiceTest {
 
         postService.delete(100L);
 
-        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 좋아요 → 게시글 순서
-        InOrder order = inOrder(postRepository, eventPublisher, postLikeRepository);
+        // 게시글 행 락 → 댓글 정리 이벤트(comment가 같은 트랜잭션에서 삭제) → 게시글 순서
+        InOrder order = inOrder(postRepository, eventPublisher);
         order.verify(postRepository).findByIdForUpdate(100L);
         order.verify(eventPublisher).publishEvent(new PostDeletingEvent(100L));
-        order.verify(postLikeRepository).deleteAllByPostId(100L);
         order.verify(postRepository).delete(post);
     }
 
@@ -175,7 +169,6 @@ class PostServiceTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_DELETE_FORBIDDEN));
         verify(postRepository, never()).delete(any());
         verify(eventPublisher, never()).publishEvent(any());
-        verify(postLikeRepository, never()).deleteAllByPostId(any());
     }
 
     @Test
@@ -255,35 +248,6 @@ class PostServiceTest {
         verify(postViewRepository).recordView(100L, "user:7");
     }
 
-    @Test
-    @DisplayName("로그인 사용자가 좋아요한 글을 조회하면 liked=true이고 DB 값 + 증가분이 응답된다")
-    void get_loginUser_liked() {
-        // given
-        given(postViewRepository.recordView(100L, "user:7")).willReturn(1L);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(2)));
-        given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        var response = postService.get(100L, "1.2.3.4");
-
-        // then
-        assertThat(response.isLiked()).isTrue();
-        assertThat(response.getViewCnt()).isEqualTo(3);
-    }
-
-    @Test
-    @DisplayName("비로그인 조회는 좋아요 여부를 조회하지 않고 liked=false다")
-    void get_anonymous_notLiked() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(0L);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
-
-        var response = postService.get(100L, "1.2.3.4");
-
-        assertThat(response.isLiked()).isFalse();
-        verify(postLikeRepository, never()).existsByPostIdAndUserId(any(), any());
-    }
-
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {" ", ""})
@@ -319,122 +283,6 @@ class PostServiceTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
         verify(postViewRepository, never()).recordView(any(), any());
         verify(postRepository, never()).addViewCount(any(), anyInt());
-    }
-
-    @Test
-    @DisplayName("처음 누른 좋아요는 잠근 값+1을 응답하고 저장 뒤 좋아요 수를 올린다")
-    void like_first() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(4));
-        given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(false);
-        given(postRepository.getReferenceById(100L)).willReturn(post);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        PostLikeResponse response = postService.like(100L);
-
-        // then
-        assertThat(response.isLiked()).isTrue();
-        assertThat(response.getLikeCnt()).isEqualTo(5);
-        InOrder order = inOrder(postRepository, postLikeRepository);
-        order.verify(postRepository).findLikeCountByIdForUpdate(100L);
-        order.verify(postLikeRepository).save(any(PostLike.class));
-        order.verify(postRepository).incrementLikeCount(100L);
-        verify(postRepository, never()).findByIdForUpdate(any());
-    }
-
-    @Test
-    @DisplayName("이미 누른 좋아요는 잠근 값을 그대로 응답하고 저장·증가를 하지 않는다")
-    void like_alreadyLiked_idempotent() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(3));
-        given(postLikeRepository.existsByPostIdAndUserId(100L, 7L)).willReturn(true);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        PostLikeResponse response = postService.like(100L);
-
-        // then
-        assertThat(response.isLiked()).isTrue();
-        assertThat(response.getLikeCnt()).isEqualTo(3);
-        verify(postLikeRepository, never()).save(any());
-        verify(postRepository, never()).incrementLikeCount(any());
-    }
-
-    @Test
-    @DisplayName("없는 글에 좋아요하면 POST_NOT_FOUND")
-    void like_notFound() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.empty());
-        TestAuth.login(7L, Role.USER);
-
-        // when, then
-        assertThatThrownBy(() -> postService.like(100L))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postLikeRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("좋아요를 취소하면 지운 행이 있을 때 좋아요 수를 내리고 잠근 값-1을 응답한다")
-    void unlike_liked() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(3));
-        given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(1);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        PostLikeResponse response = postService.unlike(100L);
-
-        // then
-        assertThat(response.isLiked()).isFalse();
-        assertThat(response.getLikeCnt()).isEqualTo(2);
-        verify(postRepository).decrementLikeCount(100L);
-    }
-
-    @Test
-    @DisplayName("잠근 값이 0이어도 취소 응답은 0 아래로 내려가지 않는다")
-    void unlike_zeroBoundary() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(0));
-        given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(1);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        PostLikeResponse response = postService.unlike(100L);
-
-        // then
-        assertThat(response.getLikeCnt()).isZero();
-    }
-
-    @Test
-    @DisplayName("누르지 않은 좋아요를 취소하면 좋아요 수를 바꾸지 않고 잠근 값을 응답한다")
-    void unlike_notLiked_idempotent() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.of(2));
-        given(postLikeRepository.deleteByPostIdAndUserId(100L, 7L)).willReturn(0);
-        TestAuth.login(7L, Role.USER);
-
-        // when
-        PostLikeResponse response = postService.unlike(100L);
-
-        // then
-        assertThat(response.getLikeCnt()).isEqualTo(2);
-        verify(postRepository, never()).decrementLikeCount(any());
-    }
-
-    @Test
-    @DisplayName("없는 글의 좋아요를 취소하면 POST_NOT_FOUND")
-    void unlike_notFound() {
-        // given
-        given(postRepository.findLikeCountByIdForUpdate(100L)).willReturn(Optional.empty());
-        TestAuth.login(7L, Role.USER);
-
-        // when, then
-        assertThatThrownBy(() -> postService.unlike(100L))
-                .isInstanceOfSatisfying(PostException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postLikeRepository, never()).deleteByPostIdAndUserId(any(), any());
     }
 
     private Board adminBoard() {

@@ -8,7 +8,6 @@ import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.service.CommentService;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
-import com.devterse.terselog.api.post.dto.response.PostLikeResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
@@ -45,7 +44,6 @@ import java.util.concurrent.TimeUnit;
 import static com.devterse.terselog.api.board.entity.QBoard.board;
 import static com.devterse.terselog.api.comment.entity.QComment.comment;
 import static com.devterse.terselog.api.post.entity.QPost.post;
-import static com.devterse.terselog.api.post.entity.QPostLike.postLike;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -101,7 +99,6 @@ class PostConcurrencyDbTest {
         tx.executeWithoutResult(s -> {
             query.delete(comment).where(comment.post.id.eq(postId), comment.parent.isNotNull()).execute();
             query.delete(comment).where(comment.post.id.eq(postId)).execute();
-            query.delete(postLike).where(postLike.post.id.eq(postId)).execute();
             query.delete(post).where(post.id.eq(postId)).execute();
             query.delete(board).where(board.id.eq(boardId)).execute();
             for (Long id : userIds) {
@@ -162,70 +159,6 @@ class PostConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("같은 글에 좋아요·취소가 동시에 몰려도 데드락 없이 모두 성공하고 좋아요 수가 실제 행 수와 같다")
-    void concurrentLikes_allSucceed() throws Exception {
-        // when: 회원마다 좋아요 → 취소 → 좋아요
-        long failures = runConcurrently(r -> {
-            if (r % 2 == 0) {
-                postService.like(postId);
-            } else {
-                postService.unlike(postId);
-            }
-        });
-
-        // then
-        assertThat(failures).isZero();
-        long rows = query.select(postLike.count()).from(postLike).where(postLike.post.id.eq(postId)).fetchOne();
-        assertThat(rows).isEqualTo(THREADS);
-        assertThat(reloadPost().getLikeCnt()).isEqualTo(THREADS);
-    }
-
-    @Test
-    @DisplayName("서로 다른 회원이 동시에 좋아요하면 응답 좋아요 수가 1부터 N까지 겹치지 않고 최종 like_cnt와 같다")
-    void concurrentLikes_responseCountsAreSequential() throws Exception {
-        // given
-        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<PostLikeResponse>> results = new ArrayList<>();
-        for (Long userId : userIds) {
-            results.add(pool.submit(() -> {
-                TestAuth.login(userId, Role.USER);
-                start.await();
-                try {
-                    return postService.like(postId);
-                } finally {
-                    SecurityContextHolder.clearContext();
-                }
-            }));
-        }
-
-        // when
-        start.countDown();
-        List<Integer> counts = new ArrayList<>();
-        for (Future<PostLikeResponse> f : results) {
-            counts.add(f.get(60, TimeUnit.SECONDS).getLikeCnt());
-        }
-        pool.shutdown();
-
-        // then: 행 락으로 직렬화되므로 응답이 겹치거나 빠지지 않는다
-        assertThat(counts).containsExactlyInAnyOrder(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
-        assertThat(reloadPost().getLikeCnt()).isEqualTo(THREADS);
-    }
-
-    @Test
-    @DisplayName("findLikeCountByIdForUpdate는 실제 like_cnt를 읽고 없는 글이면 empty다")
-    void findLikeCountByIdForUpdate_readsValue() {
-        // given
-        tx.executeWithoutResult(s -> postRepository.incrementLikeCount(postId));
-
-        // when, then
-        tx.executeWithoutResult(s -> {
-            assertThat(postRepository.findLikeCountByIdForUpdate(postId)).contains(1);
-            assertThat(postRepository.findLikeCountByIdForUpdate(-1L)).isEmpty();
-        });
-    }
-
-    @Test
     @DisplayName("lockById는 있으면 id를 돌려주고 없는 글이면 empty다")
     void lockById_readsId() {
         tx.executeWithoutResult(s -> {
@@ -235,7 +168,7 @@ class PostConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("findLikeCountByIdForUpdate와 lockById는 다른 트랜잭션의 같은 글 락을 커밋까지 기다린다")
+    @DisplayName("findByIdForUpdate와 lockById는 다른 트랜잭션의 같은 글 락을 커밋까지 기다린다")
     void lockQueries_blockOtherTransaction() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -246,7 +179,7 @@ class PostConcurrencyDbTest {
                 // 락을 잡고 대기하는 트랜잭션
                 Future<?> holder = pool.submit(() -> tx.executeWithoutResult(s -> {
                     if (v == 0) {
-                        postRepository.findLikeCountByIdForUpdate(postId);
+                        postRepository.findByIdForUpdate(postId);
                     } else {
                         postRepository.lockById(postId);
                     }

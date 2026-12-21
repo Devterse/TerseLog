@@ -29,7 +29,6 @@ public class Post extends BaseEntity {
     @Column(nullable = false, length = PostPreview.MAX_LENGTH)
     private String preview;
 
-    private int likeCnt;
     private int viewCnt;
     private int commentCnt;
 

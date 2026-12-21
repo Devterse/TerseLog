@@ -12,9 +12,10 @@
 
 ## 게시글 조회·목록
 - 게시판별 목록은 `GET /api/v1/boards/{boardId}/posts`(공개), 등록은 `POST /api/v1/boards/{boardId}/posts`(로그인 회원, 글쓰기 권한은 위 절)다. 컨트롤러는 자원(게시글)의 도메인인 post의 `PostController`에 있다.
-- 게시글 조회(`findDetailById`)와 목록, 댓글·대댓글 목록은 프로젝션(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 읽는다. 목록 뒤에 붙이는 값(좋아요 여부 `withLiked`, 대댓글 수 `withReplyCount`)은 서비스가 사본으로 채운다. 없는 게시판의 목록은 빈 목록이 아니라 404(`b003`)다.
-- 게시판 목록 쿼리(`PostRepositoryImpl.getList`)는 OFFSET(`(page-1)×size`)이 기준값 `app.post.list-deferred-join-offset`(기본 1000, 페이지 크기 10이면 101페이지부터) **미만이면 한 쿼리**(프로젝션 + 게시판·작성자 조인 + 조건·정렬·OFFSET/LIMIT, SQL은 게시판 존재 확인 + 목록 + count(첫 페이지이거나 결과가 1건 이상이면서 페이지 크기보다 적으면 생략)), **이상이면 두 단계(지연 조인)** 다. 앞쪽 페이지는 버리는 행이 적어 두 단계로 얻는 것이 없고 SQL 왕복만 늘기 때문이다(항상 두 단계일 때 1페이지 처리량 1,588 → 1,463 req/s(-7.9%), 900페이지 25.7 → 1,120 req/s, VU 50 3회 중앙값. 측정은 1·900페이지만 해서 경계값 1000은 추정). 0이면 모든 페이지를 두 단계로 읽고 음수면 기동에 실패한다. 두 단계: ① 조인 없이 조건·정렬·OFFSET/LIMIT으로 그 페이지의 id만 고르고(정렬마다 `(board_id, 정렬 기준, id)` 인덱스만 읽는 커버링: 최근순 `idx_post_board_created`, 좋아요·댓글·조회순 `idx_post_board_like_cnt`·`idx_post_board_comment_cnt`·`idx_post_board_view_cnt`), ② 고른 id만 `IN`(+ 같은 게시판 조건)으로 다시 읽으며 게시판·작성자를 조인해 프로젝션하고 같은 정렬(정렬 기준 + `id DESC`)로 정렬한다. id가 없으면 ②를 생략한다. 깊은 페이지에서 버리는 행의 전체 행 읽기와 조인을 없애기 위함이다(글 1만 건 게시판 900페이지: 한 쿼리 ANALYZE 176ms, id 고르기 1.6ms). QueryDSL JPA는 FROM 서브쿼리를 지원하지 않아 쿼리를 나누므로 두 단계 목록 요청의 SQL은 게시판 존재 확인 + id 고르기 + 본 조회 + count(같은 기준을 ①의 id 결과에 적용, 생략하면 전체 개수는 offset + id 수)다. 전체 개수와 마지막 여부는 ①의 id 결과 기준으로 계산한다. ①과 ② 사이에 글이 지워지거나 다른 게시판으로 옮겨지면 그 페이지 항목만 페이지 크기보다 덜 차고 전체 개수·마지막 여부는 ① 기준이다(단, 마지막 페이지에서는 `PageImpl`이 전체 개수를 offset + 받은 항목 수로 맞추므로 지워진 만큼 줄어 보이고, 마지막 여부는 그대로다), 카운터 정렬은 ②가 그 시점 값으로 다시 정렬한다(같은 페이지 안 순서만 바뀔 수 있음).
-- 정렬 4종(`PostSortType`)은 모두 게시판 조건 + 정렬 기준 + `id` 복합 인덱스를 역방향으로 읽어 filesort 없이, 검색어가 없으면 페이지만큼만 읽는다(검색어가 있으면 맞는 행이 페이지만큼 찰 때까지 인덱스 순서로 읽는다). 카운터 정렬 인덱스(`V10__post_counter_sort_indexes.sql`)가 생기기 전에는 좋아요·댓글·조회순이 게시판의 모든 행을 읽어 filesort했다(글 1만 건 게시판 1페이지 좋아요순 VU 50에서 약 22 req/s, 같은 1페이지 최신순 1,641 req/s. ANALYZE 1만 행 읽기 365ms → 10행). 대가로 `like_cnt`·`comment_cnt`의 원자 UPDATE(좋아요·취소, 댓글 등록·삭제)마다 보조 인덱스 항목이 옮겨지고, `view_cnt`는 반영 주기(`PostViewCountFlusher`)마다 옮겨진다. 측정(VU 50, 3회 중앙값): 1페이지 좋아요순 22.2 → 1,533.7, 댓글순 1,607.5, 조회순 1,576.6 req/s(인덱스 전 좋아요순과 같은 구조), 좋아요·취소 쓰기 793.0 → 808.0 req/s(편차 범위, 데드락 0)로 쓰기 비용은 측정되지 않을 만큼 작았다.
+- 게시글 조회(`findDetailById`)와 목록, 댓글·대댓글 목록은 프로젝션(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 읽는다. 목록 뒤에 붙이는 값(대댓글 수 `withReplyCount`)은 서비스가 사본으로 채운다. 없는 게시판의 목록은 빈 목록이 아니라 404(`b003`)다.
+- 게시판 목록 쿼리(`PostRepositoryImpl.getList`)는 OFFSET(`(page-1)×size`)이 기준값 `app.post.list-deferred-join-offset`(기본 1000, 페이지 크기 10이면 101페이지부터) **미만이면 한 쿼리**(프로젝션 + 게시판·작성자 조인 + 조건·정렬·OFFSET/LIMIT, SQL은 게시판 존재 확인 + 목록 + count(첫 페이지이거나 결과가 1건 이상이면서 페이지 크기보다 적으면 생략)), **이상이면 두 단계(지연 조인)** 다. 앞쪽 페이지는 버리는 행이 적어 두 단계로 얻는 것이 없고 SQL 왕복만 늘기 때문이다(항상 두 단계일 때 1페이지 처리량 1,588 → 1,463 req/s(-7.9%), 900페이지 25.7 → 1,120 req/s, VU 50 3회 중앙값. 측정은 1·900페이지만 해서 경계값 1000은 추정). 0이면 모든 페이지를 두 단계로 읽고 음수면 기동에 실패한다. 두 단계: ① 조인 없이 조건·정렬·OFFSET/LIMIT으로 그 페이지의 id만 고르고(정렬마다 `(board_id, 정렬 기준, id)` 인덱스만 읽는 커버링: 최근순 `idx_post_board_created`, 댓글·조회순 `idx_post_board_comment_cnt`·`idx_post_board_view_cnt`), ② 고른 id만 `IN`(+ 같은 게시판 조건)으로 다시 읽으며 게시판·작성자를 조인해 프로젝션하고 같은 정렬(정렬 기준 + `id DESC`)로 정렬한다. id가 없으면 ②를 생략한다. 깊은 페이지에서 버리는 행의 전체 행 읽기와 조인을 없애기 위함이다(글 1만 건 게시판 900페이지: 한 쿼리 ANALYZE 176ms, id 고르기 1.6ms). QueryDSL JPA는 FROM 서브쿼리를 지원하지 않아 쿼리를 나누므로 두 단계 목록 요청의 SQL은 게시판 존재 확인 + id 고르기 + 본 조회 + count(같은 기준을 ①의 id 결과에 적용, 생략하면 전체 개수는 offset + id 수)다. 전체 개수와 마지막 여부는 ①의 id 결과 기준으로 계산한다. ①과 ② 사이에 글이 지워지거나 다른 게시판으로 옮겨지면 그 페이지 항목만 페이지 크기보다 덜 차고 전체 개수·마지막 여부는 ① 기준이다(단, 마지막 페이지에서는 `PageImpl`이 전체 개수를 offset + 받은 항목 수로 맞추므로 지워진 만큼 줄어 보이고, 마지막 여부는 그대로다), 카운터 정렬은 ②가 그 시점 값으로 다시 정렬한다(같은 페이지 안 순서만 바뀔 수 있음).
+- 정렬 3종(`PostSortType`: 최근순 `RECENT`, 댓글순 `COMMENT`, 조회순 `HITS`)은 모두 게시판 조건 + 정렬 기준 + `id` 복합 인덱스를 역방향으로 읽어 filesort 없이, 검색어가 없으면 페이지만큼만 읽는다(검색어가 있으면 맞는 행이 페이지만큼 찰 때까지 인덱스 순서로 읽는다). 카운터 정렬 인덱스(`V10__post_counter_sort_indexes.sql`)가 생기기 전에는 카운터 정렬(당시 좋아요·댓글·조회순)이 게시판의 모든 행을 읽어 filesort했다(글 1만 건 게시판 1페이지 좋아요순 VU 50에서 약 22 req/s, 같은 1페이지 최신순 1,641 req/s. ANALYZE 1만 행 읽기 365ms → 10행). 대가로 `comment_cnt`의 원자 UPDATE(댓글 등록·삭제)마다 보조 인덱스 항목이 옮겨지고, `view_cnt`는 반영 주기(`PostViewCountFlusher`)마다 옮겨진다. 측정(VU 50, 3회 중앙값, 좋아요가 있던 때): 1페이지 좋아요순 22.2 → 1,533.7, 댓글순 1,607.5, 조회순 1,576.6 req/s(인덱스 전 좋아요순과 같은 구조), 같은 구조의 카운터 UPDATE 쓰기(좋아요·취소) 793.0 → 808.0 req/s(편차 범위, 데드락 0)로 쓰기 비용은 측정되지 않을 만큼 작았다.
+- 좋아요 기능은 2026-12-20에 제거했다(블로그에 필요 없다는 결정). `V12__drop_likes.sql`이 `tb_post_like`, `idx_post_board_like_cnt`, `tb_post.like_cnt`를 지운다(MariaDB는 컬럼 DROP 때 그 컬럼을 포함한 복합 인덱스를 지우지 않고 줄여 남기므로 인덱스를 먼저 지운다). 응답 코드 `p010`·`p011`은 재사용하지 않는다.
 - 게시글 목록(게시판 목록)의 미리보기(`preview`, 최대 `PostPreview.MAX_LENGTH` 100자)는 **글 등록·수정 때 한 번 계산해** `tb_post.preview`(VARCHAR(100), NOT NULL)에 저장하고, 목록 쿼리는 본문 대신 이 컬럼만 읽는다(목록 요청마다 정규식을 돌리지 않게). `Post` 생성자와 `edit()`가 content와 함께 계산하므로 미리보기는 항상 현재 본문에서 나온 값이다.
 - 생성 규칙(`post.preview.PostPreview.from`): 본문 앞 `PostPreview.SOURCE_LENGTH`(1,000자, 코드 포인트 기준)만 입력으로 써서 마크다운 기호(제목·인용·목록·강조·코드 블록·이미지·링크 주소·표)를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄인 뒤 앞 100자(코드 포인트 기준, 이모지를 반으로 자르지 않음)를 자른다. 렌더링이 아닌 근사치이고 원시 HTML은 글자 그대로 둔다. 앞부분이 이미지·코드 블록뿐이면 빈 문자열일 수 있다.
 - 기존 글은 `V7__post_preview.sql`(컬럼 추가, 기본값 `''`) 다음 Java 마이그레이션 `db.migration.V8__backfill_post_preview`가 id 순 1,000행씩 `SUBSTRING(content, 1, 1000)`을 읽어 채운다(로컬 10만 건 약 15초). **생성 규칙을 바꾸면** 저장된 미리보기는 자동으로 바뀌지 않으므로 기존 글을 다시 계산하는 새 `V{n}` 마이그레이션을 함께 추가한다(V8은 이미 적용된 DB에서 다시 실행되지 않는다).
@@ -22,11 +23,11 @@
 
 ## 조회수
 - 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{IP}`, IP는 `ClientIp.normalize`로 앞뒤 공백을 지우고 비어 있으면 `unknown`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
-- 조회수는 DB에 바로 쓰지 않고 **Redis에 증가분을 쌓았다가 주기적으로 반영**한다(같은 인기 글에 조회마다 UPDATE가 나가면 행 락 경합으로 처리량이 떨어지고 좋아요·댓글과도 줄을 선다).
+- 조회수는 DB에 바로 쓰지 않고 **Redis에 증가분을 쌓았다가 주기적으로 반영**한다(같은 인기 글에 조회마다 UPDATE가 나가면 행 락 경합으로 처리량이 떨어지고 댓글 변경과도 줄을 선다).
   - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
   - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
   - 반영(`PostViewCountFlusher`): `app.post.view-flush-interval`(기본 10s, 이전 반영이 끝난 뒤부터) 마다 dirty에서 `app.post.view-flush-batch-size`(100)개 글을 SPOP하고 각 증가분을 GET + DEL하는 Lua로 원자적으로 꺼낸 뒤, 한 트랜잭션에서 id 오름차순으로 `view_cnt = view_cnt + delta` 원자 UPDATE를 한다(`PostRepository.addViewCount`). 꺼낸 배치가 가득 차면 다음 배치를 이어서 꺼낸다. 앱 종료 때(`SmartLifecycle` stop, phase 1: 웹 서버가 멈춘 뒤, Redis 연결이 멈추기 전) 한 번 더 반영한다(best effort). 끄는 설정은 없다.
-- 처리 순서(`PostService.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → 좋아요 여부 → `recordView`.
+- 처리 순서(`PostService.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → `recordView`.
 - 응답 `viewCnt` = **DB에서 읽은 값 + 그 글의 아직 반영되지 않은 증가분**(첫 조회면 이번 조회 포함, 중복 조회여도 같은 스크립트가 읽어 더한다). 반영이 DB 읽기와 Redis 호출 사이에 끝나면 그 반영분이 이 응답에서 빠질 수 있다(일시적으로 적게 보일 뿐 많게 보이지는 않는다: 반영은 Redis에서 꺼낸 뒤 DB에 더하므로 같은 증가분이 양쪽에 동시에 잡히지 않는다).
 - 목록(`viewCnt`)은 DB 값만 쓰므로 최대 반영 주기만큼 늦다.
 - 정확성:
@@ -50,14 +51,9 @@
 - 서비스가 DB 작업·게시글 락 **전에** `check(userId)`를 부른다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다.
 - Redis 오류 시에는 허용한다(fail-open). 새 등록 API에 제한이 필요하면 같은 방식으로 도메인 래퍼를 둔다.
 
-## 좋아요
-- `PostLike`, `tb_post_like`, 유니크 `uk_post_like_post_user`. 좋아요·취소는 멱등이다.
-- 게시글 행 락은 엔티티 대신 QueryDSL 스칼라 조회 + 비관적 락(`SELECT like_cnt ... FOR UPDATE`)(`PostRepository.findLikeCountByIdForUpdate`)로 잡고(본문 TEXT를 읽지 않음), 응답 `likeCnt`는 잠근 값으로 계산한다: 좋아요는 INSERT했으면 +1, 취소는 지웠으면 -1(0 아래로 내리지 않음), 바뀐 게 없으면 잠근 값 그대로. 락을 잡고 있어 그사이 다른 변경이 없으므로 다시 읽지 않는다.
-- 게시글 삭제 시 좋아요도 벌크 DELETE한다(댓글 다음, 게시글 앞).
-
 ## 게시글 삭제
 - 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
-- 순서: 댓글 → 좋아요 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글·좋아요 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
+- 순서: 댓글 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 
 ## 댓글 변경의 게시글 행 락
 - 댓글 등록·수정·삭제는 게시글 엔티티가 필요 없으므로 QueryDSL 스칼라 조회 + 비관적 락(`SELECT id ... FOR UPDATE`)(`PostRepository.lockById`)로 게시글 행 락만 잡는다(없는 글이면 404 `p003`). 등록의 `Comment.post`는 `getReferenceById` 참조다. 게시글 수정·삭제는 엔티티가 필요해 `findByIdForUpdate`를 쓴다. 락 순서(게시글 행 먼저)는 모두 같다.
