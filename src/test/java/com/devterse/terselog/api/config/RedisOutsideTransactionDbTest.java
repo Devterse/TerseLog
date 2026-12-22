@@ -95,7 +95,7 @@ class RedisOutsideTransactionDbTest {
     @Autowired EntityManager em;
     @Autowired JPAQueryFactory query;
 
-    /** Redis 호출 이름 → 그때 실제 트랜잭션이 열려 있었는지(요청 스레드에서 부른 것만) */
+    /** Redis 호출 이름 → 그때 실제 트랜잭션이 열려 있었는지(요청 스레드와 커밋 후 실행기 스레드의 호출 모두) */
     final Map<String, List<Boolean>> calls = new ConcurrentHashMap<>();
 
     Long userId;
@@ -168,30 +168,37 @@ class RedisOutsideTransactionDbTest {
         userService.join(UserJoin.builder().username(joinedUsername).email("rj" + u + "@t.com").nickname("rj" + u)
                 .password(PASSWORD).build(), randomIp());
 
-        assertOnlyOutsideTransaction("UserJoinRateLimiter.check");
+        // 커밋 후 토큰 발급은 실행기 스레드에서 늦게 일어난다. 다음 테스트의 스파이 초기화와 겹치지 않게 호출될 때까지 기다린다
+        awaitCall("EmailVerificationTokenRepository.issue");
+        assertOnlyOutsideTransaction("UserJoinRateLimiter.check", "EmailVerificationTokenRepository.issue");
     }
 
     @Test
     @DisplayName("비밀번호 재설정 요청·확인의 Redis 호출(횟수 제한·토큰 발급·토큰 소비)은 트랜잭션 밖이다")
     void passwordReset_callsRedisOutsideTransaction() {
         passwordResetService.request(email, randomIp());
+        // 서비스가 부른 호출만 검사하려고, 테스트가 토큰을 직접 발급하기 전에 먼저 확인하고 기록을 비운다
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "PasswordResetTokenRepository.issue");
+        calls.remove("PasswordResetTokenRepository.issue");
         String token = passwordResetTokenRepository.issue(userId, currentTokenVersion(), email, Duration.ofMinutes(5));
         passwordResetService.confirm(PasswordResetConfirm.builder().token(token).newPassword("newpassword123!").build());
 
         // 알려진 한계(docs/auth.md "Refresh Token"): 커밋 후 시도 기록 초기화는 afterCommit에서 연결을 쥔 채 실행된다.
         // 유효한 일회용 토큰이 있어야 닿는 드문 경로라 그대로 두기로 했으므로 이 호출만 검사에서 뺀다
         calls.remove("AttemptLimitRepository.reset");
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "PasswordResetTokenRepository.issue", "PasswordResetTokenRepository.consume");
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "PasswordResetTokenRepository.consume");
     }
 
     @Test
     @DisplayName("인증 메일 재발송·인증 확인의 Redis 호출(횟수 제한·토큰 발급·토큰 소비)은 트랜잭션 밖이다")
     void emailVerification_callsRedisOutsideTransaction() {
         emailVerificationService.resend(email, randomIp());
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "EmailVerificationTokenRepository.issue");
+        calls.remove("EmailVerificationTokenRepository.issue");
         String token = emailVerificationTokenRepository.issue(userId, email, Duration.ofMinutes(5));
         emailVerificationService.confirm(token);
 
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "EmailVerificationTokenRepository.issue", "EmailVerificationTokenRepository.consume");
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "EmailVerificationTokenRepository.consume");
     }
 
     @Test
@@ -221,6 +228,19 @@ class RedisOutsideTransactionDbTest {
     private void assertOnlyOutsideTransaction(String... expectedCalls) {
         assertThat(calls).containsKeys(expectedCalls);
         calls.forEach((name, inTx) -> assertThat(inTx).as(name + " 호출 시 트랜잭션 여부").containsOnly(false));
+    }
+
+    /** 다른 스레드의 호출이 기록될 때까지 기다린다(상한 5초) */
+    private void awaitCall(String name) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!calls.containsKey(name) && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     private static String suffix() {
