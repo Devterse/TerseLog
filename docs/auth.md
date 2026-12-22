@@ -16,7 +16,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
 - `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다.
 - 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다.
-  - 한계(DB 연결 점유): `afterCommit`은 DB 연결을 놓기 **전에** 실행된다(Hibernate 연결 해제 모드 HOLD: 트랜잭션 시작 때 잡은 연결을 완료 처리 뒤에 돌려준다). 그래서 Redis가 응답하지 않으면 커밋 직후 이 호출 1회가 최대 `spring.data.redis.timeout`(3s) 동안 연결을 쥔다. 커밋 후 시도 기록 초기화(비밀번호 재설정 확인)도 같다. 둘 다 인증·일회용 토큰이 필요한 드문 요청이라 그대로 두고, 공개 경로(가입의 인증 메일 발급)만 실행기로 넘긴다(아래 "가입 이메일 인증").
+  - 한계(DB 연결 점유): `afterCommit`은 DB 연결을 놓기 **전에** 실행된다(Hibernate 연결 해제 모드 HOLD: 트랜잭션 시작 때 잡은 연결을 완료 처리 뒤에 돌려준다). 그래서 Redis가 응답하지 않으면 커밋 직후 이 호출 1회가 최대 `spring.data.redis.timeout`(`docs/environment.md` "Redis 접속 옵션") 동안 연결을 쥔다. 커밋 후 시도 기록 초기화(비밀번호 재설정 확인)도 같다. 둘 다 인증·일회용 토큰이 필요한 드문 요청이라 그대로 두고, 공개 경로(가입의 인증 메일 발급)만 실행기로 넘긴다(아래 "가입 이메일 인증").
 - Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
 
@@ -30,7 +30,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 센다(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
 - 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
 - SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`).
-- Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, 최대 3s)를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
+- Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, `docs/environment.md` "Redis 접속 옵션")를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
 - 확인(`/confirm`, `{token, newPassword}`)은 GETDEL(토큰 소비)과 새 비밀번호 bcrypt 해시를 트랜잭션 밖에서 먼저 하고 회원 확인·변경·커밋 후 작업 등록만 트랜잭션에서 한다. 토큰은 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
   - 이메일 바인딩 이유: 계정 변경(이메일 변경)은 세션을 유지하려고 tokenVersion을 올리지 않으므로, tokenVersion만 보면 이메일을 바꾼 뒤에도 바꾸기 전 링크가 유효했다. 그러면 ① 재설정 요청 → 이메일을 남의 주소로 변경 → 옛 링크로 확인해 확인하지 않은 새 이메일이 인증되고(확인은 이메일 인증으로도 본다), ② 옛 메일함을 빼앗긴 회원이 이메일을 바꿔도 바꾸기 전 링크로 비밀번호를 바꿔 계정을 가져갈 수 있었다. 이메일 대소문자만 바꾼 경우는 같은 이메일로 본다.
   - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 **커밋 후** 초기화한다(롤백되면 풀지 않음. Redis 접근 실패는 warn 로그(userId·예외 클래스명)만 남기고 재설정은 성공으로 끝나며, 잠금은 TTL로 풀린다).
@@ -42,7 +42,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `User.emailVerified`(V6, 기존 회원은 true로 채움)가 false면 로그인은 비밀번호 확인 **뒤에** 403(`a022`)이다(인증 여부로 계정 존재가 드러나지 않게, 시도 기록은 성공처럼 정리). 인증 여부는 비밀번호 비교에 쓴 같은 조회 결과(`CustomUserDetails.emailVerified`)로 판단하고 회원을 다시 조회하지 않는다(토큰 인증은 이 값을 보지 않는다).
 - 가입은 미인증으로 저장하고 user가 `UserJoinedEvent`만 발행하면, auth가 같은 트랜잭션의 동기 리스너(`MANDATORY`)로 받아 **커밋 후**(`afterCommit`) 토큰 발급 + `@Async` 메일을 보낸다(롤백되면 안 보냄, 커밋 후 실패는 로그만).
   - 커밋 후 토큰 발급(Redis)은 **`applicationTaskExecutor`로 넘겨 비동기로** 한다. `afterCommit`은 DB 연결을 놓기 전에 실행되므로(위 "Refresh Token"의 한계), 직접 부르면 Redis 장애 때 공개 API인 가입이 타임아웃 동안 연결을 쥔다. 실행기가 거부하거나 발급이 실패해도 로그만 남기고 요청은 성공이다(회원은 재발송을 요청할 수 있다). 이메일 변경 뒤 발송도 같은 경로다.
-  - 한계(실행기 공유): 이 실행기는 재설정·인증 메일의 `@Async`와 같은 `applicationTaskExecutor`(Boot 기본 설정: 동시 실행 스레드 8개, 대기열 상한 없음이라 그 이상은 늘지 않고 줄을 선다)다. Redis 장애 중에는 발급 작업마다 타임아웃(3s)씩 스레드를 잡아 뒤의 메일 발송이 밀릴 수 있다. Redis 타임아웃·연결 풀 대기 시간 조정 후속 작업에서 함께 다룬다.
+  - 한계(실행기 공유): 이 실행기는 재설정·인증 메일의 `@Async`와 같은 `applicationTaskExecutor`(Boot 기본 설정: 동시 실행 스레드 8개, 대기열 상한 없음이라 그 이상은 늘지 않고 줄을 선다)다. Redis 장애 중에는 발급 작업마다 타임아웃(`spring.data.redis.timeout`, `docs/environment.md` "Redis 접속 옵션")씩 스레드를 잡아, 실행기가 1초에 약 8건(스레드 8개)만 처리한다. 장애가 길고 가입이 몰리면 대기열이 늘고 재설정 메일(`@Async`)이 그 뒤에 밀린다. 그래도 대기열 상한은 두지 않는다: 장애 중에는 가입 요청도 횟수 제한 확인에서 타임아웃을 기다리고 bcrypt·DB 저장을 거쳐 들어오는 속도가 Tomcat 스레드 수로 묶이고, 대기 작업은 userId·email만 담은 작은 람다이며, Redis가 돌아오면 작업이 ms 단위로 끝나 대기열이 금방 빈다(상한을 두면 거부될 때 `@Async` 메일 호출 쪽 처리를 따로 설계해야 한다).
 - 토큰은 비밀번호 재설정과 같은 방식(`OneTimeTokens`: 256비트, SHA-256 해시만 Redis `emailverify:token:{hash}` → `"{userId}:{이메일(소문자) SHA-256}"`, TTL `token-ttl` 24h, GETDEL 1회용)이고, 발급 뒤 이메일을 바꿨으면 400(`a025`).
 - 재발송(`{email}`)은 가입·인증 여부와 관계없이 같은 200(`a023`), IP·이메일 고정 창 제한(429 `a026`), 메일 설정이 없으면 503(`a027`). 트랜잭션 없이 실행한다(비밀번호 재설정 요청과 같은 이유).
 - 확인(`/confirm`)은 토큰 소비(GETDEL)를 트랜잭션 밖에서 먼저 하고(무효면 400 `a025`), 회원 확인·인증 처리만 트랜잭션에서 한다.
