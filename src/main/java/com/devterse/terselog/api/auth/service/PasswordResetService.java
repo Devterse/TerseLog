@@ -15,7 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -42,8 +42,11 @@ public class PasswordResetService {
     private final RateLimiter rateLimiter;
     private final SessionRevocationService sessionRevocationService;
     private final AttemptLimitRepository attemptLimitRepository;
+    // Redis 호출이 있는 메서드(confirm)에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
+    private final TransactionOperations transaction;
 
-    @Transactional(readOnly = true)
+    // 트랜잭션을 걸지 않는다: 횟수 제한·토큰 발급(Redis)을 DB 연결 없이 한다. 회원 조회는 리포지토리 호출 한 번이고,
+    // 엔티티는 id·email·tokenVersion(기본 컬럼)만 읽는다
     public void request(String email, String clientIp) {
         // 설정이 없으면 이메일과 관계없이 같은 503이라 가입 여부는 드러나지 않는다
         if (!mailer.isAvailable()) {
@@ -74,28 +77,31 @@ public class PasswordResetService {
         mailer.send(user.getId(), user.getEmail(), token);   // 비동기(응답 시간으로 가입 여부가 드러나지 않게)
     }
 
-    @Transactional
+    // 토큰 소비(Redis)와 bcrypt 해시는 트랜잭션 밖에서 먼저 하고, 회원 확인·변경과 커밋 후 작업 등록만 트랜잭션으로 감싼다
     public void confirm(PasswordResetConfirm request) {
         ResetTokenOwner owner = tokenRepository.consume(request.getToken()).orElseThrow(AuthException::passwordResetTokenInvalid);
-        User user = userRepository.findByIdAndDeletedFalse(owner.userId()).orElseThrow(AuthException::passwordResetTokenInvalid);
-        // 발급 뒤 비밀번호 변경·재설정·모든 기기 로그아웃 등으로 버전이 바뀌었으면 쓸 수 없다
-        // 발급 뒤 이메일을 바꿨으면 옛 주소로 간 링크는 쓸 수 없다(계정 변경은 tokenVersion을 올리지 않으므로 따로 확인한다).
-        // 안 막으면 확인하지 않은 새 이메일이 인증되고, 이메일을 바꾼 뒤에도 옛 메일함의 링크로 계정을 가져갈 수 있다.
-        // 응답은 다른 무효 토큰과 같은 a018이다(이유를 드러내지 않음)
-        if (user.getTokenVersion() != owner.tokenVersion() || !owner.issuedFor(user.getEmail())) {
-            throw AuthException.passwordResetTokenInvalid();
-        }
-        user.changePassword(passwordEncoder.encode(request.getNewPassword()));
-        user.verifyEmail();   // 메일 링크를 열었으니 이메일 소유가 확인됐다(남이 내 이메일로 먼저 가입한 계정도 이렇게 되찾는다)
-        // 비밀번호 변경과 같이 기존 세션을 모두 끊는다(Access는 버전 불일치, Refresh는 커밋 후 일괄 삭제)
-        user.increaseTokenVersion();
-        sessionRevocationService.deleteRefreshTokensAfterCommit(user.getId());
-        resetPasswordChangeAttemptsAfterCommit(user.getId());
-        log.info("비밀번호 재설정: userId={}", user.getId());
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
+        transaction.executeWithoutResult(status -> {
+            User user = userRepository.findByIdAndDeletedFalse(owner.userId()).orElseThrow(AuthException::passwordResetTokenInvalid);
+            // 발급 뒤 비밀번호 변경·재설정·모든 기기 로그아웃 등으로 버전이 바뀌었으면 쓸 수 없다
+            // 발급 뒤 이메일을 바꿨으면 옛 주소로 간 링크는 쓸 수 없다(계정 변경은 tokenVersion을 올리지 않으므로 따로 확인한다).
+            // 안 막으면 확인하지 않은 새 이메일이 인증되고, 이메일을 바꾼 뒤에도 옛 메일함의 링크로 계정을 가져갈 수 있다.
+            // 응답은 다른 무효 토큰과 같은 a018이다(이유를 드러내지 않음)
+            if (user.getTokenVersion() != owner.tokenVersion() || !owner.issuedFor(user.getEmail())) {
+                throw AuthException.passwordResetTokenInvalid();
+            }
+            user.changePassword(encodedPassword);
+            user.verifyEmail();   // 메일 링크를 열었으니 이메일 소유가 확인됐다(남이 내 이메일로 먼저 가입한 계정도 이렇게 되찾는다)
+            // 비밀번호 변경과 같이 기존 세션을 모두 끊는다(Access는 버전 불일치, Refresh는 커밋 후 일괄 삭제)
+            user.increaseTokenVersion();
+            sessionRevocationService.deleteRefreshTokensAfterCommit(user.getId());
+            resetPasswordChangeAttemptsAfterCommit(user.getId());
+            log.info("비밀번호 재설정: userId={}", user.getId());
+        });
     }
 
     /**
-     * 현재 비밀번호를 몰라 잠겼던 비밀번호·계정 변경 시도 기록을 커밋 후에 푼다(롤백되면 풀지 않는다).
+     * 현재 비밀번호를 몰라 잠겼던 비밀번호·계정 변경 시도 기록을 커밋 후에 푼다(롤백되면 풀지 않는다). confirm의 트랜잭션 안에서 부른다.
      * 초기화에 실패해도(Redis 접근 실패) 재설정은 이미 커밋됐으므로 요청을 실패시키지 않는다. 잠금은 TTL로 풀린다.
      */
     private void resetPasswordChangeAttemptsAfterCommit(Long userId) {

@@ -30,7 +30,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -58,6 +60,7 @@ class PostServiceTest {
     @Mock PostViewRepository postViewRepository;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock PostCreateRateLimiter postCreateRateLimiter;
+    @Spy TransactionOperations transaction = TransactionOperations.withoutTransaction();
     @InjectMocks PostService postService;
 
     Post post;
@@ -412,5 +415,6 @@ class PostServiceTest {
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_CREATE_RATE_LIMITED));
         org.mockito.Mockito.verifyNoInteractions(boardRepository, postRepository);
+        verify(transaction, never()).execute(any());   // 429면 DB 트랜잭션(연결)을 시작하지 않는다
     }
 }

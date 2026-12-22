@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -42,7 +43,8 @@ class EmailVerificationServiceTest {
     private EmailVerificationService service(boolean required) {
         EmailVerificationProperties properties = new EmailVerificationProperties(required, "https://blog.example.com/verify-email",
                 "no-reply@example.com", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
-        return new EmailVerificationService(userRepository, tokenRepository, mailer, properties, rateLimiter);
+        return new EmailVerificationService(userRepository, tokenRepository, mailer, properties, rateLimiter,
+                TransactionOperations.withoutTransaction(), Runnable::run);
     }
 
     private static User user(Long id, String email, boolean verified) {
@@ -74,6 +76,42 @@ class EmailVerificationServiceTest {
 
         runAfterCommit();
         verify(mailer).send(1L, "a@a.com", "tok");
+    }
+
+    @Test
+    @DisplayName("커밋 후 토큰 발급은 실행기로 넘기고 바로 돌아온다(afterCommit은 DB 연결을 놓기 전이라 Redis를 직접 부르지 않는다)")
+    void onUserJoined_afterCommit_handsOffToExecutor() {
+        TransactionSynchronizationManager.initSynchronization();
+        java.util.List<Runnable> queued = new java.util.ArrayList<>();
+        EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
+                new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
+                        Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
+                rateLimiter, TransactionOperations.withoutTransaction(), queued::add);
+        given(mailer.isAvailable()).willReturn(true);
+        given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
+
+        service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
+        runAfterCommit();
+        verifyNoInteractions(tokenRepository);   // afterCommit 안에서는 Redis를 부르지 않았다
+
+        queued.forEach(Runnable::run);
+        verify(mailer).send(1L, "a@a.com", "tok");
+    }
+
+    @Test
+    @DisplayName("실행기가 작업을 거부해도 커밋 후 처리는 예외를 던지지 않는다(가입은 이미 커밋됨)")
+    void onUserJoined_executorRejects_swallowed() {
+        TransactionSynchronizationManager.initSynchronization();
+        EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
+                new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
+                        Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
+                rateLimiter, TransactionOperations.withoutTransaction(),
+                task -> { throw new java.util.concurrent.RejectedExecutionException("full"); });
+
+        service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
+
+        org.assertj.core.api.Assertions.assertThatCode(EmailVerificationServiceTest::runAfterCommit).doesNotThrowAnyException();
+        verifyNoInteractions(tokenRepository);
     }
 
     @Test

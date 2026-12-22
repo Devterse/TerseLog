@@ -23,6 +23,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +38,8 @@ public class PostService {
     private final PostViewRepository postViewRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final PostCreateRateLimiter postCreateRateLimiter;
+    // Redis 호출이 있는 메서드에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
+    private final TransactionOperations transaction;
 
     @Transactional(readOnly = true)
     public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
@@ -50,8 +53,11 @@ public class PostService {
     /**
      * 게시글 조회. 같은 조회자(로그인 사용자는 회원 ID, 비로그인은 IP)의 첫 조회일 때만 조회수를 올린다.
      * 조회수는 DB에 바로 쓰지 않고 Redis 버퍼에 쌓아 PostViewCountFlusher가 주기적으로 반영한다(같은 글 행 락 경합 제거).
+     * <p>
+     * {@code @Transactional}을 붙이지 않는다(조회 readOnly 규칙의 예외). 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않으므로,
+     * 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃 동안 연결을 쥐어 Redis를 쓰지 않는 다른 API까지 연결 풀에서 기다린다.
+     * 프로젝션 조회 한 번뿐이라 트랜잭션이 필요 없다(리포지토리 호출이 연결을 잡았다 바로 돌려준다).
      */
-    @Transactional(readOnly = true)
     public PostResponse get(Long postId, String clientIp) {
         // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)·증가분을 Redis에 남기지 않는다
         PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
@@ -62,14 +68,15 @@ public class PostService {
         return detail.withViewCnt((int) Math.min(Integer.MAX_VALUE, detail.getViewCnt() + pending));
     }
 
-    @Transactional
+    // 횟수 제한(Redis)은 트랜잭션 밖에서 먼저 센다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). DB 작업만 트랜잭션으로 감싼다
     public Long save(Long boardId, PostCreate postCreate) {
         Long userId = SecurityUtil.getLoginUserId();
-        postCreateRateLimiter.check(userId);   // DB 작업 전에 센다
-        User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
-        Board board = findWritableBoard(boardId);
-
-        return postRepository.save(postCreate.toEntity(user, board)).getId();
+        postCreateRateLimiter.check(userId);
+        return transaction.execute(status -> {
+            User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
+            Board board = findWritableBoard(boardId);
+            return postRepository.save(postCreate.toEntity(user, board)).getId();
+        });
     }
 
     @Transactional

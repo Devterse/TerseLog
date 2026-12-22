@@ -22,7 +22,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -50,6 +52,7 @@ class CredentialServiceTest {
     @Mock SessionRevocationService sessionRevocationService;
     @Mock EmailVerificationService emailVerificationService;
     @Mock UserService userService;
+    @Spy TransactionOperations transaction = TransactionOperations.withoutTransaction();
     @InjectMocks CredentialService credentialService;
 
     User user;
@@ -591,5 +594,59 @@ class CredentialServiceTest {
                 .isInstanceOf(RedisConnectionFailureException.class);
 
         verifyNoInteractions(passwordEncoder, userService);
+    }
+
+    // ---- 확인은 트랜잭션 밖, 변경은 트랜잭션 안: 그 사이 다른 변경이 끼어든 경우 ----
+
+    @Test
+    @DisplayName("비밀번호 확인 뒤 트랜잭션 안에서 다시 읽은 회원의 버전이 다르면 409(1003)이고 비밀번호·tokenVersion은 그대로다")
+    void changePassword_versionChangedAfterCheck_conflict() {
+        User changed = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        ReflectionTestUtils.setField(changed, "id", 1L);
+        ReflectionTestUtils.setField(changed, "version", 1L);   // 확인(스냅샷, version null) 뒤 다른 변경이 반영된 상태
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user), Optional.of(changed));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("new")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changePassword(1L,
+                PasswordChange.builder().currentPassword("old").newPassword("new").build()))
+                .isInstanceOfSatisfying(com.devterse.terselog.api.common.exception.CustomException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.common.constant.ResponseCode.DATA_CONFLICT));
+        assertThat(changed.getPassword()).isEqualTo("enc");
+        assertThat(changed.getTokenVersion()).isZero();
+        verify(sessionRevocationService, never()).deleteRefreshTokensAfterCommit(any());
+    }
+
+    @Test
+    @DisplayName("비밀번호 확인 뒤 트랜잭션 안에서 다시 읽을 때 탈퇴했으면 404이고 세션 삭제를 등록하지 않는다")
+    void changePassword_withdrawnAfterCheck_notFound() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user), Optional.empty());
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        given(passwordEncoder.encode("new")).willReturn("enc2");
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changePassword(1L,
+                PasswordChange.builder().currentPassword("old").newPassword("new").build()))
+                .isInstanceOfSatisfying(UserException.class, e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NOT_FOUND));
+        verify(sessionRevocationService, never()).deleteRefreshTokensAfterCommit(any());
+    }
+
+    @Test
+    @DisplayName("계정 변경도 확인 뒤 호출자의 버전이 바뀌었으면 409(1003)이고 아이디·이메일은 그대로다")
+    void changeAccount_versionChangedAfterCheck_conflict() {
+        User changed = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        ReflectionTestUtils.setField(changed, "id", 1L);
+        ReflectionTestUtils.setField(changed, "version", 1L);
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user), Optional.of(changed));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changeAccount(1L,
+                AccountChange.builder().username("newname").email("new@a.com").currentPassword("old").build()))
+                .isInstanceOfSatisfying(com.devterse.terselog.api.common.exception.CustomException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.common.constant.ResponseCode.DATA_CONFLICT));
+        assertThat(changed.getUsername()).isEqualTo("a");
+        verify(emailVerificationService, never()).onEmailChanged(any());
     }
 }

@@ -16,6 +16,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
 - `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다.
 - 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다.
+  - 한계(DB 연결 점유): `afterCommit`은 DB 연결을 놓기 **전에** 실행된다(Hibernate 연결 해제 모드 HOLD: 트랜잭션 시작 때 잡은 연결을 완료 처리 뒤에 돌려준다). 그래서 Redis가 응답하지 않으면 커밋 직후 이 호출 1회가 최대 `spring.data.redis.timeout`(3s) 동안 연결을 쥔다. 커밋 후 시도 기록 초기화(비밀번호 재설정 확인)도 같다. 둘 다 인증·일회용 토큰이 필요한 드문 요청이라 그대로 두고, 공개 경로(가입의 인증 메일 발급)만 실행기로 넘긴다(아래 "가입 이메일 인증").
 - Refresh Token 저장 시 `refresh:user:{id}` Set에서 값 키가 사라진(만료된) 멤버를 정리한다. Set의 TTL은 Lua(SADD → PTTL → PEXPIRE)로 **늘릴 때만** 갱신한다(절대 만료가 가까운 세션이 갱신해도 다른 기기 토큰보다 Set이 먼저 사라지지 않게).
 - 한계: `/refresh` 응답이 유실된 뒤 10초(grace) 넘게 지나 옛 쿠키로 갱신하면 재사용으로 판단해 모든 세션이 끊긴다(로테이션 재사용 탐지의 업계 공통 트레이드오프).
 
@@ -25,12 +26,12 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 
 ## 비밀번호 재설정
 - `PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개.
-- 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지).
+- 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지). 트랜잭션 없이 실행한다(횟수 제한·토큰 저장을 DB 연결 없이, 회원 조회는 리포지토리 호출 한 번이고 엔티티의 기본 컬럼만 읽는다).
 - 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 센다(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
 - 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
 - SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`).
 - Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, 최대 3s)를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
-- 확인(`/confirm`, `{token, newPassword}`)은 GETDEL로 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
+- 확인(`/confirm`, `{token, newPassword}`)은 GETDEL(토큰 소비)과 새 비밀번호 bcrypt 해시를 트랜잭션 밖에서 먼저 하고 회원 확인·변경·커밋 후 작업 등록만 트랜잭션에서 한다. 토큰은 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
   - 이메일 바인딩 이유: 계정 변경(이메일 변경)은 세션을 유지하려고 tokenVersion을 올리지 않으므로, tokenVersion만 보면 이메일을 바꾼 뒤에도 바꾸기 전 링크가 유효했다. 그러면 ① 재설정 요청 → 이메일을 남의 주소로 변경 → 옛 링크로 확인해 확인하지 않은 새 이메일이 인증되고(확인은 이메일 인증으로도 본다), ② 옛 메일함을 빼앗긴 회원이 이메일을 바꿔도 바꾸기 전 링크로 비밀번호를 바꿔 계정을 가져갈 수 있었다. 이메일 대소문자만 바꾼 경우는 같은 이메일로 본다.
   - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 **커밋 후** 초기화한다(롤백되면 풀지 않음. Redis 접근 실패는 warn 로그(userId·예외 클래스명)만 남기고 재설정은 성공으로 끝나며, 잠금은 TTL로 풀린다).
 - 한계(응답 시간): 메일은 비동기지만, 계정이 있을 때만 토큰 저장(Redis SET)과 회원 roles 조회(EAGER)를 동기로 해 응답 시간이 약 1ms 다를 수 있다(추정, IP·이메일 횟수 제한 때문에 반복 측정으로 구분하기 어렵다). 인증 메일 재발송도 같다(인증이 필요한 계정일 때만 토큰 저장). 횟수 제한으로 대량 조회를 막고 감수한다.
@@ -40,8 +41,10 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `EmailVerificationService`·`EmailVerificationController`, `/api/v1/auth/email-verification` 공개, `app.email-verification.*`.
 - `User.emailVerified`(V6, 기존 회원은 true로 채움)가 false면 로그인은 비밀번호 확인 **뒤에** 403(`a022`)이다(인증 여부로 계정 존재가 드러나지 않게, 시도 기록은 성공처럼 정리). 인증 여부는 비밀번호 비교에 쓴 같은 조회 결과(`CustomUserDetails.emailVerified`)로 판단하고 회원을 다시 조회하지 않는다(토큰 인증은 이 값을 보지 않는다).
 - 가입은 미인증으로 저장하고 user가 `UserJoinedEvent`만 발행하면, auth가 같은 트랜잭션의 동기 리스너(`MANDATORY`)로 받아 **커밋 후**(`afterCommit`) 토큰 발급 + `@Async` 메일을 보낸다(롤백되면 안 보냄, 커밋 후 실패는 로그만).
+  - 커밋 후 토큰 발급(Redis)은 **`applicationTaskExecutor`로 넘겨 비동기로** 한다. `afterCommit`은 DB 연결을 놓기 전에 실행되므로(위 "Refresh Token"의 한계), 직접 부르면 Redis 장애 때 공개 API인 가입이 타임아웃 동안 연결을 쥔다. 실행기가 거부하거나 발급이 실패해도 로그만 남기고 요청은 성공이다(회원은 재발송을 요청할 수 있다). 이메일 변경 뒤 발송도 같은 경로다.
 - 토큰은 비밀번호 재설정과 같은 방식(`OneTimeTokens`: 256비트, SHA-256 해시만 Redis `emailverify:token:{hash}` → `"{userId}:{이메일(소문자) SHA-256}"`, TTL `token-ttl` 24h, GETDEL 1회용)이고, 발급 뒤 이메일을 바꿨으면 400(`a025`).
-- 재발송(`{email}`)은 가입·인증 여부와 관계없이 같은 200(`a023`), IP·이메일 고정 창 제한(429 `a026`), 메일 설정이 없으면 503(`a027`).
+- 재발송(`{email}`)은 가입·인증 여부와 관계없이 같은 200(`a023`), IP·이메일 고정 창 제한(429 `a026`), 메일 설정이 없으면 503(`a027`). 트랜잭션 없이 실행한다(비밀번호 재설정 요청과 같은 이유).
+- 확인(`/confirm`)은 토큰 소비(GETDEL)를 트랜잭션 밖에서 먼저 하고(무효면 400 `a025`), 회원 확인·인증 처리만 트랜잭션에서 한다.
 - 이메일 변경(`User.changeAccount`가 대소문자 무시로 비교해 바뀌면 미인증으로 돌리고 true 반환)은 `onEmailChanged`로 새 주소에 커밋 후 메일을 보낸다(현재 세션 유지).
 - 비밀번호 재설정 확인도 이메일 인증으로 본다(남이 내 이메일로 먼저 가입한 계정을 되찾는 경로).
 - `required=false`면 가입·이메일 변경 즉시 인증 처리하고 메일을 보내지 않는다. 관리자 부트스트랩은 인증된 상태로 만든다.
@@ -65,6 +68,8 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN), 탈퇴(`DELETE /api/v1/users/{id}`, 본문 `currentPassword`, 본인 또는 ADMIN)는 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u006·u008·u009·u010·u013 유지). 탈퇴는 비밀번호 확인 뒤 user의 `UserService.deleteUser`(락·마지막 관리자·이벤트)를 트랜잭션 밖에서 부른다(`docs/user.md` "탈퇴").
 - 셋 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗거나 계정을 영구 익명화하지 못하게. 관리자가 타인의 계정을 바꾸거나 탈퇴시킬 때는 관리자 자신의 비밀번호).
 - 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다).
+- 비밀번호 변경·계정 변경도 탈퇴와 같이 **현재 비밀번호 확인(시도 기록 Redis, bcrypt 비교)을 트랜잭션 밖에서** 끝내고 변경만 트랜잭션(`TransactionOperations`)에서 한다(Redis 장애·bcrypt 동안 DB 연결을 쥐지 않게). 새 비밀번호 bcrypt 해시도 밖에서 만든다. 트랜잭션 안에서 회원을 다시 읽어, 확인에 쓴 회원과 `@Version`이 다르면(그 사이 다른 변경이 있었으면) 409(`1003`)로 거부한다(확인한 비밀번호가 이미 바뀌었을 수 있다). 다시 읽을 때 탈퇴했으면 404(`u003`).
+  - 확인 순서: 권한(403 `a013`) → 호출자 활성(404 `u003`) → 현재 비밀번호(429 `u013` / 400 `u009`) → (트랜잭션) 호출자 재확인(404 `u003` / 409 `1003`) → 계정 변경은 대상 활성(404 `u003`) → 중복(409 `u008`).
 - 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경·탈퇴 공용, 초과 시 429 `u013`).
 - 한도를 처음 넘으면(`AttemptResult.LOCKED_NOW`) `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`가 새 트랜잭션(REQUIRES_NEW)으로 tokenVersion을 올려 커밋하고 커밋 후 Refresh Token을 일괄 삭제한다(무효화 실패 시 Refresh만 바로 삭제, Refresh 재사용 탐지와 같은 메서드). 토큰 탈취자도 쫓겨나고, 본인은 재로그인 후 잠금이 풀리면 변경할 수 있다.
 - `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").

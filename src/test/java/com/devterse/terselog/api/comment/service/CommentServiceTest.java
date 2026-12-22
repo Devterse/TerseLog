@@ -20,7 +20,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -51,6 +53,7 @@ class CommentServiceTest {
     @Mock CommentRepository commentRepository;
     @Mock UserRepository userRepository;
     @Mock CommentCreateRateLimiter commentCreateRateLimiter;
+    @Spy TransactionOperations transaction = TransactionOperations.withoutTransaction();
     @InjectMocks CommentService commentService;
 
     Post post;
@@ -448,5 +451,6 @@ class CommentServiceTest {
                 .isInstanceOfSatisfying(CommentException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_CREATE_RATE_LIMITED));
         org.mockito.Mockito.verifyNoInteractions(postRepository, commentRepository);
+        verify(transaction, never()).execute(any());   // 429면 DB 트랜잭션(연결)을 시작하지 않는다
     }
 }

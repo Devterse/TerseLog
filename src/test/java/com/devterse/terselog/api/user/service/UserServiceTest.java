@@ -17,7 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -45,6 +47,7 @@ class UserServiceTest {
     @Mock PasswordEncoder passwordEncoder;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock UserJoinRateLimiter joinRateLimiter;
+    @Spy TransactionOperations transaction = TransactionOperations.withoutTransaction();
     @InjectMocks UserService userService;
 
     User user;
@@ -269,7 +272,8 @@ class UserServiceTest {
         // when, then
         assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
                 e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_JOIN_RATE_LIMITED));
-        org.mockito.Mockito.verifyNoInteractions(userRepository, eventPublisher);
+        org.mockito.Mockito.verifyNoInteractions(userRepository, eventPublisher, passwordEncoder);
+        verify(transaction, never()).execute(any());   // 429면 bcrypt·DB 트랜잭션(연결)을 시작하지 않는다
     }
 
     @Test
