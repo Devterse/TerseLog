@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -264,7 +264,7 @@ com.devterse.terselog
 | 조회수 중복 방지·증가분 버퍼(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다. 반영(flush) 실패는 다음 주기에 재시도하고, Redis 재시작·유실 시 반영 전 증가분(최대 반영 주기분)은 사라진다(조회수는 표시용 값이라 정확성보다 가용성) |
 
 - 새 기능은 이 원칙으로 분류해 위 표에 넣는다. `RateLimiter`는 fail-open이므로, 실패해야 하는 보안 제한(무차별 대입 방지 등)에는 그대로 쓰지 않는다.
-- **Redis 호출은 DB 트랜잭션 밖에서** 한다. 트랜잭션은 시작할 때 DB 연결을 잡고 afterCommit까지 놓지 않으므로(Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃(3s) 동안 연결을 쥐어 Redis를 쓰지 않는 API까지 연결 풀에서 기다린다. Redis 호출은 콜백 앞뒤에 두고 DB 작업만 `TransactionOperations`로 감싼다(`ArchitectureTest.noRedisCallsInTransactionalMethods`). afterCommit의 Redis 호출도 연결을 쥔 채 실행되므로, 공개 경로는 실행기로 넘긴다(인증 메일 발급). 남은 afterCommit 호출(Refresh 일괄 삭제, 시도 기록 초기화)의 한계는 `docs/auth.md`.
+- **Redis 호출은 DB 트랜잭션 밖에서** 한다. 트랜잭션은 시작할 때 DB 연결을 잡고 afterCommit까지 놓지 않으므로(Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃(`spring.data.redis.timeout`) 동안 연결을 쥐어 Redis를 쓰지 않는 API까지 연결 풀에서 기다린다. Redis 호출은 콜백 앞뒤에 두고 DB 작업만 `TransactionOperations`로 감싼다(`ArchitectureTest.noRedisCallsInTransactionalMethods`). afterCommit의 Redis 호출도 연결을 쥔 채 실행되므로, 공개 경로는 실행기로 넘긴다(인증 메일 발급). 남은 afterCommit 호출(Refresh 일괄 삭제, 시도 기록 초기화)의 한계는 `docs/auth.md`.
 - 허용(fail-open)할 때는 예외를 삼키고 로그를 남긴다. 새 코드는 Redis 접근 실패(`DataAccessException`)만 잡고 warn으로 남긴다(`RateLimiter`, `PostViewRepository`). 넓게 잡으면 버그도 숨긴다(기존 `EmailVerificationService`는 커밋 후 처리라 `RuntimeException`을 잡고 error로 남긴다).
 - 허용·실패와 관계없이 **응답으로 계정 존재를 드러내지 않는다**(장애 중에도 가입 여부와 무관하게 같은 응답).
 
