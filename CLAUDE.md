@@ -130,6 +130,7 @@ com.devterse.terselog
     - `controllersUseResponseDtoStatus`: `@RestController`는 `ResponseEntity`의 메서드(`ok()`·`status()` 등)를 직접 호출하지 않는다(HTTP 상태는 `ResponseDto.toResponseEntity()`가 응답 코드에서 정한다).
     - `noStringQueries`: Spring Data `@Query`(JPQL·네이티브 문자열 쿼리) 금지(아래 "엔티티 / JPA"의 문자열 쿼리 금지 규칙).
     - `noLockAnnotation`: Spring Data `@Lock` 금지(락 쿼리는 QueryDSL `setLockMode`, 같은 규칙).
+    - `noRedisCallsInTransactionalMethods`: `@Transactional` 메서드(클래스 수준 포함)와 그 메서드가 부르는 같은 클래스의 private 메서드(람다 본문 포함)에서 Redis 접근 클래스(`org.springframework.data.redis`에 직접 의존하는 클래스, `*RateLimiter`) 호출 금지("Redis 장애 정책"의 트랜잭션 밖 규칙). 사각지대(메서드 참조, 익명 클래스·afterCommit, 이벤트 리스너·다른 빈을 거친 호출, `@Transactional`이 없는 메서드의 `TransactionOperations` 콜백)는 사람이 확인한다.
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
@@ -216,11 +217,12 @@ com.devterse.terselog
 - 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 QueryDSL 원자 UPDATE로 바꾼다(`PostRepositoryImpl`). 대기 중인 자식 INSERT/DELETE가 있으면 실행 전 `em.flush()`, 실행 후 영속성 컨텍스트가 낡지 않게 `em.clear()`를 명시한다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 QueryDSL 스칼라 락 쿼리(`lockById`, `setLockMode(PESSIMISTIC_WRITE)` → `FOR UPDATE`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserService.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
-- **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 DB 작업·락 **전에** `check()`를 부른다(상세 `docs/post.md`).
+- **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 **트랜잭션 밖에서 먼저** `check()`를 부르고 DB 작업만 `TransactionOperations`로 감싼다(상세 `docs/post.md`, "Redis 장애 정책").
 - 목록에 하위 개수가 필요하면 항목마다 COUNT하지 말고 페이지의 ID로 GROUP BY 한 번에 센다(`CommentRepository.countRepliesByParentIds`).
 - 검색·정렬 조건은 enum 상수가 QueryDSL 경로를 갖는다(`PostSortType.toOrder()`, `PostSearchType.contains()`). 새 기준은 상수만 추가한다.
 - 등록에서 로그인 회원 엔티티가 필요하면 `userRepository.getReferenceById(SecurityUtil.getLoginUserId())`로 참조만 쓴다(JWT 필터가 존재·탈퇴·tokenVersion을 이미 확인).
 - 서비스: 조회는 `@Transactional(readOnly = true)`, 변경은 `@Transactional`을 쓴다. **readOnly 안에서 엔티티를 변경하면 반영되지 않는다.** readOnly 때문에 MariaDB 드라이버가 연결 읽기 전용 전환 SET을 보내는 비용은 드라이버 속성 `readOnlyPropagatesToServer=false`로 없앴으므로(대가: 서버 쪽 READ ONLY 강제 없음, `docs/environment.md` "DB 접속 옵션") 성능을 이유로 readOnly를 빼지 않는다. 대신 readOnly 트랜잭션 안에서 쓰기 쿼리(QueryDSL UPDATE/DELETE 등)를 부르지 않는다(DB가 거부하지 않는다).
+- **외부 I/O(Redis·메일)와 bcrypt는 트랜잭션 밖에서** 한다(트랜잭션은 DB 연결을 쥐고 있으므로). 이런 호출이 섞인 메서드는 `@Transactional`을 떼고 DB 작업만 `TransactionOperations`(Boot `transactionTemplate` 빈) 콜백으로 감싼다. 확인을 밖에서 하고 변경을 안에서 하면 안에서 다시 읽어 `@Version`을 비교한다(`CredentialService`, 다르면 409 `1003`). 조회 readOnly 규칙의 예외: 프로젝션 조회 한 번 + Redis인 `PostService.get`은 트랜잭션을 걸지 않는다(`docs/post.md` "조회수").
 - 같은 클래스 안에서 호출하면 `@Transactional`/`@Async` 프록시가 적용되지 않는다.
 - `spring.jpa.open-in-view=false`: 엔티티 → DTO 변환은 반드시 서비스 트랜잭션 안에서 끝낸다.
 - 응답 DTO가 LAZY 연관관계에 접근하면 조회 쿼리에서 fetch join 등으로 N+1을 막는다. 컬렉션 fetch join과 페이징은 함께 쓰지 않는다. `User.roles`(EAGER `@ElementCollection`)는 `hibernate.default_batch_fetch_size=100`으로 IN 쿼리 한 번에 읽는다.
@@ -262,6 +264,7 @@ com.devterse.terselog
 | 조회수 중복 방지·증가분 버퍼(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다. 반영(flush) 실패는 다음 주기에 재시도하고, Redis 재시작·유실 시 반영 전 증가분(최대 반영 주기분)은 사라진다(조회수는 표시용 값이라 정확성보다 가용성) |
 
 - 새 기능은 이 원칙으로 분류해 위 표에 넣는다. `RateLimiter`는 fail-open이므로, 실패해야 하는 보안 제한(무차별 대입 방지 등)에는 그대로 쓰지 않는다.
+- **Redis 호출은 DB 트랜잭션 밖에서** 한다. 트랜잭션은 시작할 때 DB 연결을 잡고 afterCommit까지 놓지 않으므로(Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃(3s) 동안 연결을 쥐어 Redis를 쓰지 않는 API까지 연결 풀에서 기다린다. Redis 호출은 콜백 앞뒤에 두고 DB 작업만 `TransactionOperations`로 감싼다(`ArchitectureTest.noRedisCallsInTransactionalMethods`). afterCommit의 Redis 호출도 연결을 쥔 채 실행되므로, 공개 경로는 실행기로 넘긴다(인증 메일 발급). 남은 afterCommit 호출(Refresh 일괄 삭제, 시도 기록 초기화)의 한계는 `docs/auth.md`.
 - 허용(fail-open)할 때는 예외를 삼키고 로그를 남긴다. 새 코드는 Redis 접근 실패(`DataAccessException`)만 잡고 warn으로 남긴다(`RateLimiter`, `PostViewRepository`). 넓게 잡으면 버그도 숨긴다(기존 `EmailVerificationService`는 커밋 후 처리라 `RuntimeException`을 잡고 error로 남긴다).
 - 허용·실패와 관계없이 **응답으로 계정 존재를 드러내지 않는다**(장애 중에도 가입 여부와 무관하게 같은 응답).
 
