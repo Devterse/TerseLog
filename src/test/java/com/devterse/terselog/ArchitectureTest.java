@@ -207,11 +207,13 @@ class ArchitectureTest {
      * (Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃 동안 연결을 쥐어 Redis를 쓰지 않는 API까지
      * 연결 풀에서 기다린다. Redis 호출은 트랜잭션 밖에서 하고 DB 작업만 {@code TransactionOperations}로 감싼다. 동결하지 않는다.
      * <ul>
-     *   <li>대상: {@code @Transactional} 메서드(클래스에 붙은 경우 포함)와, 그 메서드가 부르는 같은 클래스의 private 메서드(이어서 부르는 private 메서드까지)</li>
+     *   <li>대상: Spring {@code @Transactional} 메서드(클래스에 붙은 경우 포함)와, 그 메서드가 부르는 같은 클래스의 private 메서드(이어서 부르는 private 메서드까지)</li>
      *   <li>Redis 접근 클래스: {@code org.springframework.data.redis}에 직접 의존하는 클래스(또는 그 패키지의 클래스 자체), 이름이 {@code *RateLimiter}인 클래스</li>
      *   <li>람다 본문의 호출은 람다를 선언한 메서드의 호출로 잡힌다(ArchUnit 1.5에서 확인). 메서드 참조({@code this::issueAndSend})는 따라가지 않는다</li>
      *   <li>사각지대(잡지 못함): 메서드 참조, 익명 클래스 본문(afterCommit의 {@code TransactionSynchronization} 포함), 이벤트 리스너를 거친 호출,
-     *       다른 빈(서비스)의 public 메서드를 거친 호출, {@code @Transactional}이 없는 메서드 안의 {@code TransactionOperations} 콜백.
+     *       다른 빈(서비스)의 public 메서드를 거친 호출, 같은 클래스의 private이 아닌 메서드를 거친 호출(프록시를 거치지 않아 같은 트랜잭션에서
+     *       실행되지만 이 규칙은 private 메서드만 따라간다), {@code @Transactional}이 없는 메서드 안의 {@code TransactionOperations} 콜백,
+     *       {@code jakarta.transaction.Transactional}이나 메타 어노테이션으로 건 트랜잭션(이 규칙은 Spring {@code @Transactional}이 직접 붙은 경우만 본다).
      *       이런 경로는 사람이 확인한다</li>
      * </ul>
      */
