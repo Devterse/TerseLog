@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, 프록시·CORS 설정의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -23,6 +23,15 @@
 - `spring.datasource.hikari.data-source-properties.readOnlyPropagatesToServer=false`(공통, 모든 프로필): `@Transactional(readOnly = true)`에서 MariaDB Connector/J가 연결을 READ ONLY로 바꿨다 되돌리는 SET을 서버로 보내지 않는다. prod는 URL을 `SPRING_DATASOURCE_URL`로 통째로 받으므로 URL 옵션이 아니라 드라이버 속성으로 준다.
   - 이유: 기본값이면 readOnly 요청마다 SET 2번이 더해진다. 목록 1페이지 500건에서 SET(`Com_set_option`) 2000 → 1000(요청당 4 → 2), 처리량 1,641 → 1,990 req/s(+21%, VU 50, 3회 중앙값).
   - 대가: 서버 쪽 READ ONLY 강제가 사라져 readOnly 트랜잭션에서 실수로 쓰기 쿼리를 보내도 DB가 거부하지 않는다. Hibernate의 readOnly(플러시 안 함, 엔티티 변경 미반영)는 그대로다.
+
+## Redis 접속 옵션
+- `spring.data.redis.timeout=1s`(읽기), `spring.data.redis.connect-timeout=1s`(연결, 기본은 Jedis 2s), `spring.data.redis.jedis.pool.max-active=32`·`max-idle=32`, `max-wait=200ms`(공통, 모든 프로필).
+  - 이유: Redis가 응답하지 않으면 Redis를 쓰는 요청은 타임아웃까지 기다린다. 기본값(타임아웃 3s, 풀 8개, 풀 대기 무제한)에서는 풀 차례를 기다리는 시간까지 쌓여, 무응답 가짜 Redis에 게시글 조회 30건을 동시에 보내면 최대 12.85초가 걸렸다. 위 설정에서는 최대 1.75초다(설정 파일로 기동, 3회 중앙값). 모두 200(조회수만 안 올림).
+  - 풀 크기: 풀을 8개로 둔 채 대기 상한(200ms)만 두면 평소 부하(VU 100, 조회마다 Redis 기록)에서도 풀이 바닥나 Redis 실패가 11건 났다(fail-open이라 HTTP는 200, 조회수만 빠짐). 32·64개는 0건이라 32로 둔다.
+  - 타임아웃 값: 평소 Redis 지연은 최대 1ms(로컬 `redis-cli --latency-history`)다. 500ms로 줄여도 장애 중 최대 지연은 1.68초로 거의 같아, 일시 지연에 여유가 큰 1s를 쓴다.
+  - 남는 한계(장애 중): Redis 호출 1번이 타임아웃 1번(약 1s)만큼 요청 스레드를 잡는다(빠른 실패가 아님). Jedis는 새 연결의 초기 명령(`CLIENT SETINFO`)이 시간 초과되면 그 자리에서 실패하므로 실제 명령은 보내지 않는다(Jedis·Spring 계층 재현으로 확인: 호출당 1.01~1.10s). 측정 최대 1.75s와의 차이(약 0.65s)는 원인 미확인이다.
+  - Redis를 차례로 여러 번 부르는 허용(fail-open) 경로는 호출 수만큼 쌓인다. 예: 비밀번호 재설정 요청·인증 메일 재발송은 횟수 제한 2번 + 토큰 저장 1번이라 가입된 이메일이면 약 3s다(`docs/auth.md`).
+  - 풀 대기 상한(200ms)은 새 실패 경로이기도 하다. 평소 순간 폭주로 풀 32개가 모두 쓰이면 조회수 같은 허용 경로는 조회수만 빠지지만, 실패해야 하는(fail-closed) 경로(로그인 잠금, Refresh, 업로드 한도)는 500이 된다. VU 100 측정에서는 0건이었다.
 
 ## 프록시와 실제 IP
 - prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
