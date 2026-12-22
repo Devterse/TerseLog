@@ -28,7 +28,8 @@
   - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
   - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
   - 반영(`PostViewCountFlusher`): `app.post.view-flush-interval`(기본 10s, 이전 반영이 끝난 뒤부터) 마다 dirty에서 `app.post.view-flush-batch-size`(100)개 글을 SPOP하고 각 증가분을 GET + DEL하는 Lua로 원자적으로 꺼낸 뒤, 한 트랜잭션에서 id 오름차순으로 `view_cnt = view_cnt + delta` 원자 UPDATE를 한다(`PostRepository.addViewCount`). 꺼낸 배치가 가득 차면 다음 배치를 이어서 꺼낸다. 앱 종료 때(`SmartLifecycle` stop, phase 1: 웹 서버가 멈춘 뒤, Redis 연결이 멈추기 전) 한 번 더 반영한다(best effort). 끄는 설정은 없다.
-- 처리 순서(`PostService.get`, `readOnly` 트랜잭션, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → `recordView`.
+- 처리 순서(`PostService.get`, **트랜잭션 없음**, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → `recordView` → `withViewCnt`.
+  - 트랜잭션을 걸지 않는 이유(조회 readOnly 규칙의 예외): 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않는다. 그 안에서 `recordView`를 부르면 Redis가 응답하지 않을 때 타임아웃(`spring.data.redis.timeout`, 3s) 동안 연결을 쥐어, 동시 조회가 연결 풀을 채우고 Redis를 쓰지 않는 API까지 기다린다(재현: Redis 일시정지 + 조회 30건 동시 → `GET /boards` 0.12s → 8.5s). 프로젝션 조회 한 번뿐이라 리포지토리 호출이 연결을 잡았다 바로 돌려준다.
 - 응답 `viewCnt` = **DB에서 읽은 값 + 그 글의 아직 반영되지 않은 증가분**(첫 조회면 이번 조회 포함, 중복 조회여도 같은 스크립트가 읽어 더한다). 반영이 DB 읽기와 Redis 호출 사이에 끝나면 그 반영분이 이 응답에서 빠질 수 있다(일시적으로 적게 보일 뿐 많게 보이지는 않는다: 반영은 Redis에서 꺼낸 뒤 DB에 더하므로 같은 증가분이 양쪽에 동시에 잡히지 않는다).
 - 목록(`viewCnt`)은 DB 값만 쓰므로 최대 반영 주기만큼 늦다.
 - 정확성:
@@ -49,7 +50,7 @@
 
 ## 등록 횟수 제한(도배 방지)
 - 게시글·댓글(대댓글 포함) 등록은 회원별 고정 창으로 센다. 공통 도구 `common.ratelimit.RateLimiter`(Redis `rate:{key}`, Lua INCR + 첫 요청에만 PEXPIRE)를 각 도메인의 `PostCreateRateLimiter`·`CommentCreateRateLimiter`(설정 `app.post|comment.create-rate-limit`·`-rate-window`, 기본 1분 10개)가 감싼다.
-- 서비스가 DB 작업·게시글 락 **전에** `check(userId)`를 부른다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다.
+- 서비스가 **트랜잭션 밖에서 먼저** `check(userId)`를 부르고, DB 작업(게시판 확인·게시글 락·저장)만 `TransactionOperations`로 감싼다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게, `CLAUDE.md` "Redis 장애 정책"). 댓글 등록은 콜백의 첫 줄이 게시글 행 락(`lockById`)이다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다.
 - Redis 오류 시에는 허용한다(fail-open). 새 등록 API에 제한이 필요하면 같은 방식으로 도메인 래퍼를 둔다.
 
 ## 게시글 삭제

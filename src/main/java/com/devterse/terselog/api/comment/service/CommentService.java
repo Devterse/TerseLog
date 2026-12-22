@@ -17,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.Map;
 
@@ -28,6 +29,8 @@ public class CommentService {
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     private final CommentCreateRateLimiter commentCreateRateLimiter;
+    // Redis 호출이 있는 메서드에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
+    private final TransactionOperations transaction;
 
     /*부모 댓글 페이징 조회*/
     @Transactional(readOnly = true)
@@ -54,10 +57,15 @@ public class CommentService {
     }
 
     /*댓글 등록*/
-    @Transactional
+    //횟수 제한(Redis)은 트랜잭션 밖에서 먼저 센다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). DB 작업만 트랜잭션으로 감싼다
     public Long addComment(Long postId, CommentCreate request) {
         Long userId = SecurityUtil.getLoginUserId();
-        commentCreateRateLimiter.check(userId);   // 게시글 행 락·DB 작업 전에 센다
+        commentCreateRateLimiter.check(userId);
+        return transaction.execute(status -> saveComment(postId, userId, request));
+    }
+
+    //addComment의 트랜잭션 안에서만 부른다
+    private Long saveComment(Long postId, Long userId, CommentCreate request) {
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
         // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다. 엔티티는 필요 없으므로 락만 잡는다
         postRepository.lockById(postId).orElseThrow(PostException::notFound);

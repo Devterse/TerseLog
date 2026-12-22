@@ -22,6 +22,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.Collections;
 import java.util.List;
@@ -32,40 +33,47 @@ import java.util.TreeSet;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ApplicationEventPublisher eventPublisher;
     private final UserJoinRateLimiter joinRateLimiter;
+    // Redis 호출이 있는 메서드(join)에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
+    private final TransactionOperations transaction;
 
     //사용자 가입
-    @Transactional
+    //횟수 제한(Redis)은 트랜잭션 밖에서 DB 조회 전에 센다(중복 확인으로 아이디·이메일을 대량 조회하지 못하게, Redis 장애 때 DB 연결을 쥔 채 기다리지 않게).
+    //bcrypt 해시도 트랜잭션 밖에서 만든다(연결을 쥐는 시간을 줄인다). 중복 확인·저장·이벤트 발행만 트랜잭션으로 감싼다
+    //(UserJoinedEvent 리스너는 이 트랜잭션 안에서 실행돼야 한다, MANDATORY)
     public Long join(UserJoin request, String clientIp) {
-        joinRateLimiter.check(clientIp);   // DB 조회 전에 센다(중복 확인으로 아이디·이메일을 대량 조회하지 못하게)
-        if (userRepository.existsByUsername(request.getUsername()) || userRepository.existsByEmail(request.getEmail())) {
-            throw UserException.duplicate();
-        }
-        if (userRepository.existsByNickname(request.getNickname())) {
-            throw UserException.nicknameDuplicate();
-        }
+        joinRateLimiter.check(clientIp);
+        String encodedPassword = passwordEncoder.encode(request.getPassword());
+        return transaction.execute(status -> {
+            if (userRepository.existsByUsername(request.getUsername()) || userRepository.existsByEmail(request.getEmail())) {
+                throw UserException.duplicate();
+            }
+            if (userRepository.existsByNickname(request.getNickname())) {
+                throw UserException.nicknameDuplicate();
+            }
 
-        User user = User.builder()
-                .username(request.getUsername())
-                .email(request.getEmail())
-                .nickname(request.getNickname())
-                .password(passwordEncoder.encode(request.getPassword()))
-                .roles(Collections.singleton(Role.USER))
-                .emailVerified(false)
-                .build();
-        userRepository.save(user);
-        // 인증 메일 발송(또는 인증을 요구하지 않는 설정이면 바로 인증 처리)은 auth가 이 이벤트를 받아 한다
-        eventPublisher.publishEvent(new UserJoinedEvent(user.getId(), user.getEmail()));
-        return user.getId();
+            User user = User.builder()
+                    .username(request.getUsername())
+                    .email(request.getEmail())
+                    .nickname(request.getNickname())
+                    .password(encodedPassword)
+                    .roles(Collections.singleton(Role.USER))
+                    .emailVerified(false)
+                    .build();
+            userRepository.save(user);
+            // 인증 메일 발송(또는 인증을 요구하지 않는 설정이면 바로 인증 처리)은 auth가 이 이벤트를 받아 한다
+            eventPublisher.publishEvent(new UserJoinedEvent(user.getId(), user.getEmail()));
+            return user.getId();
+        });
     }
 
     //사용자 조회 (본인 또는 관리자. 이메일·권한이 포함되므로 타인은 조회할 수 없다)
+    @Transactional(readOnly = true)
     public UserResponse getUserById(Long id) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
             throw CustomException.of(SecurityCode.ACCESS_DENIED);
@@ -74,6 +82,7 @@ public class UserService {
     }
 
     //사용자 목록 조회 (ADMIN 전용은 SecurityConfig에서 막는다). 탈퇴(익명화) 회원은 제외한다
+    @Transactional(readOnly = true)
     public Page<UserResponse> getAllUsers(Pageable pageable) {
         return userRepository.findAllByDeletedFalseOrderByIdAsc(pageable).map(UserResponse::of);
     }
@@ -119,6 +128,7 @@ public class UserService {
         user.changeNickname(request.getNickname());
     }
 
+    @Transactional(readOnly = true)
     public UserResponse getCurrentUser() {
         return UserResponse.of(findUser(SecurityUtil.getLoginUserId()));
     }

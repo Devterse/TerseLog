@@ -21,6 +21,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -60,7 +61,7 @@ class PasswordResetServiceTest {
     @BeforeEach
     void setUp() {
         service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter,
-                sessionRevocationService, attemptLimitRepository);
+                sessionRevocationService, attemptLimitRepository, TransactionOperations.withoutTransaction());
         user = User.builder().username("user1").email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
@@ -211,7 +212,7 @@ class PasswordResetServiceTest {
 
         assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
         assertThat(user.getPassword()).isEqualTo("enc");
-        verifyNoInteractions(passwordEncoder, sessionRevocationService);
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -221,7 +222,7 @@ class PasswordResetServiceTest {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
-        verify(passwordEncoder, never()).encode(eq("newpassword1"));
+        verifyNoInteractions(sessionRevocationService, attemptLimitRepository);
     }
 
     @Test
@@ -236,7 +237,7 @@ class PasswordResetServiceTest {
         assertThat(user.getTokenVersion()).isZero();
         assertThat(user.getPassword()).isEqualTo("enc");
         assertThat(user.isEmailVerified()).isFalse();
-        verifyNoInteractions(passwordEncoder, sessionRevocationService, attemptLimitRepository);
+        verifyNoInteractions(sessionRevocationService, attemptLimitRepository);
     }
 
     @Test

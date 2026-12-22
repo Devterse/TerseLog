@@ -6,6 +6,8 @@ import com.devterse.terselog.api.auth.dto.request.UserWithdraw;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository.AttemptResult;
+import com.devterse.terselog.api.common.constant.ResponseCode;
+import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.api.common.security.SecurityUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.exception.UserException;
@@ -15,7 +17,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+
+import java.util.Objects;
 
 /**
  * 자격 증명 관리: 비밀번호 변경, 계정(로그인 아이디·이메일) 변경, 탈퇴. 모두 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
@@ -33,47 +37,71 @@ public class CredentialService {
     private final SessionRevocationService sessionRevocationService;
     private final EmailVerificationService emailVerificationService;
     private final UserService userService;
+    // 현재 비밀번호 확인(Redis·bcrypt) 뒤의 변경만 트랜잭션으로 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
+    private final TransactionOperations transaction;
+
+    /*
+     * 비밀번호 변경·계정 변경은 탈퇴(withdraw)와 같이 현재 비밀번호 확인(시도 기록은 Redis, 비교는 bcrypt)을 트랜잭션 밖에서 끝내고,
+     * 변경만 트랜잭션에서 한다. 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않으므로, 안에서 Redis를 부르면 Redis 장애 때
+     * 타임아웃 동안 연결을 쥐고, bcrypt 비교 동안에도 연결을 쥔다.
+     * 확인에 쓴 회원(스냅샷)과 트랜잭션 안에서 다시 읽은 회원의 @Version이 다르면 그 사이 다른 변경(비밀번호·계정·탈퇴 등)이 있었으므로
+     * 409(1003)로 거부한다(확인한 비밀번호가 이미 바뀌었을 수 있다). 탈퇴했으면 다시 읽을 때 404다.
+     */
 
     //비밀번호 변경 (본인만)
-    @Transactional
     public void changePassword(Long id, PasswordChange request) {
         if (!SecurityUtil.isCurrentUser(id)) {
             throw AuthException.accessDenied();
         }
-        User user = userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
-        verifyCurrentPassword(user, request.getCurrentPassword());
+        User snapshot = userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
+        verifyCurrentPassword(snapshot, request.getCurrentPassword());
+        String encodedPassword = passwordEncoder.encode(request.getNewPassword());
 
-        user.changePassword(passwordEncoder.encode(request.getNewPassword()));
-        // 기존 세션을 모두 끊는다: Access Token은 버전 불일치로, Refresh Token은 일괄 삭제로 무효화한다.
-        // 일괄 삭제는 커밋 후에 실행하므로 롤백(@Version 충돌 등)되면 세션이 끊기지 않는다.
-        // 커밋과 일괄 삭제 사이에 /refresh로 새로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
-        // 회원 정보 수정과 동시에 실행되면 User의 @Version으로 한쪽이 409가 되어 password·tokenVersion이 덮어써지지 않는다.
-        user.increaseTokenVersion();
-        sessionRevocationService.deleteRefreshTokensAfterCommit(id);
+        transaction.executeWithoutResult(status -> {
+            User user = findUnchanged(snapshot);
+            user.changePassword(encodedPassword);
+            // 기존 세션을 모두 끊는다: Access Token은 버전 불일치로, Refresh Token은 일괄 삭제로 무효화한다.
+            // 일괄 삭제는 커밋 후에 실행하므로 롤백(@Version 충돌 등)되면 세션이 끊기지 않는다.
+            // 커밋과 일괄 삭제 사이에 /refresh로 새로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
+            // 회원 정보 수정과 동시에 실행되면 User의 @Version으로 한쪽이 409가 되어 password·tokenVersion이 덮어써지지 않는다.
+            user.increaseTokenVersion();
+            sessionRevocationService.deleteRefreshTokensAfterCommit(id);
+        });
     }
 
     //계정(로그인 아이디·이메일) 변경 (본인 또는 관리자)
     //탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게, 요청한 사람(호출자)의 현재 비밀번호를 확인한다.
     //관리자가 타인의 계정을 바꿀 때는 대상의 비밀번호를 모르므로 관리자 자신의 비밀번호를 확인한다.
     //세션은 끊지 않는다: 인증은 userId로 하므로(username은 인증 조회에 쓰지 않음) 기존 토큰이 계속 유효해도 문제가 없다.
-    @Transactional
     public void changeAccount(Long id, AccountChange request) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
             throw AuthException.accessDenied();
         }
         Long actorId = SecurityUtil.getLoginUserId();
-        User actor = userRepository.findByIdAndDeletedFalse(actorId).orElseThrow(UserException::notFound);
-        verifyCurrentPassword(actor, request.getCurrentPassword());
+        User actorSnapshot = userRepository.findByIdAndDeletedFalse(actorId).orElseThrow(UserException::notFound);
+        verifyCurrentPassword(actorSnapshot, request.getCurrentPassword());
 
-        User user = actorId.equals(id) ? actor : userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
-        if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
-                || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
-            throw UserException.duplicate();
+        transaction.executeWithoutResult(status -> {
+            User actor = findUnchanged(actorSnapshot);
+            User user = actorId.equals(id) ? actor : userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
+            if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
+                    || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
+                throw UserException.duplicate();
+            }
+            if (user.changeAccount(request.getUsername(), request.getEmail())) {
+                // 새 이메일은 확인하지 않았으므로 다시 인증받게 한다(현재 세션은 유지, 다음 로그인부터 인증 필요)
+                emailVerificationService.onEmailChanged(user);
+            }
+        });
+    }
+
+    // 트랜잭션 안에서 회원을 다시 읽는다. 탈퇴했으면 404, 비밀번호 확인에 쓴 스냅샷 뒤에 바뀌었으면 409(1003)
+    private User findUnchanged(User snapshot) {
+        User fresh = userRepository.findByIdAndDeletedFalse(snapshot.getId()).orElseThrow(UserException::notFound);
+        if (!Objects.equals(snapshot.getVersion(), fresh.getVersion())) {
+            throw CustomException.of(ResponseCode.DATA_CONFLICT);
         }
-        if (user.changeAccount(request.getUsername(), request.getEmail())) {
-            // 새 이메일은 확인하지 않았으므로 다시 인증받게 한다(현재 세션은 유지, 다음 로그인부터 인증 필요)
-            emailVerificationService.onEmailChanged(user);
-        }
+        return fresh;
     }
 
     /**

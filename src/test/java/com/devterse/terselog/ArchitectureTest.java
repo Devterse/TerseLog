@@ -6,6 +6,8 @@ import com.devterse.terselog.api.post.repository.PostRepository;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.JavaParameterizedType;
 import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -23,11 +25,14 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.belongToAnyOf;
@@ -46,7 +51,7 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
  * CLAUDE.md "패키지 구조 규칙"과 "자동 검사와 예외"의 규칙을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
  * <ul>
  *   <li>패키지 구조: 소속, 계층 방향, 도메인 패키지 순환, 엔티티 → DTO 금지</li>
- *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}(상태는 {@code ResponseDto.toResponseEntity()}로만), 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL)</li>
+ *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}(상태는 {@code ResponseDto.toResponseEntity()}로만), 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL), 트랜잭션 안 Redis 호출 금지</li>
  * </ul>
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
@@ -60,6 +65,7 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 class ArchitectureTest {
 
     private static final String API = "com.devterse.terselog.api.";
+    private static final String REDIS_PACKAGE = "org.springframework.data.redis";
     /** 계층표의 패키지(CLAUDE.md "패키지 구조 규칙"). 새 도메인은 여기와 아래 whereLayer 규칙에 함께 추가한다. */
     private static final List<String> LAYERS =
             List.of("config", "comment", "post", "image", "board", "auth", "user", "common");
@@ -195,6 +201,66 @@ class ArchitectureTest {
                     .should().callCodeUnitWhere(target(owner(
                             DescribedPredicate.describe("ResponseEntity", (JavaClass c) -> c.isEquivalentTo(ResponseEntity.class)))))
                     .as("컨트롤러는 ResponseEntity를 직접 만들지 않는다(HTTP 상태는 응답 코드에서, ResponseDto.toResponseEntity)");
+
+    /**
+     * DB 트랜잭션 안에서 Redis를 부르지 않는다(CLAUDE.md "Redis 장애 정책"). 트랜잭션은 시작할 때 DB 연결을 잡고 afterCommit까지 놓지 않으므로
+     * (Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃 동안 연결을 쥐어 Redis를 쓰지 않는 API까지
+     * 연결 풀에서 기다린다. Redis 호출은 트랜잭션 밖에서 하고 DB 작업만 {@code TransactionOperations}로 감싼다. 동결하지 않는다.
+     * <ul>
+     *   <li>대상: {@code @Transactional} 메서드(클래스에 붙은 경우 포함)와, 그 메서드가 부르는 같은 클래스의 private 메서드(이어서 부르는 private 메서드까지)</li>
+     *   <li>Redis 접근 클래스: {@code org.springframework.data.redis}에 직접 의존하는 클래스(또는 그 패키지의 클래스 자체), 이름이 {@code *RateLimiter}인 클래스</li>
+     *   <li>람다 본문의 호출은 람다를 선언한 메서드의 호출로 잡힌다(ArchUnit 1.5에서 확인). 메서드 참조({@code this::issueAndSend})는 따라가지 않는다</li>
+     *   <li>사각지대(잡지 못함): 메서드 참조, 익명 클래스 본문(afterCommit의 {@code TransactionSynchronization} 포함), 이벤트 리스너를 거친 호출,
+     *       다른 빈(서비스)의 public 메서드를 거친 호출, {@code @Transactional}이 없는 메서드 안의 {@code TransactionOperations} 콜백.
+     *       이런 경로는 사람이 확인한다</li>
+     * </ul>
+     */
+    @ArchTest
+    static final ArchRule noRedisCallsInTransactionalMethods =
+            methods().that(isTransactional())
+                    .should(notCallRedisAccessClasses())
+                    .as("DB 트랜잭션(@Transactional) 안에서 Redis 접근 클래스를 부르지 않는다(트랜잭션 밖에서 부르고 DB 작업만 TransactionOperations로 감싼다)");
+
+    private static DescribedPredicate<JavaMethod> isTransactional() {
+        return DescribedPredicate.describe("@Transactional 메서드(클래스 수준 포함)",
+                method -> method.isAnnotatedWith(Transactional.class) || method.getOwner().isAnnotatedWith(Transactional.class));
+    }
+
+    private static ArchCondition<JavaMethod> notCallRedisAccessClasses() {
+        return new ArchCondition<>("Redis 접근 클래스를 직접(같은 클래스의 private 메서드를 거쳐서도) 부르지 않는다") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                checkCalls(method, method, new HashSet<>(), events);
+            }
+        };
+    }
+
+    // method(트랜잭션 메서드 또는 그 메서드가 부르는 같은 클래스의 private 메서드)의 호출을 확인한다. visited로 재귀 호출 반복을 막는다
+    private static void checkCalls(JavaMethod transactional, JavaMethod method, Set<JavaMethod> visited, ConditionEvents events) {
+        if (!visited.add(method)) {
+            return;
+        }
+        for (JavaMethodCall call : method.getMethodCallsFromSelf()) {
+            JavaClass target = call.getTargetOwner();
+            if (isRedisAccessClass(target)) {
+                events.add(SimpleConditionEvent.violated(transactional, transactional.getFullName()
+                        + " 트랜잭션 안에서 Redis 접근: " + call.getDescription()));
+                continue;
+            }
+            if (target.equals(method.getOwner())) {
+                call.getTarget().resolveMember()
+                        .filter(callee -> callee.getModifiers().contains(JavaModifier.PRIVATE))
+                        .ifPresent(callee -> checkCalls(transactional, callee, visited, events));
+            }
+        }
+    }
+
+    private static boolean isRedisAccessClass(JavaClass type) {
+        return type.getPackageName().startsWith(REDIS_PACKAGE)
+                || type.getSimpleName().endsWith("RateLimiter")
+                || type.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> dependency.getTargetClass().getPackageName().startsWith(REDIS_PACKAGE));
+    }
 
     private static DescribedPredicate<JavaClass> isController() {
         return DescribedPredicate.describe("@Controller 클래스",
