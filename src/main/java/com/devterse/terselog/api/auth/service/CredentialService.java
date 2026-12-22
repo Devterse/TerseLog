@@ -133,7 +133,8 @@ public class CredentialService {
      * <p>
      * 한도를 처음 넘으면 그 회원의 모든 세션을 끊는다. 토큰을 탈취한 쪽이 일부러 틀려 잠금을 유지하는 것을 막기 위해서다
      * (탈취자도 쫓겨나고, 본인은 다시 로그인한 뒤 잠금이 풀리면 바꿀 수 있다).
-     * 이 요청은 429 예외로 롤백되므로 세션 무효화는 별도 트랜잭션(REQUIRES_NEW)으로 먼저 커밋한다.
+     * 이 메서드는 트랜잭션 밖에서 불리고(호출부는 확인 뒤의 변경만 트랜잭션으로 감싼다), 세션 무효화는 별도 트랜잭션
+     * (SessionRevocationService의 REQUIRES_NEW)으로 실행해 이 요청이 429 예외로 끝나도 무효화는 커밋된다.
      * 무효화에 실패해도(동시 수정 충돌 등) Refresh Token만이라도 지우고 잠금 응답은 그대로 보낸다.
      */
     private void verifyCurrentPassword(User user, String currentPassword) {
