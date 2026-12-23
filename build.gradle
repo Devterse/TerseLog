@@ -73,6 +73,12 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 테스트 컨텍스트는 캐시에 남아 연결 풀을 계속 쥔다(Hikari 기본: 연결 10개를 미리 열어 유지). 컨텍스트가 15개쯤 쌓이면
+    // MariaDB max_connections(151, CI 서비스 컨테이너도 같음)를 넘어 다른 테스트가 Too many connections로 실패한다.
+    // 최대치(10)는 그대로 둬 동시성 테스트(PostConcurrencyDbTest 등 10스레드)는 그대로 돌고, 미리 여는 연결만 2개로 줄여
+    // 쉬는 컨텍스트가 10초 뒤 여분 연결을 돌려주게 한다(테스트 실행에만 적용, 운영 설정은 그대로)
+    systemProperty 'spring.datasource.hikari.minimum-idle', '2'
+    systemProperty 'spring.datasource.hikari.idle-timeout', '10000'   // ms(Hikari 속성은 Duration 표기를 받지 않는다)
     // 실패·skip 테스트를 콘솔에 보이고, 끝에 집계 한 줄을 남긴다(성공해도 테스트 수·skip 수를 확인할 수 있게)
     testLogging {
         events = ['failed', 'skipped']
