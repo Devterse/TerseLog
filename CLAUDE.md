@@ -153,7 +153,7 @@ com.devterse.terselog
 **URL**
 - `/api/v1` + **복수형 명사** 자원: `/boards`, `/posts/{postId}`, `/users/{id}`. 경로는 소문자이고 여러 단어는 하이픈으로 잇는다(`/password-reset`, `/email-verification`, `/logout-all`). JSON 필드는 camelCase다.
 - 경로는 **자원 식별**만 한다. 필터·검색·정렬·페이징은 쿼리 파라미터로 받는다(`?page=1&size=10`, page는 1부터).
-- 부모에 속한 컬렉션은 **`/부모/{id}/자식`** 으로 표현한다(`/boards/{boardId}/posts`, `/posts/{postId}/comments`, `/posts/{postId}/likes`). 중첩은 **두 단계까지**(`/posts/{postId}/comments/{commentId}/replies`)로 하고, 더 깊어지면 중간 자원 기준 URL을 새로 만든다.
+- 부모에 속한 컬렉션은 **`/부모/{id}/자식`** 으로 표현한다(`/boards/{boardId}/posts`, `/posts/{postId}/comments`). 중첩은 **두 단계까지**(`/posts/{postId}/comments/{commentId}/replies`)로 하고, 더 깊어지면 중간 자원 기준 URL을 새로 만든다.
 - 현재 로그인 사용자는 `/users/me`로 가리킨다.
 - 경로에 동사를 쓰지 않는다. 예외: 자원으로 표현할 수 없는 **행위**(로그인·로그아웃·토큰 갱신·일회용 토큰 확인)는 `POST /{자원}/{동사}`로 둔다(`/auth/login`, `/auth/refresh`, `/auth/password-reset/confirm`).
 - 예: 게시판별 글 목록·작성은 `GET/POST /api/v1/boards/{boardId}/posts`다(컨트롤러는 자원인 post 패키지의 `PostController`). `/api/v1/boards/**`는 ADMIN 전용 matcher가 있으므로 그 아래에 회원용 하위 자원을 추가하면 그 matcher보다 앞에 별도 matcher를 둔다.
