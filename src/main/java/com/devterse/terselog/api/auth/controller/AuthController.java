@@ -34,7 +34,7 @@ public class AuthController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest httpRequest, HttpServletResponse response) {
-        // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
+        // prod는 server.request.header.forwarded.strategy=web-server로 프록시 뒤의 실제 클라이언트 IP가 들어온다
         AuthResponse authResponse = authService.login(request, httpRequest.getRemoteAddr(), response);
         return ResponseDto.of(LOGIN_SUCCESS, authResponse).toResponseEntity();
     }
