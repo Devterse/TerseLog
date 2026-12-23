@@ -1,21 +1,21 @@
 package com.devterse.terselog.api.config;
 
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.util.FileSystemUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,24 +24,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 업로드 이미지 정적 제공(WebMvcConfig)의 캐시 헤더. 전체 컨텍스트를 띄우므로 로컬 MariaDB·Redis가 필요하다.
- * 업로드 폴더는 임시 폴더로 바꾼다.
+ * 설정을 바꾸지 않고 다른 MockMvc 테스트와 같은 컨텍스트를 쓴다(컨텍스트가 늘면 DB 연결 풀도 늘어 연결 상한을 넘는다).
+ * 캐시 기간은 기본값(1일)이고, 설정된 업로드 폴더에 만든 파일은 끝나고 지운다.
  */
-@SpringBootTest(properties = "app.image.cache-max-age=1d")
+@SpringBootTest
 @AutoConfigureMockMvc
 class ImageResourceCacheDbTest {
 
-    private static final Path UPLOAD_DIR = createTempDir();
-
     @Autowired MockMvc mockMvc;
+    @Value("${app.image.upload-dir}") String uploadDir;
 
-    @DynamicPropertySource
-    static void uploadDir(DynamicPropertyRegistry registry) {
-        registry.add("app.image.upload-dir", UPLOAD_DIR::toString);
-    }
+    private final List<Path> created = new ArrayList<>();
 
-    @AfterAll
-    static void deleteUploadDir() throws IOException {
-        FileSystemUtils.deleteRecursively(UPLOAD_DIR);
+    @AfterEach
+    void deleteFiles() throws IOException {
+        for (Path file : created) {
+            Files.deleteIfExists(file);
+        }
     }
 
     @Test
@@ -65,17 +64,11 @@ class ImageResourceCacheDbTest {
                 .andExpect(status().isNotModified());
     }
 
-    private static String storeImage() throws IOException {
+    private String storeImage() throws IOException {
         String name = UUID.randomUUID() + ".png";
-        Files.write(UPLOAD_DIR.resolve(name), new byte[]{(byte) 0x89, 'P', 'N', 'G'});
+        Path dir = Files.createDirectories(Path.of(uploadDir));
+        Path file = Files.write(dir.resolve(name), new byte[]{(byte) 0x89, 'P', 'N', 'G'});
+        created.add(file);
         return name;
-    }
-
-    private static Path createTempDir() {
-        try {
-            return Files.createTempDirectory("terselog-image-cache-test");
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
