@@ -22,6 +22,7 @@ class ProdEnvironmentValidatorTest {
                 .withProperty("spring.datasource.password", SECRET_VALUE)
                 .withProperty("spring.data.redis.host", "redis")
                 .withProperty("app.jwt.secret", SECRET_VALUE)
+                .withProperty("management.server.port", "8081")
                 .withProperty("app.email-verification.required", "false");   // 이메일 인증 검증은 아래 전용 테스트에서 본다
     }
 
@@ -65,6 +66,59 @@ class ProdEnvironmentValidatorTest {
                 .hasMessageContaining("JWT_SECRET")
                 .hasMessageNotContaining("SPRING_DATASOURCE_PASSWORD_RAW")
                 .hasMessageNotContaining("jdbc:mariadb");
+    }
+
+    @Test
+    @DisplayName("관리 포트 설정이 없으면 앱 포트와 같으므로 실패한다")
+    void managementPortMissing_fails() {
+        MockEnvironment noPort = new MockEnvironment()
+                .withProperty("spring.datasource.url", "jdbc:mariadb://db:3306/x")
+                .withProperty("spring.datasource.username", "user")
+                .withProperty("spring.datasource.password", SECRET_VALUE)
+                .withProperty("spring.data.redis.host", "redis")
+                .withProperty("app.jwt.secret", SECRET_VALUE)
+                .withProperty("app.email-verification.required", "false");
+
+        assertThatThrownBy(() -> validate(noPort)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("MANAGEMENT_SERVER_PORT");
+    }
+
+    @Test
+    @DisplayName("관리 포트가 8080이고 server.port 설정이 없으면(기본 8080) 실패한다")
+    void managementPortEqualsDefaultAppPort_fails() {
+        MockEnvironment env = fullEnv().withProperty("management.server.port", "8080");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("MANAGEMENT_SERVER_PORT");
+    }
+
+    @Test
+    @DisplayName("관리 포트와 앱 포트가 같으면 실패한다")
+    void managementPortEqualsAppPort_fails() {
+        MockEnvironment env = fullEnv()
+                .withProperty("server.port", "9000")
+                .withProperty("management.server.port", "9000");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("MANAGEMENT_SERVER_PORT");
+    }
+
+    @Test
+    @DisplayName("관리 포트가 -1(Actuator HTTP 끔)이면 통과한다")
+    void managementPortDisabled_passes() {
+        MockEnvironment env = fullEnv().withProperty("management.server.port", "-1");
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("관리 포트가 앱 포트와 다르면 통과한다")
+    void managementPortDifferent_passes() {
+        MockEnvironment env = fullEnv()
+                .withProperty("server.port", "9000")
+                .withProperty("management.server.port", "9001");
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
     }
 
     @ParameterizedTest

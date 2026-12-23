@@ -13,6 +13,7 @@
 | Cache | Redis (Jedis) — Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 버퍼 |
 | JSON | Jackson 3 |
 | API 문서 | springdoc-openapi 3.2 (Swagger UI) |
+| 모니터링 | Spring Boot Actuator (내부 전용 관리 포트: health·info·metrics) |
 | Test | JUnit 5, AssertJ, Mockito |
 
 ## 주요 기능
@@ -180,6 +181,7 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
 | `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
+| `MANAGEMENT_SERVER_PORT`, `MANAGEMENT_SERVER_ADDRESS` | X (Actuator 관리 포트, 기본 `8081`·`127.0.0.1`. 컨테이너는 주소를 `0.0.0.0`으로 바꾸고 호스트 `127.0.0.1`에만 publish. 앱 포트와 같으면 기동 실패, `docs/environment.md` "Actuator(관리 포트)") |
 
 ```bash
 java -jar build/libs/*.jar --spring.profiles.active=prod

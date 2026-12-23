@@ -2,6 +2,7 @@ package com.devterse.terselog.api.config;
 
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Profile;
@@ -74,6 +75,16 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         validateCorsOriginPatterns(binder);
         validatePasswordResetMail(binder);
         validateEmailVerificationMail(binder);
+        validateManagementPort(environment);
+    }
+
+    // SecurityConfig는 Actuator(health·info·metrics)를 인증 없이 연다. 관리 포트가 앱 포트와 같으면(설정이 없을 때 포함)
+    // 공개 경로(Caddy가 프록시하는 앱 포트)에서 metrics가 열리므로 기동을 막는다. 판정은 SecurityConfig의 EndpointRequest와 같은 Boot 기준을 쓴다
+    // (DISABLED = 음수 포트는 Actuator HTTP가 꺼져 공개될 것이 없으므로 허용한다)
+    private static void validateManagementPort(Environment environment) {
+        if (ManagementPortType.get(environment) == ManagementPortType.SAME) {
+            throw new IllegalStateException("MANAGEMENT_SERVER_PORT는 앱 포트(SERVER_PORT, 기본 8080)와 다른 값이어야 합니다(Actuator 비공개)");
+        }
     }
 
     // 인증을 요구하는데 메일을 보낼 수 없으면 새 회원이 아무도 로그인할 수 없으므로 기동을 막는다

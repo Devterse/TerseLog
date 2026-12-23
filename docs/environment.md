@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트)의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -41,3 +41,26 @@
 ## CORS 허용 Origin
 - 설정값 `app.cors.allowed-origin-patterns`(쉼표 구분)로 관리한다. 기본 프로필은 `localhost`/`127.0.0.1`, prod는 환경변수 `APP_CORS_ALLOWED_ORIGIN_PATTERNS`(비우면 브라우저 교차 출처 요청 불허, 모바일 앱은 Origin이 없어 무관).
 - credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다. prod는 호스트 와일드카드를 **맨 왼쪽 라벨에만** 허용하고, 그 오른쪽은 모두 와일드카드 없는 고정 라벨이 2개 이상이어야 한다. 어기면 기동 시 거부한다(`*`, `https://*`, `*:*`, `https://*.com`, `https://example.*`, `https://www.example.*`, `https://app.*.com` 거부, `https://*.example.com` 허용).
+
+## Actuator(관리 포트)
+- 모니터링(같은 서버의 TerseWatch)이 읽는 **내부 전용** 엔드포인트다. 공개 API가 아니므로 API 계약(springdoc)에 넣지 않는다.
+- 포트·주소: `management.server.port=8081`, `management.server.address=127.0.0.1`(공통). 앱 포트(8080)와 다른 관리 포트에서만 열리고, 앱 포트에는 `/actuator`가 없다(앱 포트로 요청하면 매핑이 없어 다른 경로처럼 인증 필요 401). Caddy는 관리 포트를 프록시하지 않는다.
+- 노출 엔드포인트: `health`, `info`, `metrics`(`management.endpoints.web.exposure.include`). `env`·`heapdump` 등은 비밀값·메모리가 드러나므로 열지 않는다(관리 포트에서도 401).
+  - `health`: `show-details=always`로 구성 요소(`db`·`redis`·`diskSpace`·`ssl`·`ping`, liveness/readiness)별 상태를 준다. 하나라도 DOWN이면 503. 메일 health는 끈다(`management.health.mail.enabled=false`): 조회마다 SMTP에 연결해 모니터링 주기마다 SMTP 연결이 생기고, 비동기 부가 경로인 메일 장애가 앱 전체 DOWN으로 보이기 때문이다.
+  - `info`: 빌드 정보(`build.group/artifact/name/version/time`, `build.gradle`의 `springBoot { buildInfo() }`). git 커밋 정보는 넣지 않았다(플러그인 필요).
+  - `metrics`: `hikaricp.connections.*`, `jvm.memory.*`, `jvm.gc.*`, `jvm.threads.live`, `process.uptime`, `http.server.requests` 등. `http.server.requests`의 퍼센타일(`http.server.requests.percentile`)은 켜지 않았다(404).
+- 보안: `SecurityConfig`가 Boot의 `EndpointRequest`로 위 세 엔드포인트의 GET만 `permitAll`한다. 관리 포트가 따로 있으면 `EndpointRequest`는 **관리 포트로 들어온 요청에만** 맞고 앱 포트 요청에는 맞지 않는다. 포트가 같아지면 앱 포트에서 metrics가 공개되므로 막는 장치를 둔다.
+  - Boot는 `management.server.address`가 설정된 채 관리 포트가 앱 포트와 같으면 기동을 거부한다(빈 값도 설정으로 본다, 실제 jar로 확인).
+  - prod는 `ProdEnvironmentValidator`가 관리 포트가 앱 포트와 같으면(관리 포트 설정이 없을 때 포함) 기동을 막는다(Boot의 `ManagementPortType` 판정, 음수 = Actuator HTTP 끔은 허용).
+- prod(컨테이너): 컨테이너 안에서는 루프백으로 받으면 호스트에서 닿지 않으므로 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0`으로 바꾸고, Docker Compose는 호스트의 `127.0.0.1`에만 publish한다(예: `127.0.0.1:8081:8081`). 관리 포트를 외부(`0.0.0.0`)에 publish하지 않는다. Docker의 publish는 ufw 같은 호스트 방화벽을 우회하므로 `127.0.0.1:` 접두사가 유일한 보호다(`"8081:8081"`로 쓰면 인증 없는 metrics·health 상세가 인터넷에 열린다). 컨테이너 안에서 `0.0.0.0`으로 열면 같은 Docker 네트워크의 다른 컨테이너(Caddy 등)도 `app:8081`에 닿으므로, health 상세(디스크 경로, Redis 버전)가 보이는 범위는 "같은 호스트와 그 Docker 네트워크"다.
+- 컨테이너 healthcheck는 전체 `health`가 아니라 `/actuator/health/liveness`로 한다. 전체 `health`는 DB·Redis가 DOWN이면 503이라, healthcheck에 쓰면 autoheal·`depends_on: service_healthy`와 엮일 때 Redis 장애가 앱 재시작·기동 대기로 번지고 fail-open 기능까지 막는다. 전체 `health`는 모니터링(TerseWatch)이 읽는다. 포트를 바꾸려면 `MANAGEMENT_SERVER_PORT`.
+- 로컬에서 앱을 여러 개 띄울 때: 관리 포트도 앱마다 다르게 준다(`--management.server.port=19081`, 필요 없으면 `-1`). 안 주면 모두 8081을 잡으려 해 두 번째 앱이 기동하지 못하고, `--server.port=8081`을 고르면 관리 포트와 같아져 Boot가 기동을 거부한다.
+- 테스트: `@SpringBootTest(webEnvironment = RANDOM_PORT)`는 Boot가 관리 포트를 임의 포트(0)로 바꾸므로 고정 8081을 잡지 않는다(`SpringBootTestRandomPortContextCustomizer`). MOCK 환경은 관리 서버를 띄우지 않는다.
+- TerseWatch 설정 예(`config.yaml`의 terselog 대상):
+  ```yaml
+  - name: terselog
+    type: http
+    http:
+      url: http://127.0.0.1:8081/actuator/health
+      actuator_base: http://127.0.0.1:8081/actuator
+  ```
