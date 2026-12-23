@@ -1,0 +1,33 @@
+# 의존성 업데이트 PR 자동 생성(Dependabot). PR마다 CI(테스트 + 실제 jar 기동 스모크)가 돌므로 통과한 것만 머지한다.
+# - 매주 월요일(UTC) 확인하고, 마이너·패치 업데이트는 하나의 PR로 묶는다(PR 수를 줄임).
+# - 메이저 업데이트(예: Spring Boot 4 → 5)는 깨지는 변경이 많아 따로 PR을 만들고, 내용을 확인한 뒤 머지한다.
+# - 보안 취약점 알림·보안 업데이트 PR은 이 파일과 별개로 저장소 Settings → Code security에서 켠다.
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+    groups:
+      gradle-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"

@@ -50,7 +50,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - 비밀번호 재설정 확인도 이메일 인증으로 본다(남이 내 이메일로 먼저 가입한 계정을 되찾는 경로).
 - `required=false`면 가입·이메일 변경 즉시 인증 처리하고 메일을 보내지 않는다. 관리자 부트스트랩은 인증된 상태로 만든다.
 - prod는 `required`(기본 true)면 SMTP·`APP_EMAIL_VERIFICATION_LINK_BASE`(https)·`APP_MAIL_FROM`이 없을 때 `ProdEnvironmentValidator`가 기동을 막는다.
-- 한계: 미인증 계정을 자동으로 지우지 않는다(이메일 선점은 재설정으로 되찾음).
+- 미인증 계정은 가입 뒤 `app.user.unverified-retention`(기본 7일)이 지나면 user의 `UnverifiedUserCleaner`가 지운다(`docs/user.md` "미인증 회원 정리"). 그 전의 이메일 선점은 재설정으로 되찾는다.
 
 ## 로그인 잠금
 - `AttemptLimitRepository`(비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지).
