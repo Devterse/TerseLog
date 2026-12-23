@@ -2,12 +2,12 @@ package com.devterse.terselog.api.board.dto.request;
 
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.entity.Board;
+import com.devterse.terselog.api.common.text.TextUtil;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 import lombok.Getter;
-import org.springframework.util.StringUtils;
 
 @Getter
 public class BoardEdit {
@@ -27,8 +27,8 @@ public class BoardEdit {
     @Builder
     public BoardEdit(String name, String description, BoardWritePermission writePermission) {
         // 앞뒤 공백만 다른 이름(" 공지"·"공지")이 따로 만들어지지 않게 검증·중복 확인 전에 공백을 지운다
-        this.name = StringUtils.trimWhitespace(name);
-        this.description = StringUtils.trimWhitespace(description);
+        this.name = TextUtil.strip(name);
+        this.description = TextUtil.strip(description);
         this.writePermission = writePermission;
     }
 }

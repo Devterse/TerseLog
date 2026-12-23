@@ -39,7 +39,7 @@ class ImageExceptionHandlerTest {
     void maxUploadSize_413() throws Exception {
         // when & then
         mockMvc.perform(post("/too-large"))
-                .andExpect(status().isPayloadTooLarge())
+                .andExpect(status().isContentTooLarge())
                 .andExpect(jsonPath("$.status").value(413))
                 .andExpect(jsonPath("$.code").value("i012"));
     }

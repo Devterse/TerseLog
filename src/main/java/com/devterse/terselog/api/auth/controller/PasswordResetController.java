@@ -36,7 +36,7 @@ public class PasswordResetController {
             + "가입 여부를 알려 주지 않도록 계정이 없어도 같은 200(a017)을 준다. 같은 IP·이메일의 요청이 많으면 429(a020), 메일 설정이 없으면 503(a021).")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> request(@Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
-        // prod는 forward-headers-strategy=native로 프록시 뒤의 실제 클라이언트 IP가 들어온다
+        // prod는 server.request.header.forwarded.strategy=web-server로 프록시 뒤의 실제 클라이언트 IP가 들어온다
         passwordResetService.request(request.getEmail(), httpRequest.getRemoteAddr());
         return ResponseDto.of(PASSWORD_RESET_REQUESTED).toResponseEntity();
     }

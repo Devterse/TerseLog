@@ -43,7 +43,7 @@ public class PostController {
     @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다.")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId, HttpServletRequest request) {
-        // 비로그인 조회자 구분용. 프록시 뒤라면 server.forward-headers-strategy 설정이 있어야 실제 클라이언트 IP가 된다
+        // 비로그인 조회자 구분용. 프록시 뒤라면 server.request.header.forwarded.strategy 설정이 있어야 실제 클라이언트 IP가 된다
         return ResponseDto.of(POST_RETRIEVED, postService.get(postId, request.getRemoteAddr())).toResponseEntity();
     }
 

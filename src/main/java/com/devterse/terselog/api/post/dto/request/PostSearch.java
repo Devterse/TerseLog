@@ -1,11 +1,11 @@
 package com.devterse.terselog.api.post.dto.request;
 
+import com.devterse.terselog.api.common.text.TextUtil;
 import com.devterse.terselog.api.post.constants.PostSearchType;
 import com.devterse.terselog.api.post.constants.PostSortType;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 import lombok.Getter;
-import org.springframework.util.StringUtils;
 
 import java.util.Optional;
 
@@ -24,7 +24,7 @@ public class PostSearch  {
     public PostSearch(PostSearchType searchType, String keyValue, PostSortType sortType) {
         this.searchType = searchType;
         // 앞뒤 공백은 검색어가 아니다. 공백만이면 ""가 되어 검색 조건 없이 조회한다(@Size는 지운 뒤 값에 적용)
-        this.keyValue = StringUtils.trimWhitespace(keyValue);
+        this.keyValue = TextUtil.strip(keyValue);
         this.sortType = Optional.ofNullable(sortType).orElse(PostSortType.RECENT);
     }
 }
