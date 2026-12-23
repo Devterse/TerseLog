@@ -42,7 +42,7 @@ class AuthorExposureTest {
 
     private void assertOnlyIdAndNickname(JsonNode user) {
         assertThat(user.get("id").asLong()).isEqualTo(7L);
-        assertThat(user.get("nickname").asText()).isEqualTo("작가");
+        assertThat(user.get("nickname").asString()).isEqualTo("작가");
         assertThat(user.has("username")).isFalse();   // 로그인 아이디는 공개하지 않는다
         assertThat(user.has("email")).isFalse();
         assertThat(user.has("roles")).isFalse();
@@ -95,8 +95,8 @@ class AuthorExposureTest {
 
         // then
         assertThat(node.has("content")).isFalse();
-        assertThat(node.get("preview").asText()).isEqualTo("c");
-        assertThat(node.get("createAt").asText()).isEqualTo("2026-12-11T10:00:00Z");   // DB의 UTC 시각에 UTC 표시(Z)를 붙인다
+        assertThat(node.get("preview").asString()).isEqualTo("c");
+        assertThat(node.get("createAt").asString()).isEqualTo("2026-12-11T10:00:00Z");   // DB의 UTC 시각에 UTC 표시(Z)를 붙인다
         assertOnlyIdAndNickname(node.get("user"));
     }
 
@@ -111,6 +111,6 @@ class AuthorExposureTest {
         JsonNode author = om.readTree(om.writeValueAsString(PostResponse.of(newPost(user)))).get("user");
 
         // then
-        assertThat(author.get("nickname").asText()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
+        assertThat(author.get("nickname").asString()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
     }
 }

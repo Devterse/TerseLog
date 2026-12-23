@@ -33,7 +33,7 @@ class SecurityErrorHandlerTest {
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(body.get("success").asBoolean()).isFalse();
         assertThat(body.get("status").asInt()).isEqualTo(401);
-        assertThat(body.get("code").asText()).isEqualTo("a009");
+        assertThat(body.get("code").asString()).isEqualTo("a009");
         assertThat(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).doesNotContain("secret-detail");
     }
 
@@ -52,7 +52,7 @@ class SecurityErrorHandlerTest {
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(body.get("status").asInt()).isEqualTo(403);
-        assertThat(body.get("code").asText()).isEqualTo("a013");
+        assertThat(body.get("code").asString()).isEqualTo("a013");
         assertThat(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).doesNotContain("secret-detail");
     }
 }

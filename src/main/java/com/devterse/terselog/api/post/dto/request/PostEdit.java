@@ -1,12 +1,12 @@
 package com.devterse.terselog.api.post.dto.request;
 
+import com.devterse.terselog.api.common.text.TextUtil;
 import com.devterse.terselog.api.post.entity.Post;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import lombok.Getter;
-import org.springframework.util.StringUtils;
 
 @Getter
 public class PostEdit {
@@ -28,6 +28,6 @@ public class PostEdit {
         this.content = content;
         // 앞뒤 공백만 있는 제목을 막고 목록에서 제목이 공백으로 밀리지 않게 검증 전에 앞뒤 공백을 지운다.
         // 본문은 들여쓰기·줄바꿈이 의미가 있을 수 있어 그대로 둔다
-        this.title = StringUtils.trimWhitespace(title);
+        this.title = TextUtil.strip(title);
     }
 }
