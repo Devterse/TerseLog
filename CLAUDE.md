@@ -21,13 +21,13 @@
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
 ## 기술 스택
-- Spring Boot 4.1.3, Java 17(Gradle toolchain 고정. 기본 JDK가 23이어도 17로 빌드·테스트), Gradle 8.14.9 wrapper
-- Spring Security 7 + JWT(jjwt 0.12.6, 내부에서 Jackson 2 사용), STATELESS
+- Spring Boot 4.2.1, Java 17(Gradle toolchain 고정. 기본 JDK가 23이어도 17로 빌드·테스트), Gradle 8.14.9 wrapper
+- Spring Security 7 + JWT(jjwt 0.13.0, 내부에서 Jackson 2 사용), STATELESS
 - Spring Data JPA(Hibernate 7) + QueryDSL(OpenFeign 포크 `io.github.openfeign.querydsl` 7.8.x, 패키지는 `com.querydsl` 그대로), MariaDB, p6spy(2.1.0)
 - Flyway(`spring-boot-starter-flyway` + `flyway-mysql`, Boot 관리 버전): 스키마 마이그레이션
 - JSON은 Jackson 3(`tools.jackson.*`). main 코드는 Jackson 2(`com.fasterxml.jackson.databind`)를 주입받지 않는다(어노테이션 `com.fasterxml.jackson.annotation`은 공용). `@Jacksonized`는 루트 `lombok.config`(`lombok.jacksonized.jacksonVersion += 3`)로 Jackson 3 어노테이션을 만든다
 - Redis(Jedis, Boot 관리 버전 + `spring.data.redis.client-type=jedis`): Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 버퍼
-- springdoc-openapi 3.2.0(Swagger UI `/swagger-ui.html`, `/v3/api-docs`)
+- springdoc-openapi 3.3.0(Swagger UI `/swagger-ui.html`, `/v3/api-docs`)
 
 ## 명령어
 ```bash

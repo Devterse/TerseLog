@@ -35,6 +35,7 @@
 
 ## 프록시와 실제 IP
 - prod는 `server.forward-headers-strategy=native`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
+  - Spring Boot 4.2부터 이 속성은 deprecated다(대체: `server.request.header.forwarded.strategy=web-server`, `native`의 새 이름, 둘을 함께 설정하면 기동 실패). 4.2.1에서 기존 속성이 그대로 X-Forwarded-For의 IP를 쓰는 것을 실제 jar로 확인했다(새 속성도 같음). 다음 Boot 메이저에서 삭제될 수 있으므로 그때 새 속성으로 옮긴다.
 - `api.`에 Cloudflare 프록시(주황 구름)를 켜면 Caddy의 `trusted_proxies`에 Cloudflare 대역을 넣고 `CF-Connecting-IP`(또는 Cloudflare가 붙인 X-Forwarded-For)를 실제 IP로 쓰도록 설정해야 한다. 안 하면 모든 요청이 Cloudflare IP로 보여 IP 기반 로그인 잠금·조회수 중복 방지가 잘못 동작한다.
 
 ## CORS 허용 Origin
