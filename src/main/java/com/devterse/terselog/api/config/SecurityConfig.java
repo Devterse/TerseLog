@@ -11,6 +11,7 @@ import com.devterse.terselog.api.user.entity.User;
 import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +42,8 @@ public class SecurityConfig {
 
     // 허용 Origin 패턴 설정 키. HTTP CORS, prod 검사(ProdEnvironmentValidator)가 함께 쓴다
     public static final String CORS_ALLOWED_ORIGIN_PATTERNS_KEY = "app.cors.allowed-origin-patterns";
+    // 인증 없이 여는 Actuator 엔드포인트 id. 관리 포트에서만 열린다(management.endpoints.web.exposure.include와 맞춘다)
+    private static final String[] ACTUATOR_ENDPOINT_IDS = {"health", "info", "metrics"};
 
     private final CustomUserDetailsService customUserDetailsService;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -108,6 +111,9 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll() // 필터에서 전파된 예외의 /error 디스패치가 401로 바뀌지 않게 한다
+                // Actuator(health·info·metrics, 조회만). 관리 포트를 따로 두면(management.server.port) EndpointRequest는 관리 포트로 들어온
+                // 요청만 맞고 앱 포트에서는 맞지 않는다. 포트가 같으면 앱 포트에서 공개되므로 prod는 ProdEnvironmentValidator가 포트 분리를 강제한다
+                .requestMatchers(EndpointRequest.to(ACTUATOR_ENDPOINT_IDS).withHttpMethod(HttpMethod.GET)).permitAll()
                 .requestMatchers(HttpMethod.POST, AuthConstants.AUTH_BASE_PATH + "/logout-all").authenticated() // 모든 기기 로그아웃(아래 auth 공개 규칙보다 먼저)
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입

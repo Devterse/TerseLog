@@ -13,6 +13,11 @@ java {
     }
 }
 
+// Actuator info 엔드포인트에 빌드 정보(그룹·이름·버전·빌드 시각)를 싣는다(META-INF/build-info.properties 생성)
+springBoot {
+    buildInfo()
+}
+
 configurations {
     compileOnly {
         extendsFrom annotationProcessor
@@ -33,6 +38,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // 관리 포트(management.server.port)의 health·info·metrics. 모니터링(TerseWatch)이 읽는다(docs/environment.md "Actuator(관리 포트)")
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     // Redis 클라이언트는 Jedis만 쓴다(spring.data.redis.client-type=jedis). 기본 포함되는 Lettuce는 제외한다
     implementation('org.springframework.boot:spring-boot-starter-data-redis') {

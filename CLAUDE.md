@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 미인증 회원 정리, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트) |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -241,6 +241,7 @@ com.devterse.terselog
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다: `SecurityUtil.isOwnerOrAdmin(ownerId)`(예: `post.getUser().getId()`), 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다(본인 정보 수정 DTO로 권한을 올리는 mass assignment 방지). 예외: ADMIN 전용 역할 변경 요청 `UserRoleUpdate.role`(대상 회원의 역할 지정이 목적이고, 권한·자기 변경 금지는 서버가 확인한다).
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다. **`/api/v1/auth/**`는 통째로 공개(`permitAll`)** 이므로, 그 아래에 로그인이 필요한 엔드포인트를 추가하면 공개 matcher보다 앞에 `authenticated()` matcher를 따로 둔다(예: `logout-all`). 안 두면 인증 없이 열린다.
+- Actuator는 `EndpointRequest`로 `health`·`info`·`metrics`의 GET만 `permitAll`한다. 이 matcher는 관리 포트가 앱 포트와 다를 때 관리 포트 요청에만 맞으므로, 관리 포트를 앱 포트와 같게 두지 않는다(prod는 `ProdEnvironmentValidator`가 막는다). 노출 엔드포인트를 늘릴 때는 공개해도 되는지 먼저 판단한다(`env`·`heapdump` 등 금지).
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
 - JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtConfig`(`@ConfigurationProperties`)로만 읽는다.
 - 상수는 `AuthConstants`에 둔다.
@@ -283,6 +284,7 @@ com.devterse.terselog
 - 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다. 남아 있어도 **열거나 출력하지 않는다**(비밀값이 들어 있을 수 있다).
 - Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 쓰는 `RedisConfig`의 직렬화기만 쓴다. 자체 `ObjectMapper`를 만들지 않는다(날짜 형식이 달라진다).
 - 앱 포트를 외부에 직접 노출하지 않는다(실제 IP는 프록시 헤더로 읽으므로, `docs/environment.md` "프록시와 실제 IP").
+- Actuator 관리 포트(`management.server.port`)도 외부에 노출하지 않는다(호스트 `127.0.0.1`에만 publish, Caddy가 프록시하지 않음, `docs/environment.md` "Actuator(관리 포트)").
 - CORS 허용 Origin은 `app.cors.allowed-origin-patterns`로만 관리하고, credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다(prod 검증 규칙은 `docs/environment.md`).
 - 이미지 저장소를 바꿀 때는 `ImageStorage` 구현체만 바꾼다. 업로드 형식은 매직 바이트로 판별하고 다시 인코딩해 메타데이터를 지운다(`docs/image.md`).
 
@@ -376,7 +378,7 @@ com.devterse.terselog
 - 간단한 수정(한두 파일, 원인이 명확한 경우)은 analyst 단계를 생략한다.
 
 ### 실행 공통 규칙 (모든 에이전트)
-- **프로세스**: 자기가 띄운 프로세스만 종료한다. `pkill`·`killall`·프로세스 이름으로 찾아 종료하기는 금지다(다른 에이전트의 앱이나 측정 중인 앱까지 죽인다). 앱을 띄울 때는 남과 겹치지 않는 포트를 직접 정하고(`./gradlew bootRun --args='--server.port=18081'`, jar면 `java -jar ... --server.port=18081`), 종료는 **자기가 정한 포트를 듣는 프로세스**만 `lsof -ti tcp:<자기 포트>`로 찾아 끈다(`bootRun`으로 얻은 PID는 Gradle 클라이언트라 앱 JVM이 남을 수 있다). 포트가 이미 사용 중이면 남의 것이므로 끄지 말고 다른 포트를 쓴다.
+- **프로세스**: 자기가 띄운 프로세스만 종료한다. `pkill`·`killall`·프로세스 이름으로 찾아 종료하기는 금지다(다른 에이전트의 앱이나 측정 중인 앱까지 죽인다). 앱을 띄울 때는 남과 겹치지 않는 포트를 앱 포트와 관리 포트(Actuator, 기본 고정 8081) 둘 다 직접 정하고(`./gradlew bootRun --args='--server.port=18081 --management.server.port=19081'`, jar면 `java -jar ... --server.port=18081 --management.server.port=19081`, Actuator가 필요 없으면 `--management.server.port=-1`로 끈다. 관리 포트를 안 바꾸면 앱 두 개가 모두 8081을 잡으려 해 두 번째가 기동하지 못한다), 종료는 **자기가 정한 포트를 듣는 프로세스**만 `lsof -ti tcp:<자기 포트>`로 찾아 끈다(`bootRun`으로 얻은 PID는 Gradle 클라이언트라 앱 JVM이 남을 수 있다). 포트가 이미 사용 중이면 남의 것이므로 끄지 말고 다른 포트를 쓴다.
 - **전체 테스트**: `./gradlew test --rerun`으로 돌린다(그냥 `test`는 입력이 같으면 UP-TO-DATE로 건너뛰어 실제로 실행되지 않는다). `-q`는 붙이지 않는다(집계 줄과 BUILD 결과가 숨는다). 보고에는 마지막 집계 줄(`테스트 결과: ...`)과 BUILD 결과를 그대로 붙인다.
 - **작업 트리**: 이번 작업 범위의 파일만 고친다(새 파일 추가 포함). 베이스라인(작업 전부터 있던 미커밋 변경)은 건드리지 않는다. 파일 이름 변경·이동은 `git mv`로 한다(이력 유지).
 - **셸(macOS)**: BSD `sed`는 GNU와 다르다(`\b` 미지원, `-i ''` 필요). 여러 파일 치환은 `perl -pi -e` 또는 Edit 도구로 하고, 치환 뒤 `grep`으로 남은 것이 없는지 확인한다.
