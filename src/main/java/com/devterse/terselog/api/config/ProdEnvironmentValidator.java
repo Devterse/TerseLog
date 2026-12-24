@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * prod 필수 설정값이 비어 있거나 환경변수가 해석되지 않은 채(${...}) 남아 있으면 기동을 실패시킨다.
- * BeanFactoryPostProcessor로 일반 빈(DataSource, JwtConfig, Redis) 생성 전에 검사해 불명확한 오류보다 먼저 실패한다.
+ * BeanFactoryPostProcessor로 일반 빈(DataSource, JwtProperties, Redis) 생성 전에 검사해 불명확한 오류보다 먼저 실패한다.
  * 값은 로그·예외에 넣지 않고 환경변수 이름만 알린다.
  */
 @Component

@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.config;
 
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.support.JwtTestSupport;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
@@ -45,7 +45,7 @@ class SecurityFilterChainDbTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
     @Autowired JwtUtil jwtUtil;
-    @Autowired JwtConfig jwtConfig;
+    @Autowired JwtProperties jwtProperties;
     @Autowired BoardRepository boardRepository;
 
     String userToken;
@@ -100,7 +100,7 @@ class SecurityFilterChainDbTest {
     @DisplayName("exp 없는 토큰은 서명·userId·tokenVersion이 맞아도 401 a009다")
     void tokenWithoutExp_401() throws Exception {
         String noExp = "Bearer " + JwtTestSupport.tokenWithoutExp(member.getId(), member.getUsername(),
-                member.getTokenVersion(), jwtConfig.getSecretKey());
+                member.getTokenVersion(), jwtProperties.getSecretKey());
 
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", noExp)));
     }

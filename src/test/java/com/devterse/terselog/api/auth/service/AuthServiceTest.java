@@ -2,7 +2,7 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
@@ -53,7 +53,7 @@ class AuthServiceTest {
     static final Duration GRACE = Duration.ofSeconds(10);
 
     @Mock JwtUtil jwtUtil;
-    JwtConfig jwtConfig;
+    JwtProperties jwtProperties;
     @Mock CustomUserDetailsService customUserDetailsService;
     @Mock AuthenticationManager authenticationManager;
     @Mock RefreshTokenRepository refreshTokenRepository;
@@ -64,10 +64,10 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        jwtConfig = new JwtConfig(java.util.Base64.getEncoder().encodeToString(
+        jwtProperties = new JwtProperties(java.util.Base64.getEncoder().encodeToString(
                 io.jsonwebtoken.Jwts.SIG.HS256.key().build().getEncoded()),
                 Duration.ofMinutes(10), Duration.ofDays(7), ABSOLUTE_MAX, GRACE);
-        authService = new AuthService(jwtUtil, jwtConfig, customUserDetailsService, authenticationManager,
+        authService = new AuthService(jwtUtil, jwtProperties, customUserDetailsService, authenticationManager,
                 refreshTokenRepository, loginAttemptRepository, userRepository, sessionRevocationService);
     }
 
@@ -383,7 +383,7 @@ class AuthServiceTest {
                 });
         given(setOps.remove("refresh:user:1", "old")).willThrow(new RedisConnectionFailureException("down"));
         RefreshTokenRepository realRepository = new RefreshTokenRepository(template);
-        AuthService service = new AuthService(jwtUtil, jwtConfig, customUserDetailsService, authenticationManager,
+        AuthService service = new AuthService(jwtUtil, jwtProperties, customUserDetailsService, authenticationManager,
                 realRepository, loginAttemptRepository, userRepository, sessionRevocationService);
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");

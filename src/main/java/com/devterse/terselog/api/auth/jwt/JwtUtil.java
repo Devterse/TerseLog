@@ -17,13 +17,13 @@ import java.util.UUID;
 @Component
 public class JwtUtil {
 
-    private final JwtConfig jwtConfig;
+    private final JwtProperties jwtProperties;
     // 파서는 불변·스레드 안전이므로 한 번 만들어 재사용한다
     private final JwtParser parser;
 
-    public JwtUtil(JwtConfig jwtConfig) {
-        this.jwtConfig = jwtConfig;
-        this.parser = Jwts.parser().verifyWith(jwtConfig.getSecretKey()).build();
+    public JwtUtil(JwtProperties jwtProperties) {
+        this.jwtProperties = jwtProperties;
+        this.parser = Jwts.parser().verifyWith(jwtProperties.getSecretKey()).build();
     }
 
     /** Access Token에서 인증에 쓰는 클레임 */
@@ -38,8 +38,8 @@ public class JwtUtil {
                 .claim(AuthConstants.ROLES, roles)
                 .claim(AuthConstants.TOKEN_VERSION, tokenVersion)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(jwtConfig.getAccessTtl())))
-                .signWith(jwtConfig.getSecretKey())
+                .expiration(Date.from(now.plus(jwtProperties.getAccessTtl())))
+                .signWith(jwtProperties.getSecretKey())
                 .compact();
     }
 
@@ -48,7 +48,7 @@ public class JwtUtil {
     }
 
     public Duration getRefreshTtl() {
-        return jwtConfig.getRefreshTtl();
+        return jwtProperties.getRefreshTtl();
     }
 
     /**

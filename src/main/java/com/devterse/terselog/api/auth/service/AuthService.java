@@ -5,7 +5,7 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.LoginRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
 public class AuthService {
 
     private final JwtUtil jwtUtil;
-    private final JwtConfig jwtConfig;
+    private final JwtProperties jwtProperties;
     private final CustomUserDetailsService customUserDetailsService;
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -132,7 +132,7 @@ public class AuthService {
                 throw AuthException.refreshTokenInvalid();
             }
             // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
-            if (now.isBefore(rotated.get().rotatedAt().plus(jwtConfig.getRefreshReuseGrace()))) {
+            if (now.isBefore(rotated.get().rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
                 return Optional.empty();
             }
             // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
@@ -164,7 +164,7 @@ public class AuthService {
         if (user.getTokenVersion() != owner.tokenVersion()) {
             throw AuthException.refreshTokenInvalid();
         }
-        if (!now.isBefore(owner.sessionStartedAt().plus(jwtConfig.getRefreshAbsoluteMax()))) {
+        if (!now.isBefore(owner.sessionStartedAt().plus(jwtProperties.getRefreshAbsoluteMax()))) {
             throw AuthException.refreshTokenInvalid();
         }
         return user;
@@ -210,7 +210,7 @@ public class AuthService {
         String accessToken = jwtUtil.createAccessToken(user.getUserId(), user.getUsername(), roles, user.getTokenVersion());
 
         // 절대 만료를 넘지 않게 Refresh TTL을 줄인다(세션 시작 + 최대 기간에 토큰·쿠키가 함께 만료된다)
-        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtConfig.getRefreshAbsoluteMax()));
+        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtProperties.getRefreshAbsoluteMax()));
         Duration refreshTtl = min(jwtUtil.getRefreshTtl(), untilAbsoluteExpiry);
         if (refreshTtl.isNegative() || refreshTtl.isZero()) {
             throw AuthException.refreshTokenInvalid();

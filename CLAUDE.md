@@ -73,7 +73,6 @@ com.devterse.terselog
 | 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
 
 - 기존 예외(새 코드의 선례로 삼지 않는다):
-  - `JwtConfig`: 이름은 Config지만 `@ConfigurationProperties`(설정값 묶음)다. 테스트·문서 참조가 많아 이름은 유지한다.
   - dto 패키지 안의 DTO가 아닌 클래스: `user/dto/request/BcryptMaxBytes`(검증 어노테이션, auth DTO도 쓴다). 정리 전까지 같은 위치에 새 도구를 두지 않는다.
   - 테스트: `TerselogApplicationTests`(Boot 기본 이름, `contextLoads`).
 - 클래스 이름을 바꿔도 JSON 필드명이 그대로면 API 계약은 바뀌지 않는다(springdoc 스키마 이름만 바뀐다).
@@ -243,7 +242,7 @@ com.devterse.terselog
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다. **`/api/v1/auth/**`는 통째로 공개(`permitAll`)** 이므로, 그 아래에 로그인이 필요한 엔드포인트를 추가하면 공개 matcher보다 앞에 `authenticated()` matcher를 따로 둔다(예: `logout-all`). 안 두면 인증 없이 열린다.
 - Actuator는 `EndpointRequest`로 `health`·`info`·`metrics`의 GET만 `permitAll`한다. 이 matcher는 관리 포트가 앱 포트와 다를 때 관리 포트 요청에만 맞으므로, 관리 포트를 앱 포트와 같게 두지 않는다(prod는 `ProdEnvironmentValidator`가 막는다). 노출 엔드포인트를 늘릴 때는 공개해도 되는지 먼저 판단한다(`env`·`heapdump` 등 금지).
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
-- JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtConfig`(`@ConfigurationProperties`)로만 읽는다.
+- JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtProperties`(`@ConfigurationProperties`)로만 읽는다.
 - 상수는 `AuthConstants`에 둔다.
 
 ### 로그
@@ -312,7 +311,7 @@ com.devterse.terselog
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`), Testcontainers(테스트 전용 MariaDB·Redis), `spring-security-test`를 쓴다.
 - `spring-security-test`의 `with(user(...))`는 matcher만 볼 때(`EndpointAccessDbTest`) 쓴다. 토큰 검증까지 보는 테스트는 실제 JWT를 쓴다(`SecurityFilterChainDbTest`). 필터 없이 서비스를 부르는 테스트는 `TestAuth.login`을 쓴다.
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
-- 여러 도메인이 쓰는 테스트 도우미(`TestContainers`, `RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
+- 여러 도메인이 쓰는 테스트 도우미(`TestContainers`, `RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtPropertiesBindingTest`).
 - `*RedisTest`는 `RedisTestSupport.connect()`로 연결한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - **테스트 DB·Redis**: `contextLoads`, `*DbTest`, `*RedisTest`는 `support.TestContainers`가 띄우는 전용 컨테이너(`mariadb:11.4`, `redis:7`, 임의 포트, 실행마다 빈 DB)를 쓴다. `TestContainersContextCustomizerFactory`(`src/test/resources/META-INF/spring.factories`로 등록)가 모든 스프링 테스트 컨텍스트에 접속 정보를 넣으므로 테스트 클래스에 따로 붙일 설정이 없다. `.env`에서 오는 값(DB, JWT 키, 첫 관리자)도 덮어써 로컬과 CI의 결과가 같다. Docker가 없으면 건너뛰지 않고 실패한다. 이미지·서버 옵션을 바꾸면 `docker-compose.yml`과 함께 맞춘다.
 - 모든 테스트가 한 DB를 나눠 쓰므로, 롤백되지 않는 테스트는 만든 데이터를 `@AfterEach`에서 지운다(남은 활성 관리자는 '마지막 관리자' 테스트를 실패시킨다).
