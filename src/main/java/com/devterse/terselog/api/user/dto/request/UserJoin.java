@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.user.dto.request;
 
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.validation.BcryptMaxBytes;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;

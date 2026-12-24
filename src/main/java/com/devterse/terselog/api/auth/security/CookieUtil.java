@@ -20,12 +20,6 @@ public final class CookieUtil {
 
     //쿠키 삭제. 브라우저는 이름·Path(·Domain)가 같은 쿠키만 지우므로 만들 때와 같은 path를 준다
     public static ResponseCookie deleteCookie(String name, String path) {
-        return ResponseCookie.from(name, "")
-                .httpOnly(true)
-                .secure(true)
-                .path(path)
-                .maxAge(0)
-                .sameSite("Strict")
-                .build();
+        return createCookie(name, "", path, 0);
     }
 }

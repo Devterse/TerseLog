@@ -41,7 +41,7 @@ public class EmailVerificationService {
 
     private final UserRepository userRepository;
     private final EmailVerificationTokenRepository tokenRepository;
-    private final EmailVerificationMailer mailer;
+    private final AuthMailer mailer;
     private final EmailVerificationProperties properties;
     private final RateLimiter rateLimiter;
     // Redis 호출이 있는 메서드(confirm)에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
@@ -51,7 +51,7 @@ public class EmailVerificationService {
 
     // @Qualifier를 생성자 인자에 붙이려고 생성자를 직접 쓴다(lombok.config에 copyableAnnotations 설정이 없다)
     public EmailVerificationService(UserRepository userRepository, EmailVerificationTokenRepository tokenRepository,
-                                    EmailVerificationMailer mailer, EmailVerificationProperties properties,
+                                    AuthMailer mailer, EmailVerificationProperties properties,
                                     RateLimiter rateLimiter, TransactionOperations transaction,
                                     @Qualifier("applicationTaskExecutor") Executor taskExecutor) {
         this.userRepository = userRepository;
@@ -110,7 +110,7 @@ public class EmailVerificationService {
             return;   // 인증을 요구하지 않으면 보낼 메일이 없다(모든 회원이 인증 상태)
         }
         // 설정이 없으면 이메일과 관계없이 같은 503이라 가입 여부는 드러나지 않는다
-        if (!mailer.isAvailable()) {
+        if (!mailer.isEmailVerificationAvailable()) {
             throw AuthException.emailVerificationUnavailable();
         }
         String ip = ClientIp.normalize(clientIp);
@@ -141,13 +141,13 @@ public class EmailVerificationService {
 
     // 커밋 후(실행기 스레드)·재발송에서 부른다. 메일 설정이 없거나 Redis 오류여도 호출한 요청은 실패시키지 않는다
     private void issueAndSend(Long userId, String email) {
-        if (!mailer.isAvailable()) {
+        if (!mailer.isEmailVerificationAvailable()) {
             log.warn("메일 설정이 없어 이메일 인증 메일을 보내지 않음: userId={}", userId);
             return;
         }
         try {
             String token = tokenRepository.issue(userId, email, properties.tokenTtl());
-            mailer.send(userId, email, token);   // 비동기
+            mailer.sendEmailVerification(userId, email, token);   // 비동기
         } catch (RuntimeException e) {
             log.error("이메일 인증 토큰 발급 실패: userId={}, 원인={}", userId, e.getClass().getSimpleName());
         }

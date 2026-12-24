@@ -37,7 +37,7 @@ class EmailVerificationServiceTest {
 
     @Mock UserRepository userRepository;
     @Mock EmailVerificationTokenRepository tokenRepository;
-    @Mock EmailVerificationMailer mailer;
+    @Mock AuthMailer mailer;
     @Mock RateLimiter rateLimiter;
 
     private EmailVerificationService service(boolean required) {
@@ -68,14 +68,14 @@ class EmailVerificationServiceTest {
     @DisplayName("인증을 요구하면 가입 이벤트에서 바로 보내지 않고, 커밋 후에 토큰을 만들어 메일을 보낸다")
     void onUserJoined_sendsAfterCommit() {
         TransactionSynchronizationManager.initSynchronization();
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service(true).onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
         verifyNoInteractions(tokenRepository);
 
         runAfterCommit();
-        verify(mailer).send(1L, "a@a.com", "tok");
+        verify(mailer).sendEmailVerification(1L, "a@a.com", "tok");
     }
 
     @Test
@@ -87,7 +87,7 @@ class EmailVerificationServiceTest {
                 new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
                 rateLimiter, TransactionOperations.withoutTransaction(), queued::add);
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
@@ -95,7 +95,7 @@ class EmailVerificationServiceTest {
         verifyNoInteractions(tokenRepository);   // afterCommit 안에서는 Redis를 부르지 않았다
 
         queued.forEach(Runnable::run);
-        verify(mailer).send(1L, "a@a.com", "tok");
+        verify(mailer).sendEmailVerification(1L, "a@a.com", "tok");
     }
 
     @Test
@@ -130,13 +130,13 @@ class EmailVerificationServiceTest {
     @DisplayName("커밋 후 토큰 발급이 Redis 오류로 실패해도 예외를 던지지 않는다(가입은 이미 커밋됨)")
     void afterCommit_redisFailure_swallowed() {
         TransactionSynchronizationManager.initSynchronization();
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(any(), anyString(), any())).willThrow(new IllegalStateException("redis down"));
 
         service(true).onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
         runAfterCommit();
 
-        verify(mailer, never()).send(any(), anyString(), anyString());
+        verify(mailer, never()).sendEmailVerification(any(), anyString(), anyString());
     }
 
     @Test
@@ -144,12 +144,12 @@ class EmailVerificationServiceTest {
     void onEmailChanged() {
         TransactionSynchronizationManager.initSynchronization();
         User user = user(1L, "new@a.com", false);
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(1L, "new@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service(true).onEmailChanged(user);
         runAfterCommit();
-        verify(mailer).send(1L, "new@a.com", "tok");
+        verify(mailer).sendEmailVerification(1L, "new@a.com", "tok");
 
         User other = user(2L, "x@a.com", false);
         service(false).onEmailChanged(other);
@@ -159,7 +159,7 @@ class EmailVerificationServiceTest {
     @Test
     @DisplayName("재발송은 인증이 필요한 회원에게만 보내고, 이미 인증했거나 없는 이메일은 조용히 끝난다")
     void resend() {
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(rateLimiter.tryAcquire(anyString(), anyInt(), any())).willReturn(true);
         given(userRepository.findByEmailAndDeletedFalse("a@a.com")).willReturn(Optional.of(user(1L, "a@a.com", false)));
         given(userRepository.findByEmailAndDeletedFalse("b@a.com")).willReturn(Optional.of(user(2L, "b@a.com", true)));
@@ -171,14 +171,14 @@ class EmailVerificationServiceTest {
         service.resend("b@a.com", IP);
         service.resend("c@a.com", IP);
 
-        verify(mailer).send(1L, "a@a.com", "tok");
+        verify(mailer).sendEmailVerification(1L, "a@a.com", "tok");
         verify(tokenRepository, times(1)).issue(any(), anyString(), any());
     }
 
     @Test
     @DisplayName("재발송 요청이 IP나 이메일 한도를 넘으면 a026(429)이고 회원을 조회하지 않는다")
     void resend_rateLimited() {
-        given(mailer.isAvailable()).willReturn(true);
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(rateLimiter.tryAcquire(eq("emailverify:ip:" + IP), eq(10), any())).willReturn(true);
         given(rateLimiter.tryAcquire(eq("emailverify:email:a@a.com"), eq(3), any())).willReturn(false);
 
@@ -191,7 +191,7 @@ class EmailVerificationServiceTest {
     @Test
     @DisplayName("메일을 보낼 수 없으면 재발송은 a027(503), 인증을 요구하지 않으면 아무것도 하지 않는다")
     void resend_unavailableOrNotRequired() {
-        given(mailer.isAvailable()).willReturn(false);
+        given(mailer.isEmailVerificationAvailable()).willReturn(false);
         assertThatThrownBy(() -> service(true).resend("a@a.com", IP))
                 .isInstanceOfSatisfying(AuthException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.EMAIL_VERIFICATION_UNAVAILABLE));

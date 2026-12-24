@@ -37,7 +37,7 @@ public class PasswordResetService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetTokenRepository tokenRepository;
-    private final PasswordResetMailer mailer;
+    private final AuthMailer mailer;
     private final PasswordResetProperties properties;
     private final RateLimiter rateLimiter;
     private final SessionRevocationService sessionRevocationService;
@@ -49,7 +49,7 @@ public class PasswordResetService {
     // 엔티티는 id·email·tokenVersion(기본 컬럼)만 읽는다
     public void request(String email, String clientIp) {
         // 설정이 없으면 이메일과 관계없이 같은 503이라 가입 여부는 드러나지 않는다
-        if (!mailer.isAvailable()) {
+        if (!mailer.isPasswordResetAvailable()) {
             throw AuthException.passwordResetUnavailable();
         }
         String ip = ClientIp.normalize(clientIp);
@@ -74,7 +74,7 @@ public class PasswordResetService {
             log.warn("비밀번호 재설정 토큰 발급 실패로 메일을 보내지 않음: userId={}, 원인={}", user.getId(), e.getClass().getName(), e);
             return;
         }
-        mailer.send(user.getId(), user.getEmail(), token);   // 비동기(응답 시간으로 가입 여부가 드러나지 않게)
+        mailer.sendPasswordReset(user.getId(), user.getEmail(), token);   // 비동기(응답 시간으로 가입 여부가 드러나지 않게)
     }
 
     // 토큰 소비(Redis)와 bcrypt 해시는 트랜잭션 밖에서 먼저 하고, 회원 확인·변경과 커밋 후 작업 등록만 트랜잭션으로 감싼다

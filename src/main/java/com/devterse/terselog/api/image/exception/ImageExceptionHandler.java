@@ -27,6 +27,6 @@ public class ImageExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ResponseDto<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
         log.warn("[{}] {}", IMAGE_TOO_LARGE.getCode(), ex.getMessage());
-        return ResponseEntity.status(IMAGE_TOO_LARGE.getHttpStatus()).body(ResponseDto.of(IMAGE_TOO_LARGE));
+        return ResponseDto.of(IMAGE_TOO_LARGE).toResponseEntity();
     }
 }

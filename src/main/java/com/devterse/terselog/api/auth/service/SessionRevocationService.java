@@ -17,10 +17,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 회원의 세션(Access·Refresh Token)을 끊는다.
- * 호출부는 {@link #revokeAllSessionsOrDeleteRefresh} 하나를 쓴다. 이 메서드는 무효화를 TransactionTemplate(REQUIRES_NEW)으로
- * 실행해, 호출한 쪽 트랜잭션이 예외로 롤백되어도 tokenVersion 증가가 커밋되게 한다(같은 클래스 안의 자기 호출이라
- * {@code @Transactional} 프록시 대신 TransactionTemplate을 쓴다). {@link #revokeAllSessions}의 {@code @Transactional}은
- * 이 클래스 밖(SessionRevocationDbTest 등)에서 프록시로 직접 부를 때의 경계이고, 클래스 안의 호출에는 적용되지 않는다.
+ * 호출부는 두 가지다.
+ * <ul>
+ *   <li>{@link #revokeAllSessionsOrDeleteRefresh}: Refresh 재사용 탐지(AuthService.refresh)·비밀번호 변경 잠금(CredentialService).
+ *       무효화를 TransactionTemplate(REQUIRES_NEW)으로 실행해, 호출한 쪽 트랜잭션이 예외로 롤백되어도 tokenVersion 증가가
+ *       커밋되게 하고, 실패하면 Refresh Token만이라도 지운다(같은 클래스 안의 자기 호출이라 {@code @Transactional} 프록시 대신
+ *       TransactionTemplate을 쓴다).</li>
+ *   <li>{@link #revokeAllSessions}: 모든 기기 로그아웃(AuthService.logoutAll)이 프록시로 직접 부른다. 이때 메서드의
+ *       {@code @Transactional}(REQUIRES_NEW)이 경계이고, 동시 수정 충돌은 예외로 전파된다(409). 클래스 안의 호출에는
+ *       이 어노테이션이 적용되지 않는다.</li>
+ * </ul>
  */
 @Slf4j
 @Service

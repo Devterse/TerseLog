@@ -9,50 +9,72 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * 비밀번호 재설정 메일 발송. SMTP(spring.mail.host)와 링크 설정이 모두 있어야 보낼 수 있다.
- * 발송은 비동기다: 가입된 이메일만 메일을 보내므로, 요청 스레드에서 보내면 응답 시간 차이로 가입 여부가 드러난다.
+ * 인증 메일(비밀번호 재설정, 이메일 인증) 발송. SMTP(spring.mail.host)와 용도별 링크 설정이 모두 있어야 보낼 수 있다.
+ * 발송은 비동기다: 가입된(또는 인증이 필요한) 계정에만 메일을 보내므로, 요청 스레드에서 보내면 응답 시간 차이로 가입 여부가 드러난다.
+ * {@code @Async} 메서드는 다른 빈(PasswordResetService, EmailVerificationService)에서만 부른다(자기 호출은 비동기가 적용되지 않는다).
  * 메일 주소·토큰은 로그에 남기지 않는다(회원 id만).
  */
 @Slf4j
 @Component
-public class PasswordResetMailer {
+public class AuthMailer {
 
-    static final String SUBJECT = "[TerseLog] 비밀번호 재설정 안내";
+    static final String PASSWORD_RESET_SUBJECT = "[TerseLog] 비밀번호 재설정 안내";
+    static final String EMAIL_VERIFICATION_SUBJECT = "[TerseLog] 이메일 인증 안내";
+    private static final String PASSWORD_RESET_PURPOSE = "비밀번호 재설정";
+    private static final String EMAIL_VERIFICATION_PURPOSE = "이메일 인증";
     private static final String TOKEN_PARAM = "?token=";
 
     private final ObjectProvider<JavaMailSender> mailSender;
-    private final PasswordResetProperties properties;
+    private final PasswordResetProperties passwordResetProperties;
+    private final EmailVerificationProperties emailVerificationProperties;
 
-    public PasswordResetMailer(ObjectProvider<JavaMailSender> mailSender, PasswordResetProperties properties) {
+    public AuthMailer(ObjectProvider<JavaMailSender> mailSender, PasswordResetProperties passwordResetProperties,
+                      EmailVerificationProperties emailVerificationProperties) {
         this.mailSender = mailSender;
-        this.properties = properties;
+        this.passwordResetProperties = passwordResetProperties;
+        this.emailVerificationProperties = emailVerificationProperties;
     }
 
-    public boolean isAvailable() {
-        return properties.isConfigured() && mailSender.getIfAvailable() != null;
+    public boolean isPasswordResetAvailable() {
+        return passwordResetProperties.isConfigured() && mailSender.getIfAvailable() != null;
+    }
+
+    public boolean isEmailVerificationAvailable() {
+        return emailVerificationProperties.isConfigured() && mailSender.getIfAvailable() != null;
     }
 
     @Async
-    public void send(Long userId, String to, String token) {
+    public void sendPasswordReset(Long userId, String to, String token) {
+        send(PASSWORD_RESET_PURPOSE, passwordResetProperties.mailFrom(), to, PASSWORD_RESET_SUBJECT,
+                passwordResetBody(token), userId);
+    }
+
+    @Async
+    public void sendEmailVerification(Long userId, String to, String token) {
+        send(EMAIL_VERIFICATION_PURPOSE, emailVerificationProperties.mailFrom(), to, EMAIL_VERIFICATION_SUBJECT,
+                emailVerificationBody(token), userId);
+    }
+
+    private void send(String purpose, String from, String to, String subject, String text, Long userId) {
         JavaMailSender sender = mailSender.getIfAvailable();
         if (sender == null) {
-            log.warn("SMTP 설정이 없어 비밀번호 재설정 메일을 보내지 않음: userId={}", userId);
+            log.warn("SMTP 설정이 없어 {} 메일을 보내지 않음: userId={}", purpose, userId);
             return;
         }
         SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(properties.mailFrom());
+        message.setFrom(from);
         message.setTo(to);
-        message.setSubject(SUBJECT);
-        message.setText(body(token));
+        message.setSubject(subject);
+        message.setText(text);
         try {
             sender.send(message);
-            log.info("비밀번호 재설정 메일 발송: userId={}", userId);
+            log.info("{} 메일 발송: userId={}", purpose, userId);
         } catch (MailException e) {
-            log.error("비밀번호 재설정 메일 발송 실패: userId={}, 원인={}", userId, e.getClass().getSimpleName());
+            log.error("{} 메일 발송 실패: userId={}, 원인={}", purpose, userId, e.getClass().getSimpleName());
         }
     }
 
-    String body(String token) {
+    String passwordResetBody(String token) {
         return """
                 비밀번호 재설정을 요청하셨습니다.
                 아래 링크에서 %d분 안에 새 비밀번호를 설정하세요. 링크는 한 번만 쓸 수 있습니다.
@@ -60,6 +82,19 @@ public class PasswordResetMailer {
                 %s
 
                 요청하지 않았다면 이 메일을 무시하세요. 비밀번호는 바뀌지 않습니다.
-                """.formatted(properties.tokenTtl().toMinutes(), properties.linkBase() + TOKEN_PARAM + token);
+                """.formatted(passwordResetProperties.tokenTtl().toMinutes(),
+                passwordResetProperties.linkBase() + TOKEN_PARAM + token);
+    }
+
+    String emailVerificationBody(String token) {
+        return """
+                TerseLog 이메일 인증 안내입니다.
+                아래 링크를 %d시간 안에 열어 이메일을 인증하세요. 인증해야 로그인할 수 있습니다. 링크는 한 번만 쓸 수 있습니다.
+
+                %s
+
+                가입하거나 이메일을 바꾼 적이 없다면 이 메일을 무시하세요.
+                """.formatted(emailVerificationProperties.tokenTtl().toHours(),
+                emailVerificationProperties.linkBase() + TOKEN_PARAM + token);
     }
 }

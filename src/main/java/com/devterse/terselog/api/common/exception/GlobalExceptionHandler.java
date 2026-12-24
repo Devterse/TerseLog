@@ -47,7 +47,7 @@ public class GlobalExceptionHandler {
         List<ValidationError> errors = ex.getBindingResult().getFieldErrors().stream()
                 .map(ValidationError::of)
                 .toList();
-        return ResponseEntity.status(VALIDATION_ERROR.getHttpStatus()).body(ResponseDto.of(VALIDATION_ERROR, errors));
+        return ResponseDto.of(VALIDATION_ERROR, errors).toResponseEntity();
     }
 
     //요청 값 형식 오류 (타입 불일치). 예외 메시지에 입력값이 담기므로 파라미터 이름과 기대 타입만 남긴다
@@ -138,6 +138,6 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ResponseDto<Void>> toResponse(CodeData codeData) {
-        return ResponseEntity.status(codeData.getHttpStatus()).body(ResponseDto.of(codeData));
+        return ResponseDto.of(codeData).toResponseEntity();
     }
 }
