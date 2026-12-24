@@ -8,11 +8,9 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Set;
-import java.util.UUID;
 
 @Component
 public class JwtUtil {
@@ -41,14 +39,6 @@ public class JwtUtil {
                 .expiration(Date.from(now.plus(jwtProperties.getAccessTtl())))
                 .signWith(jwtProperties.getSecretKey())
                 .compact();
-    }
-
-    public String createRefreshToken() {
-        return UUID.randomUUID().toString();
-    }
-
-    public Duration getRefreshTtl() {
-        return jwtProperties.getRefreshTtl();
     }
 
     /**

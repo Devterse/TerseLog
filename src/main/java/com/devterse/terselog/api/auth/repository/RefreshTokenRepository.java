@@ -19,14 +19,15 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
- * Refresh Token 저장소.
+ * Refresh Token 저장소. 토큰 원문은 쿠키로만 보내고 Redis에는 SHA-256 해시(hex)만 둔다({@link OneTimeTokens},
+ * Redis가 유출돼도 Refresh 쿠키를 만들 수 없게). 공개 메서드는 원문을 받아 입구에서 한 번만 해시하고, 키·회원 집합 멤버는 모두 해시다.
  * <ul>
- *   <li>{@code refresh:{token}} → {@code "{userId}:{tokenVersion}:{세션 시작 epoch초}"} (토큰별 TTL). 버전은 발급 시점의 회원 tokenVersion,
+ *   <li>{@code refresh:{SHA-256(token) hex}} → {@code "{userId}:{tokenVersion}:{세션 시작 epoch초}"} (토큰별 TTL). 버전은 발급 시점의 회원 tokenVersion,
  *       세션 시작은 최초 로그인 시각이며 로테이션해도 유지한다(절대 만료 계산용).</li>
- *   <li>{@code refresh:user:{userId}} → 그 회원의 토큰 집합. 비밀번호 변경·탈퇴 시 일괄 삭제용.
+ *   <li>{@code refresh:user:{userId}} → 그 회원의 토큰 해시 집합. 비밀번호 변경·탈퇴 시 일괄 삭제용.
  *       TTL은 저장한 토큰의 TTL이 집합의 남은 TTL보다 길 때만 늘린다(줄이지 않는다). 절대 만료가 가까운 세션의 토큰은 TTL이 짧아
  *       최근 토큰이 가장 늦게 만료된다는 보장이 없으므로, 집합 TTL은 지금까지 저장한 토큰 중 가장 늦은 만료 이상으로 유지한다.</li>
- *   <li>{@code refresh:used:{token}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).
+ *   <li>{@code refresh:used:{SHA-256(token) hex}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).
  *       GETDEL과 같은 Lua 실행 안에서 남기고({@link #rotateAndGetOwner}), 이후 검증에 실패하면 지운다.</li>
  * </ul>
  */
@@ -34,7 +35,7 @@ import java.util.stream.IntStream;
 @Repository
 @RequiredArgsConstructor
 public class RefreshTokenRepository {
-    // 회원 Set에 토큰을 넣고 TTL은 늘릴 때만 건다(SADD·PTTL·PEXPIRE를 원자 실행해 동시 저장끼리 TTL을 줄이지 않는다).
+    // 회원 Set에 토큰 해시를 넣고 TTL은 늘릴 때만 건다(SADD·PTTL·PEXPIRE를 원자 실행해 동시 저장끼리 TTL을 줄이지 않는다).
     // TTL이 없으면(새로 만든 Set 등) 건다. EXPIRE GT는 TTL 없는 키를 무한으로 보고 걸지 않아 쓰지 않는다
     private static final RedisScript<Long> ADD_TOKEN_SCRIPT = new DefaultRedisScript<>("""
             redis.call('SADD', KEYS[1], ARGV[1])
@@ -110,17 +111,20 @@ public class RefreshTokenRepository {
     }
 
     /**
-     * Refresh Token 저장 + 회원별 토큰 집합에 추가.
+     * 새 Refresh Token(URL에 그대로 넣을 수 있는 Base64URL, 256비트)을 만들어 저장하고 원문을 돌려준다. 회원별 토큰 집합에는 해시를 넣는다.
      * 로그아웃 없이 만료된 토큰은 집합에 남고, 집합 TTL은 저장할 때마다 늘어나 자주 쓰는 회원은 집합이 계속 커진다.
      * 그래서 저장할 때 집합 멤버 중 토큰 키가 이미 없는(만료·폐기된) 것을 지운다.
      * 집합 크기는 유효 토큰 수(TTL 안의 로그인·갱신 횟수)로 제한되므로 한 번에 읽어도 비용이 작다.
      * 정리 도중 동시에 추가된 토큰은 읽은 멤버에 없으므로 지워지지 않는다.
      */
-    public void save(String refreshToken, RefreshTokenOwner owner, Duration ttl) {
+    public String issue(RefreshTokenOwner owner, Duration ttl) {
+        String refreshToken = OneTimeTokens.newToken();
+        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
         String userKey = userKey(owner.userId());
         removeExpiredTokens(userKey);
-        redisTemplate.opsForValue().set(tokenKey(refreshToken), owner.toValue(), ttl);
-        redisTemplate.execute(ADD_TOKEN_SCRIPT, List.of(userKey), refreshToken, String.valueOf(ttl.toMillis()));
+        redisTemplate.opsForValue().set(tokenKey(tokenHash), owner.toValue(), ttl);
+        redisTemplate.execute(ADD_TOKEN_SCRIPT, List.of(userKey), tokenHash, String.valueOf(ttl.toMillis()));
+        return refreshToken;
     }
 
     /**
@@ -130,7 +134,8 @@ public class RefreshTokenRepository {
      * 무효이고, Set 자체도 TTL로 사라진다.
      */
     public Optional<RefreshTokenOwner> deleteAndGetOwner(String refreshToken) {
-        Optional<RefreshTokenOwner> owner = Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(tokenKey(refreshToken)))
+        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
+        Optional<RefreshTokenOwner> owner = Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(tokenKey(tokenHash)))
                 .flatMap(value -> {
                     Optional<RefreshTokenOwner> parsed = RefreshTokenOwner.parse(value);
                     if (parsed.isEmpty()) {
@@ -138,13 +143,13 @@ public class RefreshTokenRepository {
                     }
                     return parsed;
                 });
-        owner.ifPresent(o -> redisTemplate.opsForSet().remove(userKey(o.userId()), refreshToken));
+        owner.ifPresent(o -> redisTemplate.opsForSet().remove(userKey(o.userId()), tokenHash));
         return owner;
     }
 
     /**
      * 로테이션용 조회·삭제. {@link #deleteAndGetOwner}처럼 GETDEL로 한 요청만 값을 받고, 값이 있으면 같은 Lua 실행 안에서
-     * 폐기 표시({@code refresh:used:{token}} → {@code "{userId}:{rotatedAt epoch밀리초}"}, TTL {@code usedTtl})를 남긴다.
+     * 폐기 표시({@code refresh:used:{토큰 해시}} → {@code "{userId}:{rotatedAt epoch밀리초}"}, TTL {@code usedTtl})를 남긴다.
      * 같은 토큰이 다시 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다. TTL은 Refresh TTL과 같게 둔다
      * (그 뒤에는 원래 토큰도 만료됐을 시점이라 표시가 필요 없다).
      * 값의 형식이 맞지 않으면 표시를 남기지 않고 빈 값을 돌려준다(표시 없이 무효 처리하던 동작과 같게).
@@ -154,7 +159,8 @@ public class RefreshTokenRepository {
      * (토큰 값은 이미 지웠고, Set 멤버는 다음 저장의 만료 멤버 정리와 Set TTL로 사라진다).
      */
     public Optional<RefreshTokenOwner> rotateAndGetOwner(String refreshToken, Instant rotatedAt, Duration usedTtl) {
-        String value = redisTemplate.execute(ROTATE_SCRIPT, List.of(tokenKey(refreshToken), usedKey(refreshToken)),
+        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
+        String value = redisTemplate.execute(ROTATE_SCRIPT, List.of(tokenKey(tokenHash), usedKey(tokenHash)),
                 String.valueOf(rotatedAt.toEpochMilli()), String.valueOf(usedTtl.toMillis()));
         if (value == null) {
             return Optional.empty();
@@ -168,14 +174,14 @@ public class RefreshTokenRepository {
             // Lua 형식 검사는 통과했지만 범위를 넘는 값(정수 범위 초과 등). 우리가 쓴 값에는 없으므로 표시만 지우고 무효로 본다
             log.warn("Refresh Token 값 형식 오류로 무효 처리");
             try {
-                deleteRotated(refreshToken);
+                redisTemplate.delete(usedKey(tokenHash));
             } catch (DataAccessException e) {
                 log.warn("Refresh Token 폐기 표시 삭제 실패: {}", e.getClass().getSimpleName());
             }
             return owner;
         }
         try {
-            redisTemplate.opsForSet().remove(userKey(owner.get().userId()), refreshToken);
+            redisTemplate.opsForSet().remove(userKey(owner.get().userId()), tokenHash);
         } catch (DataAccessException e) {
             log.warn("Refresh Token 회원 Set 제거 실패(로테이션은 계속): userId={}, 원인={}", owner.get().userId(), e.getClass().getSimpleName());
         }
@@ -184,54 +190,56 @@ public class RefreshTokenRepository {
 
     /** 폐기 표시 삭제. 표시한 뒤 검증(회원·버전·절대 만료)에 실패해 로테이션하지 못한 토큰에 쓴다 */
     public void deleteRotated(String refreshToken) {
-        redisTemplate.delete(usedKey(refreshToken));
+        redisTemplate.delete(usedKey(OneTimeTokens.sha256Hex(refreshToken)));
     }
 
     /** 로테이션으로 폐기된 토큰이면 소유 회원과 폐기 시각. 표시가 없거나 형식이 맞지 않으면 빈 값 */
     public Optional<RotatedToken> findRotated(String refreshToken) {
-        return Optional.ofNullable(redisTemplate.opsForValue().get(usedKey(refreshToken)))
+        return Optional.ofNullable(redisTemplate.opsForValue().get(usedKey(OneTimeTokens.sha256Hex(refreshToken))))
                 .flatMap(RotatedToken::parse);
     }
 
     //회원의 모든 Refresh Token 삭제 (비밀번호 변경, 회원 삭제, 비밀번호 변경 잠금, Refresh Token 재사용 탐지). DB 커밋 후(afterCommit)에 호출되며, 커밋과 삭제 사이에 발급된 토큰은 /refresh의 버전 비교로 막는다
     public void deleteAllByUserId(Long userId) {
         String userKey = userKey(userId);
-        Set<String> tokens = redisTemplate.opsForSet().members(userKey);
+        // 집합 멤버는 이미 해시이므로 다시 해시하지 않는다
+        Set<String> tokenHashes = redisTemplate.opsForSet().members(userKey);
 
         List<String> keys = new ArrayList<>();
         keys.add(userKey);
-        if (tokens != null) {
-            tokens.forEach(token -> keys.add(tokenKey(token)));
+        if (tokenHashes != null) {
+            tokenHashes.forEach(tokenHash -> keys.add(tokenKey(tokenHash)));
         }
         redisTemplate.delete(keys);
     }
 
-    //집합 멤버 중 토큰 키가 없는 것을 SREM한다
+    //집합 멤버(토큰 해시) 중 토큰 키가 없는 것을 SREM한다. 멤버가 이미 해시이므로 다시 해시하지 않는다
     private void removeExpiredTokens(String userKey) {
         Set<String> members = redisTemplate.opsForSet().members(userKey);
         if (members == null || members.isEmpty()) {
             return;
         }
-        List<String> tokens = new ArrayList<>(members);
-        List<String> values = redisTemplate.opsForValue().multiGet(tokens.stream().map(this::tokenKey).toList());
+        List<String> tokenHashes = new ArrayList<>(members);
+        List<String> values = redisTemplate.opsForValue().multiGet(tokenHashes.stream().map(this::tokenKey).toList());
         if (values == null) {
             return;
         }
-        Object[] expired = IntStream.range(0, tokens.size())
+        Object[] expired = IntStream.range(0, tokenHashes.size())
                 .filter(i -> values.get(i) == null)
-                .mapToObj(tokens::get)
+                .mapToObj(tokenHashes::get)
                 .toArray();
         if (expired.length > 0) {
             redisTemplate.opsForSet().remove(userKey, expired);
         }
     }
 
-    private String tokenKey(String refreshToken) {
-        return AuthConstants.REDIS_REFRESH_TOKEN_PREFIX + refreshToken;
+    // 인자는 토큰 원문이 아니라 해시다(공개 메서드 입구에서 한 번 계산한다)
+    private String tokenKey(String tokenHash) {
+        return AuthConstants.REDIS_REFRESH_TOKEN_PREFIX + tokenHash;
     }
 
-    private String usedKey(String refreshToken) {
-        return AuthConstants.REDIS_USED_REFRESH_TOKEN_PREFIX + refreshToken;
+    private String usedKey(String tokenHash) {
+        return AuthConstants.REDIS_USED_REFRESH_TOKEN_PREFIX + tokenHash;
     }
 
     private String userKey(Long userId) {

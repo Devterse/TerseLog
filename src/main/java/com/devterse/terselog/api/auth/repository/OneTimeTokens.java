@@ -10,7 +10,8 @@ import java.util.Locale;
 
 /**
  * 메일 링크용 일회용 토큰(비밀번호 재설정·이메일 인증). 원문은 메일로만 보내고 저장소에는 SHA-256 해시만 둔다
- * (Redis가 유출돼도 링크를 만들 수 없게).
+ * (Redis가 유출돼도 링크를 만들 수 없게). Refresh Token도 같은 도구로 만들고 원문 대신 해시를 키로 쓴다
+ * (원문은 쿠키로만 보낸다, {@link RefreshTokenRepository}).
  */
 final class OneTimeTokens {
 

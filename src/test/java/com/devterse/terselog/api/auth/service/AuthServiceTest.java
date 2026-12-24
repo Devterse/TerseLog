@@ -86,8 +86,16 @@ class AuthServiceTest {
     }
 
     private void stubIssue() {
-        given(jwtUtil.createRefreshToken()).willReturn("new");
-        given(jwtUtil.getRefreshTtl()).willReturn(Duration.ofDays(7));
+        given(refreshTokenRepository.issue(any(), any())).willReturn("new");
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static Instant secondsAgo(Duration d) {
@@ -117,7 +125,7 @@ class AuthServiceTest {
 
         assertThat(result).isNotNull();
         ArgumentCaptor<RefreshTokenOwner> owner = ArgumentCaptor.forClass(RefreshTokenOwner.class);
-        verify(refreshTokenRepository).save(eq("new"), owner.capture(), eq(Duration.ofDays(7)));
+        verify(refreshTokenRepository).issue(owner.capture(), eq(Duration.ofDays(7)));
         assertThat(owner.getValue().userId()).isEqualTo(1L);
         assertThat(owner.getValue().tokenVersion()).isEqualTo(4);
         assertThat(owner.getValue().sessionStartedAt()).isBetween(Instant.now().minusSeconds(5), Instant.now().plusSeconds(5));
@@ -242,7 +250,7 @@ class AuthServiceTest {
         var result = authService.refreshAccessToken("old", response);
 
         assertThat(result).isNotNull();
-        verify(refreshTokenRepository).save("new", new RefreshTokenOwner(1L, 5, start), Duration.ofDays(7));
+        verify(refreshTokenRepository).issue(new RefreshTokenOwner(1L, 5, start), Duration.ofDays(7));
         verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(Instant.class), eq(Duration.ofDays(7)));
         assertThat(response.getHeaders("Set-Cookie")).hasSize(1);
         assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new").contains("Max-Age=604800");
@@ -261,7 +269,7 @@ class AuthServiceTest {
         authService.refreshAccessToken("old", response);
 
         ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
-        verify(refreshTokenRepository).save(eq("new"), eq(new RefreshTokenOwner(1L, 0, start)), ttl.capture());
+        verify(refreshTokenRepository).issue(eq(new RefreshTokenOwner(1L, 0, start)), ttl.capture());
         assertThat(ttl.getValue()).isPositive().isLessThanOrEqualTo(Duration.ofHours(1));
         String cookie = response.getHeaders("Set-Cookie").get(0);
         long maxAge = Long.parseLong(cookie.replaceAll(".*Max-Age=(\\d+).*", "$1"));
@@ -278,7 +286,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
-        verify(refreshTokenRepository, never()).save(anyString(), any(), any());
+        verify(refreshTokenRepository, never()).issue(any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
         InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
@@ -294,10 +302,9 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-        verify(refreshTokenRepository, never()).save(anyString(), any(), any());
+        verify(refreshTokenRepository, never()).issue(any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
-        verify(jwtUtil, never()).createRefreshToken();
-        InOrder order = inOrder(refreshTokenRepository);
+                InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
@@ -311,10 +318,9 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-        verify(refreshTokenRepository, never()).save(anyString(), any(), any());
+        verify(refreshTokenRepository, never()).issue(any(), any());
         verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
-        verify(jwtUtil, never()).createRefreshToken();
-        InOrder order = inOrder(refreshTokenRepository);
+                InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
     }
@@ -334,14 +340,13 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("새 토큰 저장(save)에서 예외가 나면 폐기 표시를 지우고 같은 예외를 다시 던진다")
+    @DisplayName("새 토큰 발급(issue)에서 예외가 나면 폐기 표시를 지우고 같은 예외를 다시 던진다")
     void refresh_saveFails_clearsMarkAndRethrows() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
-        stubIssue();
         RuntimeException redisDown = new RuntimeException("redis down");
-        doThrow(redisDown).when(refreshTokenRepository).save(anyString(), any(), any());
+        doThrow(redisDown).when(refreshTokenRepository).issue(any(), any());
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .isSameAs(redisDown);
@@ -381,19 +386,19 @@ class AuthServiceTest {
                     var script = (org.springframework.data.redis.core.script.RedisScript<?>) inv.getArgument(0);
                     return script.getResultType() == String.class ? "1:0:" + Instant.now().getEpochSecond() : 0L;
                 });
-        given(setOps.remove("refresh:user:1", "old")).willThrow(new RedisConnectionFailureException("down"));
+        given(setOps.remove("refresh:user:1", sha256Hex("old"))).willThrow(new RedisConnectionFailureException("down"));
         RefreshTokenRepository realRepository = new RefreshTokenRepository(template);
         AuthService service = new AuthService(jwtUtil, jwtProperties, customUserDetailsService, authenticationManager,
                 realRepository, loginAttemptRepository, userRepository, sessionRevocationService);
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
         given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
-        stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         var result = service.refreshAccessToken("old", response);
 
         assertThat(result).isNotNull();
-        assertThat(response.getHeaders("Set-Cookie").get(0)).contains("refreshToken=new");
+        String cookie = response.getHeaders("Set-Cookie").get(0);
+        assertThat(cookie).contains("refreshToken=").doesNotContain("refreshToken=old");
         verify(template, never()).delete(anyString());
     }
 
@@ -441,7 +446,7 @@ class AuthServiceTest {
 
         verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
-        verify(refreshTokenRepository, never()).save(anyString(), any(), any());
+        verify(refreshTokenRepository, never()).issue(any(), any());
     }
 
     @Test
@@ -526,7 +531,7 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-        verify(refreshTokenRepository, times(1)).save(anyString(), any(), any());
+        verify(refreshTokenRepository, times(1)).issue(any(), any());
     }
 
     @Test

@@ -33,6 +33,11 @@ class RefreshTokenRepositoryTest {
     @Mock ValueOperations<String, String> valueOps;
     @Mock SetOperations<String, String> setOps;
 
+    static final String TOK = OneTimeTokens.sha256Hex("tok");
+    static final String H_A = OneTimeTokens.sha256Hex("a");
+    static final String H_B = OneTimeTokens.sha256Hex("b");
+    static final String H_C = OneTimeTokens.sha256Hex("c");
+    static final String H_NONE = OneTimeTokens.sha256Hex("none");
     static final Instant START = Instant.ofEpochSecond(1_700_000_000L);
 
     RefreshTokenRepository repository;
@@ -45,15 +50,18 @@ class RefreshTokenRepositoryTest {
     }
 
     @Test
-    @DisplayName("save는 토큰 키를 저장하고 회원 Set 추가·TTL은 Lua 스크립트로 실행한다")
-    void save() {
+    @DisplayName("issue는 새 토큰 원문을 돌려주고, 값 키와 회원 Set 멤버에는 SHA-256 해시만 쓴다(Set 추가·TTL은 Lua)")
+    void issue() {
         Duration ttl = Duration.ofDays(7);
 
-        repository.save("tok", new RefreshTokenOwner(5L, 3, START), ttl);
+        String token = repository.issue(new RefreshTokenOwner(5L, 3, START), ttl);
 
-        verify(valueOps).set("refresh:tok", "5:3:1700000000", ttl);
+        assertThat(token).hasSize(43).matches("[A-Za-z0-9_-]+");
+        String hash = OneTimeTokens.sha256Hex(token);
+        verify(valueOps).set("refresh:" + hash, "5:3:1700000000", ttl);
+        verify(valueOps, never()).set(eq("refresh:" + token), anyString(), any(Duration.class));
         verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
-                eq(java.util.List.of("refresh:user:5")), eq("tok"), eq(String.valueOf(ttl.toMillis())));
+                eq(java.util.List.of("refresh:user:5")), eq(hash), eq(String.valueOf(ttl.toMillis())));
         verify(setOps, never()).add(anyString(), any());
         verify(redisTemplate, never()).expire(anyString(), any(Duration.class));
     }
@@ -61,12 +69,12 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("deleteAndGetOwner는 GETDEL로 조회·삭제하고 회원 Set에서 제거한다")
     void deleteAndGetOwner_found() {
-        given(valueOps.getAndDelete("refresh:tok")).willReturn("5:3:1700000000");
+        given(valueOps.getAndDelete("refresh:" + TOK)).willReturn("5:3:1700000000");
 
         Optional<RefreshTokenOwner> result = repository.deleteAndGetOwner("tok");
 
         assertThat(result).contains(new RefreshTokenOwner(5L, 3, START));
-        verify(setOps).remove("refresh:user:5", "tok");
+        verify(setOps).remove("refresh:user:5", TOK);
         verify(valueOps, never()).get(any());
         verify(redisTemplate, never()).delete(anyString());
     }
@@ -74,7 +82,7 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("없는 토큰이면 빈 Optional이고 Set 정리를 하지 않는다")
     void deleteAndGetOwner_missing() {
-        given(valueOps.getAndDelete("refresh:none")).willReturn(null);
+        given(valueOps.getAndDelete("refresh:" + H_NONE)).willReturn(null);
 
         assertThat(repository.deleteAndGetOwner("none")).isEmpty();
         verifyNoInteractions(setOps);
@@ -84,7 +92,7 @@ class RefreshTokenRepositoryTest {
     @ValueSource(strings = {"5", "a:b", "5:3", "1:2:x", "1:x:3", "1:2:3:4", ""})
     @DisplayName("값 형식이 틀리면 빈 Optional이다")
     void deleteAndGetOwner_malformed(String value) {
-        given(valueOps.getAndDelete("refresh:tok")).willReturn(value);
+        given(valueOps.getAndDelete("refresh:" + TOK)).willReturn(value);
 
         assertThat(repository.deleteAndGetOwner("tok")).isEmpty();
     }
@@ -92,7 +100,7 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("세션 시작 도입 전의 2칸 값(userId:tokenVersion)은 무효로 본다")
     void deleteAndGetOwner_legacyTwoPartValue() {
-        given(valueOps.getAndDelete("refresh:tok")).willReturn("5:3");
+        given(valueOps.getAndDelete("refresh:" + TOK)).willReturn("5:3");
 
         assertThat(repository.deleteAndGetOwner("tok")).isEmpty();
         verifyNoInteractions(setOps);
@@ -108,8 +116,8 @@ class RefreshTokenRepositoryTest {
 
         assertThat(owner).contains(new RefreshTokenOwner(5L, 3, START));
         verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
-                eq(java.util.List.of("refresh:tok", "refresh:used:tok")), eq("1700000123456"), eq(String.valueOf(Duration.ofDays(7).toMillis())));
-        verify(setOps).remove("refresh:user:5", "tok");
+                eq(java.util.List.of("refresh:" + TOK, "refresh:used:" + TOK)), eq("1700000123456"), eq(String.valueOf(Duration.ofDays(7).toMillis())));
+        verify(setOps).remove("refresh:user:5", TOK);
     }
 
     @Test
@@ -141,7 +149,7 @@ class RefreshTokenRepositoryTest {
                 .willReturn("99999999999999999999:1:1");
 
         assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
-        verify(redisTemplate).delete("refresh:used:tok");
+        verify(redisTemplate).delete("refresh:used:" + TOK);
         verifyNoInteractions(setOps);
     }
 
@@ -150,7 +158,7 @@ class RefreshTokenRepositoryTest {
     void rotateAndGetOwner_javaParseFails_deleteFails() {
         given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
                 .willReturn("99999999999999999999:1:1");
-        given(redisTemplate.delete("refresh:used:tok")).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+        given(redisTemplate.delete("refresh:used:" + TOK)).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
 
         org.assertj.core.api.Assertions.assertThatCode(() -> assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty())
                 .doesNotThrowAnyException();
@@ -161,7 +169,7 @@ class RefreshTokenRepositoryTest {
     void rotateAndGetOwner_sremFails_stillReturnsOwner() {
         given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
                 .willReturn("5:3:1700000000");
-        given(setOps.remove("refresh:user:5", "tok")).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
+        given(setOps.remove("refresh:user:5", TOK)).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
 
         Optional<RefreshTokenOwner> owner = repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7));
 
@@ -172,9 +180,9 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("findRotated는 표시를 읽고, 없거나 형식이 틀리면 빈 값이다")
     void findRotated() {
-        given(valueOps.get("refresh:used:a")).willReturn("5:1700000123456");
-        given(valueOps.get("refresh:used:b")).willReturn(null);
-        given(valueOps.get("refresh:used:c")).willReturn("garbage");
+        given(valueOps.get("refresh:used:" + H_A)).willReturn("5:1700000123456");
+        given(valueOps.get("refresh:used:" + H_B)).willReturn(null);
+        given(valueOps.get("refresh:used:" + H_C)).willReturn("garbage");
 
         assertThat(repository.findRotated("a")).contains(new RotatedToken(5L, Instant.ofEpochMilli(1_700_000_123_456L)));
         assertThat(repository.findRotated("b")).isEmpty();
@@ -185,14 +193,14 @@ class RefreshTokenRepositoryTest {
     @DisplayName("deleteAllByUserId는 회원 Set과 Set의 모든 토큰 키를 삭제한다")
     @SuppressWarnings("unchecked")
     void deleteAllByUserId() {
-        given(setOps.members("refresh:user:5")).willReturn(Set.of("a", "b"));
+        given(setOps.members("refresh:user:5")).willReturn(Set.of(H_A, H_B));
 
         repository.deleteAllByUserId(5L);
 
         var captor = forClass(Collection.class);
         verify(redisTemplate).delete(captor.capture());
         assertThat((Collection<String>) captor.getValue())
-                .containsExactlyInAnyOrder("refresh:user:5", "refresh:a", "refresh:b");
+                .containsExactlyInAnyOrder("refresh:user:5", "refresh:" + H_A, "refresh:" + H_B);
     }
 
     @Test

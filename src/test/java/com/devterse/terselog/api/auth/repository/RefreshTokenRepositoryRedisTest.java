@@ -50,7 +50,7 @@ class RefreshTokenRepositoryRedisTest {
 
     @AfterEach
     void cleanUp() {
-        usedTokens.forEach(t -> template.delete("refresh:used:" + t));
+        usedTokens.forEach(hash -> template.delete("refresh:used:" + hash));
         if (userId != null) repository.deleteAllByUserId(userId);
     }
 
@@ -58,41 +58,41 @@ class RefreshTokenRepositoryRedisTest {
         return new RefreshTokenOwner(id, 2, START);
     }
 
+    private static String h(String token) {
+        return OneTimeTokens.sha256Hex(token);
+    }
+
     private String token() {
         return UUID.randomUUID().toString();
     }
 
     @Test
-    @DisplayName("save는 토큰 키와 회원 Set에 TTL을 설정한다")
-    void save_setsTtl() {
-        String t = token();
+    @DisplayName("issue는 토큰 키와 회원 Set에 TTL을 설정한다")
+    void issue_setsTtl() {
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
 
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
-
-        assertThat(template.opsForValue().get("refresh:" + t)).isEqualTo(userId + ":2:1700000000");
-        assertThat(template.opsForSet().isMember("refresh:user:" + userId, t)).isTrue();
-        assertThat(template.getExpire("refresh:" + t)).isBetween(1L, 600L);
+        assertThat(template.opsForValue().get("refresh:" + h(t))).isEqualTo(userId + ":2:1700000000");
+        assertThat(template.opsForSet().isMember("refresh:user:" + userId, h(t))).isTrue();
+        assertThat(template.getExpire("refresh:" + h(t))).isBetween(1L, 600L);
         assertThat(template.getExpire("refresh:user:" + userId)).isBetween(1L, 600L);
     }
 
     @Test
     @DisplayName("deleteAndGetOwner는 userId를 와 버전을 반환하고 토큰 키와 Set 멤버를 제거한다")
     void deleteAndGetOwner() {
-        String t = token();
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
 
         assertThat(repository.deleteAndGetOwner(t)).contains(owner(userId));
 
-        assertThat(template.hasKey("refresh:" + t)).isFalse();
-        assertThat(template.opsForSet().isMember("refresh:user:" + userId, t)).isFalse();
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
+        assertThat(template.opsForSet().isMember("refresh:user:" + userId, h(t))).isFalse();
         assertThat(repository.deleteAndGetOwner(t)).isEmpty();
     }
 
     @Test
     @DisplayName("같은 토큰으로 동시에 20번 요청해도 정확히 한 번만 성공한다(GETDEL 원자성)")
     void deleteAndGetOwner_atomic() throws Exception {
-        String t = token();
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
         int threads = 20;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch ready = new CountDownLatch(threads);
@@ -122,69 +122,66 @@ class RefreshTokenRepositoryRedisTest {
     @DisplayName("deleteAllByUserId는 회원의 모든 토큰과 Set을 지우고 다른 회원 토큰은 유지한다")
     void deleteAllByUserId() {
         Long other = userId + 1;
-        String a = token(), b = token(), c = token();
-        repository.save(a, owner(userId), Duration.ofMinutes(10));
-        repository.save(b, owner(userId), Duration.ofMinutes(10));
-        repository.save(c, owner(other), Duration.ofMinutes(10));
+        String a = repository.issue(owner(userId), Duration.ofMinutes(10));
+        String b = repository.issue(owner(userId), Duration.ofMinutes(10));
+        String c = repository.issue(owner(other), Duration.ofMinutes(10));
         try {
             repository.deleteAllByUserId(userId);
 
-            assertThat(template.hasKey("refresh:" + a)).isFalse();
-            assertThat(template.hasKey("refresh:" + b)).isFalse();
+            assertThat(template.hasKey("refresh:" + h(a))).isFalse();
+            assertThat(template.hasKey("refresh:" + h(b))).isFalse();
             assertThat(template.hasKey("refresh:user:" + userId)).isFalse();
-            assertThat(template.hasKey("refresh:" + c)).isTrue();
+            assertThat(template.hasKey("refresh:" + h(c))).isTrue();
         } finally {
             repository.deleteAllByUserId(other);
         }
     }
 
     @Test
-    @DisplayName("save를 다시 호출하면 Set TTL이 갱신된다")
-    void save_refreshesSetTtl() {
-        repository.save(token(), owner(userId), Duration.ofSeconds(30));
-        repository.save(token(), owner(userId), Duration.ofMinutes(10));
+    @DisplayName("issue를 다시 호출하면 Set TTL이 갱신된다")
+    void issue_refreshesSetTtl() {
+        repository.issue(owner(userId), Duration.ofSeconds(30));
+        repository.issue(owner(userId), Duration.ofMinutes(10));
 
         assertThat(template.getExpire("refresh:user:" + userId)).isGreaterThan(30L);
     }
 
     @Test
     @DisplayName("더 짧은 TTL로 다시 저장해도 Set TTL은 줄지 않는다")
-    void save_shorterTtlDoesNotShrinkSetTtl() {
-        repository.save(token(), owner(userId), Duration.ofMinutes(10));
-        repository.save(token(), owner(userId), Duration.ofSeconds(30));
+    void issue_shorterTtlDoesNotShrinkSetTtl() {
+        repository.issue(owner(userId), Duration.ofMinutes(10));
+        repository.issue(owner(userId), Duration.ofSeconds(30));
 
         assertThat(template.getExpire("refresh:user:" + userId)).isGreaterThan(30L);
     }
 
     @Test
-    @DisplayName("save는 회원 Set에서 값 키가 이미 사라진(만료된) 토큰 멤버만 정리한다")
-    void save_removesExpiredMembers() {
+    @DisplayName("issue는 회원 Set에서 값 키가 이미 사라진(만료된) 토큰 멤버만 정리한다")
+    void issue_removesExpiredMembers() {
         // given: 살아 있는 토큰 1개, 값 키가 없는 멤버 2개
-        String alive = token();
-        String stale1 = token();
-        String stale2 = token();
-        repository.save(alive, owner(userId), Duration.ofMinutes(10));
+        String alive = repository.issue(owner(userId), Duration.ofMinutes(10));
+        String stale1 = h(token());
+        String stale2 = h(token());
         template.opsForSet().add("refresh:user:" + userId, stale1, stale2);
         assertThat(template.opsForSet().members("refresh:user:" + userId)).hasSize(3);
 
         // when
-        String fresh = token();
-        repository.save(fresh, owner(userId), Duration.ofMinutes(10));
+        String fresh = repository.issue(owner(userId), Duration.ofMinutes(10));
 
         // then
-        assertThat(template.opsForSet().members("refresh:user:" + userId)).containsExactlyInAnyOrder(alive, fresh);
-        assertThat(template.hasKey("refresh:" + alive)).isTrue();
-        assertThat(template.hasKey("refresh:" + fresh)).isTrue();
+        assertThat(template.opsForSet().members("refresh:user:" + userId)).containsExactlyInAnyOrder(h(alive), h(fresh));
+        assertThat(template.hasKey("refresh:" + h(alive))).isTrue();
+        assertThat(template.hasKey("refresh:" + h(fresh))).isTrue();
     }
 
     @Test
-    @DisplayName("save는 Set이 비어 있어도 정상 동작하고 다른 회원의 Set은 건드리지 않는다")
-    void save_emptySet_andOtherUserUntouched() {
+    @DisplayName("issue는 Set이 비어 있어도 정상 동작하고 다른 회원의 Set은 건드리지 않는다")
+    void issue_emptySet_andOtherUserUntouched() {
         Long other = userId + 1;
         String otherStale = token();
         template.opsForSet().add("refresh:user:" + other, otherStale);
         try {
-            repository.save(token(), owner(userId), Duration.ofMinutes(10));
+            repository.issue(owner(userId), Duration.ofMinutes(10));
 
             assertThat(template.opsForSet().members("refresh:user:" + userId)).hasSize(1);
             assertThat(template.opsForSet().isMember("refresh:user:" + other, otherStale)).isTrue();
@@ -197,27 +194,26 @@ class RefreshTokenRepositoryRedisTest {
     @DisplayName("2칸 옛 형식 값은 GETDEL로 지워지지만 무효로 처리된다")
     void deleteAndGetOwner_legacyValueInvalid() {
         String t = token();
-        template.opsForValue().set("refresh:" + t, userId + ":2", Duration.ofMinutes(1));
+        template.opsForValue().set("refresh:" + h(t), userId + ":2", Duration.ofMinutes(1));
 
         assertThat(repository.deleteAndGetOwner(t)).isEmpty();
-        assertThat(template.hasKey("refresh:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
     }
 
     @Test
     @DisplayName("rotateAndGetOwner: 값을 반환하며 토큰 키·Set 멤버를 지우고 used 키에 userId:폐기ms를 TTL과 함께 남긴다")
     void rotateAndGetOwner() {
-        String t = token();
-        usedTokens.add(t);
         Instant at = Instant.ofEpochMilli(1_700_000_123_456L);
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+        usedTokens.add(h(t));
 
         Optional<RefreshTokenOwner> result = repository.rotateAndGetOwner(t, at, Duration.ofMinutes(5));
 
         assertThat(result).contains(owner(userId));
-        assertThat(template.hasKey("refresh:" + t)).isFalse();
-        assertThat(template.opsForSet().isMember("refresh:user:" + userId, t)).isFalse();
-        assertThat(template.opsForValue().get("refresh:used:" + t)).isEqualTo(userId + ":1700000123456");
-        assertThat(template.getExpire("refresh:used:" + t)).isBetween(1L, 300L);
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
+        assertThat(template.opsForSet().isMember("refresh:user:" + userId, h(t))).isFalse();
+        assertThat(template.opsForValue().get("refresh:used:" + h(t))).isEqualTo(userId + ":1700000123456");
+        assertThat(template.getExpire("refresh:used:" + h(t))).isBetween(1L, 300L);
         assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, at));
     }
 
@@ -225,10 +221,10 @@ class RefreshTokenRepositoryRedisTest {
     @DisplayName("rotateAndGetOwner: 값이 없으면 빈 값이고 used 키를 만들지 않는다")
     void rotateAndGetOwner_absent() {
         String t = token();
-        usedTokens.add(t);
+        usedTokens.add(h(t));
 
         assertThat(repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5))).isEmpty();
-        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:used:" + h(t))).isFalse();
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -236,20 +232,20 @@ class RefreshTokenRepositoryRedisTest {
     @DisplayName("rotateAndGetOwner: 값 형식이 깨졌으면 빈 값이고 토큰 키는 지워지며 used 키는 만들어지지 않는다")
     void rotateAndGetOwner_malformed(String raw) {
         String t = token();
-        usedTokens.add(t);
-        template.opsForValue().set("refresh:" + t, raw, Duration.ofMinutes(1));
+        usedTokens.add(h(t));
+        template.opsForValue().set("refresh:" + h(t), raw, Duration.ofMinutes(1));
 
         assertThat(repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5))).isEmpty();
-        assertThat(template.hasKey("refresh:" + t)).isFalse();
-        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
+        assertThat(template.hasKey("refresh:used:" + h(t))).isFalse();
     }
 
     @Test
     @DisplayName("rotateAndGetOwner: 부호 있는 값(+{userId}:3:...)도 Lua와 Java가 함께 받아들인다")
     void rotateAndGetOwner_signedValue() {
         String t = token();
-        usedTokens.add(t);
-        template.opsForValue().set("refresh:" + t, "+" + userId + ":3:1700000000", Duration.ofMinutes(1));
+        usedTokens.add(h(t));
+        template.opsForValue().set("refresh:" + h(t), "+" + userId + ":3:1700000000", Duration.ofMinutes(1));
 
         Optional<RefreshTokenOwner> result = repository.rotateAndGetOwner(t, Instant.ofEpochMilli(1_700_000_123_456L), Duration.ofMinutes(5));
 
@@ -261,9 +257,8 @@ class RefreshTokenRepositoryRedisTest {
     @Test
     @DisplayName("rotateAndGetOwner: 같은 토큰으로 동시에 호출하면 하나만 값을 받고 used 키는 항상 남는다")
     void rotateAndGetOwner_concurrent() throws Exception {
-        String t = token();
-        usedTokens.add(t);
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+        usedTokens.add(h(t));
         int n = 8;
         ExecutorService pool = Executors.newFixedThreadPool(n);
         CountDownLatch start = new CountDownLatch(1);
@@ -289,26 +284,43 @@ class RefreshTokenRepositoryRedisTest {
     @Test
     @DisplayName("deleteAndGetOwner(로그아웃 경로)는 폐기 표시를 남기지 않는다")
     void deleteAndGetOwner_leavesNoUsedMark() {
-        String t = token();
-        repository.save(t, owner(userId), Duration.ofMinutes(10));
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
 
         repository.deleteAndGetOwner(t);
 
         assertThat(repository.findRotated(t)).isEmpty();
+        assertThat(template.hasKey("refresh:used:" + h(t))).isFalse();
+    }
+
+    @Test
+    @DisplayName("issue 후 Redis의 어떤 키·Set 멤버·값에도 토큰 원문이 없다(해시 키만 있다), rotate 후 used 키도 마찬가지다")
+    void rawTokenNeverStored() {
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+        usedTokens.add(h(t));
+
+        assertThat(t).hasSize(43);
+        assertThat(template.hasKey("refresh:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:" + h(t))).isTrue();
+        assertThat(template.opsForSet().members("refresh:user:" + userId)).containsExactly(h(t)).doesNotContain(t);
+
+        repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5));
+
         assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:used:" + h(t))).isTrue();
+        assertThat(template.keys("*" + t + "*")).isEmpty();
     }
 
     @Test
     @DisplayName("deleteRotated: 폐기 표시 키를 지우고, 없는 키에 호출해도 예외가 없다")
     void deleteRotated() {
         String t = token();
-        usedTokens.add(t);
-        template.opsForValue().set("refresh:used:" + t, userId + ":" + System.currentTimeMillis(), Duration.ofMinutes(5));
-        assertThat(template.hasKey("refresh:used:" + t)).isTrue();
+        usedTokens.add(h(t));
+        template.opsForValue().set("refresh:used:" + h(t), userId + ":" + System.currentTimeMillis(), Duration.ofMinutes(5));
+        assertThat(template.hasKey("refresh:used:" + h(t))).isTrue();
 
         repository.deleteRotated(t);
 
-        assertThat(template.hasKey("refresh:used:" + t)).isFalse();
+        assertThat(template.hasKey("refresh:used:" + h(t))).isFalse();
         assertThat(repository.findRotated(t)).isEmpty();
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> repository.deleteRotated(token()));
     }

@@ -7,7 +7,6 @@ import io.jsonwebtoken.MalformedJwtException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,11 +71,5 @@ class JwtUtilTest {
 
         assertThatThrownBy(() -> jwtUtil.parseAccessToken(token + "x")).isInstanceOf(JwtException.class);
         assertThatThrownBy(() -> jwtUtil.parseAccessToken("garbage")).isInstanceOf(JwtException.class);
-    }
-
-    @Test
-    @DisplayName("getRefreshTtl은 설정 밀리초를 Duration으로 반환한다")
-    void refreshTtl() {
-        assertThat(jwtUtil.getRefreshTtl()).isEqualTo(Duration.ofMillis(120_000L));
     }
 }
