@@ -5,7 +5,7 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.LoginRequest;
 import com.devterse.terselog.api.auth.dto.response.AuthResponse;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
 public class AuthService {
 
     private final JwtUtil jwtUtil;
-    private final JwtConfig jwtConfig;
+    private final JwtProperties jwtProperties;
     private final CustomUserDetailsService customUserDetailsService;
     private final AuthenticationManager authenticationManager;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -91,10 +91,10 @@ public class AuthService {
      * 비밀번호 변경·탈퇴의 일괄 삭제는 DB 커밋 후(afterCommit)에 실행되므로, 커밋과 삭제 사이에 발급된 토큰은 이 버전 비교로 막는다.
      * 회원이 없으면(탈퇴와 경쟁한 토큰) 계정 존재 여부를 드러내지 않도록 404 대신 같은 401로 응답한다.
      * <p>
-     * 폐기한 토큰은 {@code refresh:used:{token}}으로 표시하고, 표시된 토큰이 grace 뒤에 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
+     * 폐기한 토큰은 {@code refresh:used:{토큰 해시}}로 표시하고, 표시된 토큰이 grace 뒤에 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
      * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL과 같은 Lua 실행 안에서 남기고, 이후 검증에 실패하면 지운다.
      * 최초 로그인 시각(세션 시작)은 로테이션해도 유지하고, {@code app.jwt.refresh-absolute-max}가 지나면 재로그인하게 한다.
-     * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(새 Path와 옛 {@code /} 모두).
+     * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(Path {@code /api/v1/auth}).
      * 단, grace 안의 재사용(동시 갱신)은 쿠키를 지우지 않는다. 먼저 성공한 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게 한다.
      */
     public AuthResponse refreshAccessToken(String refreshToken, HttpServletResponse response) {
@@ -119,7 +119,7 @@ public class AuthService {
         Instant now = Instant.now();
         Optional<RefreshTokenOwner> found;
         try {
-            found = refreshTokenRepository.rotateAndGetOwner(refreshToken, now, jwtUtil.getRefreshTtl());
+            found = refreshTokenRepository.rotateAndGetOwner(refreshToken, now, jwtProperties.getRefreshTtl());
         } catch (DataAccessException e) {
             // 스크립트는 Redis에서 실행됐는데 응답만 잃었을 수 있다(타임아웃). 표시가 남으면 grace 뒤 재시도를 재사용으로 판단해
             // 현재 세션까지 끊으므로 지운다. 요청은 그대로 실패시킨다(Refresh는 fail-closed)
@@ -132,7 +132,7 @@ public class AuthService {
                 throw AuthException.refreshTokenInvalid();
             }
             // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
-            if (now.isBefore(rotated.get().rotatedAt().plus(jwtConfig.getRefreshReuseGrace()))) {
+            if (now.isBefore(rotated.get().rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
                 return Optional.empty();
             }
             // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
@@ -164,7 +164,7 @@ public class AuthService {
         if (user.getTokenVersion() != owner.tokenVersion()) {
             throw AuthException.refreshTokenInvalid();
         }
-        if (!now.isBefore(owner.sessionStartedAt().plus(jwtConfig.getRefreshAbsoluteMax()))) {
+        if (!now.isBefore(owner.sessionStartedAt().plus(jwtProperties.getRefreshAbsoluteMax()))) {
             throw AuthException.refreshTokenInvalid();
         }
         return user;
@@ -210,13 +210,12 @@ public class AuthService {
         String accessToken = jwtUtil.createAccessToken(user.getUserId(), user.getUsername(), roles, user.getTokenVersion());
 
         // 절대 만료를 넘지 않게 Refresh TTL을 줄인다(세션 시작 + 최대 기간에 토큰·쿠키가 함께 만료된다)
-        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtConfig.getRefreshAbsoluteMax()));
-        Duration refreshTtl = min(jwtUtil.getRefreshTtl(), untilAbsoluteExpiry);
+        Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtProperties.getRefreshAbsoluteMax()));
+        Duration refreshTtl = min(jwtProperties.getRefreshTtl(), untilAbsoluteExpiry);
         if (refreshTtl.isNegative() || refreshTtl.isZero()) {
             throw AuthException.refreshTokenInvalid();
         }
-        String refreshToken = jwtUtil.createRefreshToken();
-        refreshTokenRepository.save(refreshToken,
+        String refreshToken = refreshTokenRepository.issue(
                 new RefreshTokenOwner(user.getUserId(), user.getTokenVersion(), sessionStartedAt), refreshTtl);
 
         ResponseCookie cookie = CookieUtil.createCookie(AuthConstants.REFRESH_TOKEN, refreshToken,

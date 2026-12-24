@@ -265,7 +265,8 @@ class ProdEnvironmentValidatorTest {
                 .withProperty("spring.mail.host", "smtp.example.com")
                 .withProperty("app.password-reset.link-base", "https://blog.example.com/password-reset")
                 .withProperty("app.password-reset.mail-from", "no-reply@example.com")
-                .withProperty("app.email-verification.link-base", "https://blog.example.com/verify-email");
+                .withProperty("app.email-verification.link-base", "https://blog.example.com/verify-email")
+                .withProperty("app.email-verification.mail-from", "no-reply@example.com");
     }
 
     @Test
@@ -308,5 +309,24 @@ class ProdEnvironmentValidatorTest {
 
         assertThatThrownBy(() -> validate(withoutFlag)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_EMAIL_VERIFICATION_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("재설정 보내는 사람은 있어도 이메일 인증 보내는 사람이 없으면 기동을 막는다(인증 메일을 보낼 수 없다)")
+    void emailVerification_mailFromMissing_fails() {
+        MockEnvironment env = verificationEnv().withProperty("app.email-verification.mail-from", "${APP_MAIL_FROM}");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_MAIL_FROM")
+                .hasMessageNotContaining("APP_EMAIL_VERIFICATION_LINK_BASE");
+    }
+
+    @Test
+    @DisplayName("이메일 인증 보내는 사람만 있고 재설정 보내는 사람이 없으면(SMTP 있음) 재설정 검증에서 막는다")
+    void passwordReset_mailFromMissing_whileVerificationHasIt_fails() {
+        MockEnvironment env = verificationEnv().withProperty("app.password-reset.mail-from", "${APP_MAIL_FROM}");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_MAIL_FROM");
     }
 }

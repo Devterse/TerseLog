@@ -1,6 +1,6 @@
 package com.devterse.terselog.support;
 
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -20,7 +20,7 @@ public final class JwtTestSupport {
 
     public static JwtUtil jwtUtil() {
         String secret = Base64.getEncoder().encodeToString(KEY.getEncoded());
-        return new JwtUtil(new JwtConfig(secret, Duration.ofSeconds(60), Duration.ofSeconds(120), Duration.ofDays(30), Duration.ofSeconds(10)));
+        return new JwtUtil(new JwtProperties(secret, Duration.ofSeconds(60), Duration.ofSeconds(120), Duration.ofDays(30), Duration.ofSeconds(10)));
     }
 
     /** userId 클레임 없이 subject만 있는 토큰 (구버전 토큰 가정) */

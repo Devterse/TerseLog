@@ -57,7 +57,7 @@ com.devterse.terselog
     └── config/   Security, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
-`controller / service / repository / entity / dto/request / dto/response / constants / exception`, 필요하면 역할 이름의 하위 패키지(`event`, `bootstrap`, `jwt`, `security`, `redis`, `storage`, `preview` 등)를 둔다. common만 `constant`(단수)를 쓴다(기존 이름 유지).
+`controller / service / repository / entity / dto/request / dto/response / constants / exception`, 필요하면 역할 이름의 하위 패키지(`event`, `bootstrap`, `jwt`, `security`, `redis`, `storage`, `preview`, `validation` 등)를 둔다. common만 `constant`(단수)를 쓴다(기존 이름 유지).
 
 ### 이름 규칙
 | 대상 | 규칙 | 예 |
@@ -73,8 +73,6 @@ com.devterse.terselog
 | 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
 
 - 기존 예외(새 코드의 선례로 삼지 않는다):
-  - `JwtConfig`: 이름은 Config지만 `@ConfigurationProperties`(설정값 묶음)다. 테스트·문서 참조가 많아 이름은 유지한다.
-  - dto 패키지 안의 DTO가 아닌 클래스: `user/dto/request/BcryptMaxBytes`(검증 어노테이션, auth DTO도 쓴다). 정리 전까지 같은 위치에 새 도구를 두지 않는다.
   - 테스트: `TerselogApplicationTests`(Boot 기본 이름, `contextLoads`).
 - 클래스 이름을 바꿔도 JSON 필드명이 그대로면 API 계약은 바뀌지 않는다(springdoc 스키마 이름만 바뀐다).
 
@@ -135,7 +133,7 @@ com.devterse.terselog
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
 - 인정된 예외(`ArchitectureTest`의 `ignoreDependency`): `BoardService` → `PostRepository`(게시판 삭제 전 글 존재 확인, 패턴 "부모가 자식 존재만 확인"). 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면 응답이 `BOARD_HAS_POSTS` 대신 공통 1003이 된다. 이 클래스 쌍만 허용하고 다른 board → post 의존은 막는다.
-- 보안 도구(`SecurityUtil`, `CustomUserDetails`, `SecurityCode`)는 `common.security`에 있다. common은 다른 도메인을 모르므로 `SecurityUtil`은 `Role`·`AuthConstants` 대신 `ADMIN_AUTHORITY`("ROLE_ADMIN") 상수를 쓰고, 값이 auth의 권한 형식과 같은지는 `SecurityUtilTest`가 확인한다. `AuthException.unauthorizedAccess()/accessDenied()`는 `SecurityCode`(a012·a013)를 쓴다. auth 밖의 도메인은 `AuthException` 대신 `CustomException.of(SecurityCode.ACCESS_DENIED)`를 쓴다.
+- 보안 도구(`SecurityUtil`, `CustomUserDetails`, `SecurityCode`)는 `common.security`에 있다. common은 다른 도메인을 모르므로 `SecurityUtil`은 `Role`·`AuthConstants` 대신 `ADMIN_AUTHORITY`("ROLE_ADMIN") 상수를 쓰고, 값이 auth의 권한 형식과 같은지는 `SecurityUtilTest`가 확인한다. `AuthException.accessDenied()`는 `SecurityCode.ACCESS_DENIED`(a013)를 쓴다. auth 밖의 도메인은 `AuthException` 대신 `CustomException.of(SecurityCode.ACCESS_DENIED)`를 쓴다.
 - 현재 위반 목록과 분석 방법은 `.claude/analysis-procedure.md` 4장에 있다. 정리 전까지 기존 위반을 새 코드의 선례로 삼지 않는다.
 
 ## 코드 규칙
@@ -189,7 +187,7 @@ com.devterse.terselog
 - **추가는 호환된다**: 새 엔드포인트, 새 응답 필드, 선택(생략 가능) 요청 필드, 새 응답 코드.
 - **깨는 변경은 하지 않는다**: 응답 필드 삭제·이름 변경·타입 변경, null이 아니던 응답 필드를 null 가능하게 바꾸기, 필수 요청 필드 추가, URL·메서드 변경, 기존 응답 코드의 HTTP 상태·의미 변경, 성공 응답의 HTTP 상태 변경.
 - 꼭 바꿔야 하면 **병행 후 제거**한다: 새 필드·엔드포인트를 추가하고 프론트가 옮긴 뒤 다음 변경에서 옛 것을 지운다. 프론트 첫 배포 전이라도 깨는 변경은 PR 설명에 "API 변경" 절로 적고 프론트를 같은 시점에 고친다.
-- 응답 코드 문자열은 재사용하지 않는다(지운 코드의 번호를 다른 의미로 다시 쓰지 않는다). 클라이언트는 코드로 분기한다(예: `a012`면 토큰 갱신 후 재시도).
+- 응답 코드 문자열은 재사용하지 않는다(지운 코드의 번호를 다른 의미로 다시 쓰지 않는다). 클라이언트는 코드로 분기한다(예: 보호 API가 401 `a009`면 `/auth/refresh`를 한 번 호출하고, 그것도 401이면 로그인으로, `docs/auth.md`).
 - `ResponseDto.message`의 문구는 계약이 아니다. 클라이언트는 문구가 아니라 `code`로 판단한다.
 - 계약 문서는 springdoc(`/v3/api-docs`)이다. 엔드포인트·필드를 바꾸면 `@Operation`·DTO 설명도 함께 맞춘다.
 
@@ -234,7 +232,7 @@ com.devterse.terselog
 - Access Token: JWT(subject=username, claims: `userId`, `roles`, `tokenVersion`), `Authorization: Bearer` 헤더로 전달한다. **인증 주체는 `userId` 클레임으로 조회한다**(`loadUserByAccessToken`). JWT 필터는 요청마다 회원을 DB에서 읽어 `tokenVersion`을 비교하고, 다르면 인증하지 않는다. username은 바뀔 수 있으므로 인증 조회에 쓰지 않는다(로그인만 예외). 권한 부여·회수도 다음 요청부터 반영된다.
 - 세션 무효화는 `User.tokenVersion` 증가로 한다(비밀번호 변경·재설정, 관리자 권한 회수, 탈퇴, 모든 기기 로그아웃, Refresh 재사용 탐지). `User`는 `@Version`(낙관적 락)을 가지며, 동시 수정 충돌(MariaDB 1020 포함)은 409(`1003`)로 응답한다.
 - Refresh Token 일괄 삭제는 **커밋 후**에만 한다: 등록은 `SessionRevocationService.deleteRefreshTokensAfterCommit` 하나만 쓴다(롤백 시 세션이 끊기지 않게). Refresh 로테이션·재사용 탐지의 상세는 `docs/auth.md`.
-- 계정 존재를 드러내지 않는다: 로그인 실패·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이고, 메일은 `@Async`로 보낸다(응답 시간으로도 드러나지 않게). 일회용 토큰은 해시만 저장한다(`docs/auth.md`). 예외: 회원가입의 중복 응답(`u008`·`u012`)은 가입 폼에 필요해 그 값의 존재를 드러내며, 가입 횟수 제한으로 대량 조회를 막고 감수한다(`docs/user.md`).
+- 계정 존재를 드러내지 않는다: 로그인 실패·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이고, 메일은 `@Async`로 보낸다(응답 시간으로도 드러나지 않게). 일회용 토큰·Refresh Token은 해시만 저장한다(`docs/auth.md`). 예외: 회원가입의 중복 응답(`u008`·`u012`)은 가입 폼에 필요해 그 값의 존재를 드러내며, 가입 횟수 제한으로 대량 조회를 막고 감수한다(`docs/user.md`).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다. 비밀번호·계정(아이디·이메일) 변경과 탈퇴는 **호출자의 현재 비밀번호**를 확인한다(관리자가 타인을 대상으로 할 때는 관리자 자신의 비밀번호).
 - 아이디는 `User.USERNAME_PATTERN`(영문 소문자·숫자·밑줄 4~20자), 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`LoginRequest`)에는 형식 검증을 걸지 않고 길이 상한만 둔다(규칙 도입 전 회원).
 - 공개 응답(`AuthorResponse`)에는 로그인 아이디가 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
@@ -243,7 +241,7 @@ com.devterse.terselog
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다. **`/api/v1/auth/**`는 통째로 공개(`permitAll`)** 이므로, 그 아래에 로그인이 필요한 엔드포인트를 추가하면 공개 matcher보다 앞에 `authenticated()` matcher를 따로 둔다(예: `logout-all`). 안 두면 인증 없이 열린다.
 - Actuator는 `EndpointRequest`로 `health`·`info`·`metrics`의 GET만 `permitAll`한다. 이 matcher는 관리 포트가 앱 포트와 다를 때 관리 포트 요청에만 맞으므로, 관리 포트를 앱 포트와 같게 두지 않는다(prod는 `ProdEnvironmentValidator`가 막는다). 노출 엔드포인트를 늘릴 때는 공개해도 되는지 먼저 판단한다(`env`·`heapdump` 등 금지).
 - API 문서(springdoc, `OpenApiConfig`): 전역 Bearer JWT가 기본이고, 공개 API는 `@SecurityRequirements`(빈 값)로 뺀다. 엔드포인트를 추가하면 `@Operation(summary)`를 붙이고 공개 여부를 `SecurityConfig`와 맞춘다. 문서 경로(`OpenApiConfig.DOC_PATHS`)는 GET만 공개, prod는 `SPRINGDOC_ENABLED`(기본 false)로 끈다.
-- JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtConfig`(`@ConfigurationProperties`)로만 읽는다.
+- JWT 설정은 `app.jwt.*`(`secret`=`${JWT_SECRET}`, `access-ttl`, `refresh-ttl`, `refresh-absolute-max`, `refresh-reuse-grace`) 하나의 접두사로 두고 `JwtProperties`(`@ConfigurationProperties`)로만 읽는다.
 - 상수는 `AuthConstants`에 둔다.
 
 ### 로그
@@ -312,7 +310,7 @@ com.devterse.terselog
 - JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`), Testcontainers(테스트 전용 MariaDB·Redis), `spring-security-test`를 쓴다.
 - `spring-security-test`의 `with(user(...))`는 matcher만 볼 때(`EndpointAccessDbTest`) 쓴다. 토큰 검증까지 보는 테스트는 실제 JWT를 쓴다(`SecurityFilterChainDbTest`). 필터 없이 서비스를 부르는 테스트는 `TestAuth.login`을 쓴다.
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
-- 여러 도메인이 쓰는 테스트 도우미(`TestContainers`, `RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
+- 여러 도메인이 쓰는 테스트 도우미(`TestContainers`, `RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtPropertiesBindingTest`).
 - `*RedisTest`는 `RedisTestSupport.connect()`로 연결한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
 - **테스트 DB·Redis**: `contextLoads`, `*DbTest`, `*RedisTest`는 `support.TestContainers`가 띄우는 전용 컨테이너(`mariadb:11.4`, `redis:7`, 임의 포트, 실행마다 빈 DB)를 쓴다. `TestContainersContextCustomizerFactory`(`src/test/resources/META-INF/spring.factories`로 등록)가 모든 스프링 테스트 컨텍스트에 접속 정보를 넣으므로 테스트 클래스에 따로 붙일 설정이 없다. `.env`에서 오는 값(DB, JWT 키, 첫 관리자)도 덮어써 로컬과 CI의 결과가 같다. Docker가 없으면 건너뛰지 않고 실패한다. 이미지·서버 옵션을 바꾸면 `docker-compose.yml`과 함께 맞춘다.
 - 모든 테스트가 한 DB를 나눠 쓰므로, 롤백되지 않는 테스트는 만든 데이터를 `@AfterEach`에서 지운다(남은 활성 관리자는 '마지막 관리자' 테스트를 실패시킨다).

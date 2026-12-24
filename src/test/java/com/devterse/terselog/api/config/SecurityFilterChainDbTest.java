@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.config;
 
-import com.devterse.terselog.api.auth.jwt.JwtConfig;
+import com.devterse.terselog.api.auth.jwt.JwtProperties;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.support.JwtTestSupport;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
@@ -43,9 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityFilterChainDbTest {
 
     @Autowired MockMvc mockMvc;
+    @Autowired org.springframework.context.ApplicationContext applicationContext;
     @Autowired UserRepository userRepository;
     @Autowired JwtUtil jwtUtil;
-    @Autowired JwtConfig jwtConfig;
+    @Autowired JwtProperties jwtProperties;
     @Autowired BoardRepository boardRepository;
 
     String userToken;
@@ -83,6 +84,24 @@ class SecurityFilterChainDbTest {
     }
 
     @Test
+    @DisplayName("만료된 Access Token으로 보호 API를 호출하면 401 a009다(클라이언트는 이 코드로 /auth/refresh를 호출한다)")
+    void expiredToken_401() throws Exception {
+        String expired = "Bearer " + io.jsonwebtoken.Jwts.builder().subject(member.getUsername())
+                .claim("userId", member.getId()).claim("roles", java.util.List.of("USER"))
+                .claim("tokenVersion", member.getTokenVersion())
+                .expiration(new java.util.Date(System.currentTimeMillis() - 60_000L))
+                .signWith(jwtProperties.getSecretKey()).compact();
+
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", expired)));
+    }
+
+    @Test
+    @DisplayName("JwtAuthenticationFilter는 빈이 아니다(SecurityConfig가 new로 체인에만 넣는다. 빈이면 서블릿 필터로 자동 등록돼 이중 실행된다)")
+    void jwtFilterIsNotBean() {
+        assertThat(applicationContext.getBeanNamesForType(com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter.class)).isEmpty();
+    }
+
+    @Test
     @DisplayName("깨진 토큰·Bearer가 아닌 헤더는 401 a009다")
     void invalidToken_401() throws Exception {
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer not.a.jwt")));
@@ -100,7 +119,7 @@ class SecurityFilterChainDbTest {
     @DisplayName("exp 없는 토큰은 서명·userId·tokenVersion이 맞아도 401 a009다")
     void tokenWithoutExp_401() throws Exception {
         String noExp = "Bearer " + JwtTestSupport.tokenWithoutExp(member.getId(), member.getUsername(),
-                member.getTokenVersion(), jwtConfig.getSecretKey());
+                member.getTokenVersion(), jwtProperties.getSecretKey());
 
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", noExp)));
     }

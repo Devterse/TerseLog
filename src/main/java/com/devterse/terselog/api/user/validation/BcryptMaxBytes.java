@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.user.dto.request;
+package com.devterse.terselog.api.user.validation;
 
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.validation.Constraint;
@@ -13,8 +13,9 @@ import java.lang.annotation.Target;
 import java.nio.charset.StandardCharsets;
 
 /**
- * bcrypt는 72바이트를 넘는 입력을 잘라서 처리하므로, 평문 비밀번호의 UTF-8 바이트 수를 제한한다.
- * null은 통과시킨다(@NotBlank가 처리).
+ * 평문 비밀번호의 UTF-8 바이트 수를 bcrypt 한계(72바이트) 이하로 제한한다.
+ * bcrypt encode는 72바이트 초과를 예외로 거부하고(검증이 없으면 500), matches는 앞 72바이트만 잘라서 비교하므로
+ * 요청 단계에서 400으로 막는다. null은 통과시킨다(@NotBlank가 처리).
  */
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)

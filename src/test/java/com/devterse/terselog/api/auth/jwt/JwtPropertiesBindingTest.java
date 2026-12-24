@@ -12,10 +12,10 @@ import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class JwtConfigBindingTest {
+class JwtPropertiesBindingTest {
 
     @Configuration
-    @EnableConfigurationProperties(JwtConfig.class)
+    @EnableConfigurationProperties(JwtProperties.class)
     static class Config {
     }
 
@@ -32,7 +32,7 @@ class JwtConfigBindingTest {
                         "app.jwt.refresh-absolute-max=30d", "app.jwt.refresh-reuse-grace=10s")
                 .run(ctx -> {
                     assertThat(ctx).hasNotFailed();
-                    JwtConfig config = ctx.getBean(JwtConfig.class);
+                    JwtProperties config = ctx.getBean(JwtProperties.class);
                     assertThat(config.getAccessTtl()).isEqualTo(Duration.ofMinutes(10));
                     assertThat(config.getRefreshTtl()).isEqualTo(Duration.ofHours(24));
                     assertThat(config.getRefreshAbsoluteMax()).isEqualTo(Duration.ofDays(30));

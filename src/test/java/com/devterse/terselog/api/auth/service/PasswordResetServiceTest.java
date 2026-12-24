@@ -48,7 +48,7 @@ class PasswordResetServiceTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock PasswordResetTokenRepository tokenRepository;
-    @Mock PasswordResetMailer mailer;
+    @Mock AuthMailer mailer;
     @Mock RateLimiter rateLimiter;
     @Mock SessionRevocationService sessionRevocationService;
     @Mock AttemptLimitRepository attemptLimitRepository;
@@ -65,7 +65,7 @@ class PasswordResetServiceTest {
         user = User.builder().username("user1").email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
-        lenient().when(mailer.isAvailable()).thenReturn(true);
+        lenient().when(mailer.isPasswordResetAvailable()).thenReturn(true);
         lenient().when(rateLimiter.tryAcquire(anyString(), anyInt(), any())).thenReturn(true);
     }
 
@@ -95,7 +95,7 @@ class PasswordResetServiceTest {
 
         service.request(" user@example.com ", "1.2.3.4");
 
-        verify(mailer).send(1L, "user@example.com", "tok");
+        verify(mailer).sendPasswordReset(1L, "user@example.com", "tok");
     }
 
     @Test
@@ -106,7 +106,7 @@ class PasswordResetServiceTest {
 
         service.request("user@example.com", "1.2.3.4");
 
-        verify(mailer, never()).send(any(), any(), any());
+        verify(mailer, never()).sendPasswordReset(any(), any(), any());
     }
 
     @Test
@@ -117,7 +117,7 @@ class PasswordResetServiceTest {
 
         service.request("user@example.com", "1.2.3.4");
 
-        verify(mailer, never()).send(any(), any(), any());
+        verify(mailer, never()).sendPasswordReset(any(), any(), any());
     }
 
     @Test
@@ -127,7 +127,7 @@ class PasswordResetServiceTest {
         given(tokenRepository.issue(1L, 0, "user@example.com", Duration.ofMinutes(30))).willThrow(new IllegalStateException("bug"));
 
         assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4")).isInstanceOf(IllegalStateException.class);
-        verify(mailer, never()).send(any(), any(), any());
+        verify(mailer, never()).sendPasswordReset(any(), any(), any());
     }
 
     @Test
@@ -138,7 +138,7 @@ class PasswordResetServiceTest {
         service.request("nobody@example.com", "1.2.3.4");
 
         verifyNoInteractions(tokenRepository);
-        verify(mailer, never()).send(any(), any(), any());
+        verify(mailer, never()).sendPasswordReset(any(), any(), any());
     }
 
     @Test
@@ -155,7 +155,7 @@ class PasswordResetServiceTest {
     @Test
     @DisplayName("메일 설정이 없으면 이메일과 관계없이 503(a021)이고 요청 수도 세지 않는다")
     void request_unavailable() {
-        given(mailer.isAvailable()).willReturn(false);
+        given(mailer.isPasswordResetAvailable()).willReturn(false);
 
         assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4"))
                 .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_UNAVAILABLE));

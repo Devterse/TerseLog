@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * prod 필수 설정값이 비어 있거나 환경변수가 해석되지 않은 채(${...}) 남아 있으면 기동을 실패시킨다.
- * BeanFactoryPostProcessor로 일반 빈(DataSource, JwtConfig, Redis) 생성 전에 검사해 불명확한 오류보다 먼저 실패한다.
+ * BeanFactoryPostProcessor로 일반 빈(DataSource, JwtProperties, Redis) 생성 전에 검사해 불명확한 오류보다 먼저 실패한다.
  * 값은 로그·예외에 넣지 않고 환경변수 이름만 알린다.
  */
 @Component
@@ -41,6 +41,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     static final String PASSWORD_RESET_MAIL_FROM_KEY = "app.password-reset.mail-from";
     static final String EMAIL_VERIFICATION_REQUIRED_KEY = "app.email-verification.required";
     static final String EMAIL_VERIFICATION_LINK_BASE_KEY = "app.email-verification.link-base";
+    static final String EMAIL_VERIFICATION_MAIL_FROM_KEY = "app.email-verification.mail-from";
     private static final String HTTPS_PREFIX = "https://";
 
     // 설정 키 → 주입할 환경변수 이름
@@ -96,7 +97,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         List<String> missing = new ArrayList<>();
         if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) missing.add("SPRING_MAIL_HOST");
         if (isMissing(linkBase)) missing.add("APP_EMAIL_VERIFICATION_LINK_BASE");
-        if (isMissing(binder.bind(PASSWORD_RESET_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
+        if (isMissing(binder.bind(EMAIL_VERIFICATION_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
         if (!missing.isEmpty()) {
             throw new IllegalStateException("이메일 인증(APP_EMAIL_VERIFICATION_REQUIRED, 기본 true)에 필요한 환경변수 누락: "
                     + String.join(", ", missing) + " (메일 없이 운영하려면 APP_EMAIL_VERIFICATION_REQUIRED=false)");

@@ -22,6 +22,6 @@ public class AuthExceptionHandler {
     //로그인 실패
     @ExceptionHandler(BadCredentialsException.class)
     public ResponseEntity<ResponseDto<Void>> handleBadCredentials(BadCredentialsException ex) {
-        return ResponseEntity.status(LOGIN_FAILURE.getHttpStatus()).body(ResponseDto.of(LOGIN_FAILURE));
+        return ResponseDto.of(LOGIN_FAILURE).toResponseEntity();
     }
 }

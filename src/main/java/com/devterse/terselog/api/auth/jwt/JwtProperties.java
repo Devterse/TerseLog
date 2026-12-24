@@ -15,7 +15,7 @@ import java.util.Objects;
  */
 @Getter
 @ConfigurationProperties(prefix = "app.jwt")
-public class JwtConfig {
+public class JwtProperties {
     private final SecretKey secretKey;
     private final Duration accessTtl;
     private final Duration refreshTtl;
@@ -24,7 +24,7 @@ public class JwtConfig {
     // 로테이션 직후 이 시간 안의 재사용은 탈취가 아니라 동시 갱신(여러 탭 등)으로 보고 일괄 무효화하지 않는다
     private final Duration refreshReuseGrace;
 
-    public JwtConfig(String secret, Duration accessTtl, Duration refreshTtl,
+    public JwtProperties(String secret, Duration accessTtl, Duration refreshTtl,
                      Duration refreshAbsoluteMax, Duration refreshReuseGrace) {
         this.secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(Objects.requireNonNull(secret, "app.jwt.secret")));
         this.accessTtl = Objects.requireNonNull(accessTtl, "app.jwt.access-ttl");

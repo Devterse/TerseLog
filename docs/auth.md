@@ -5,11 +5,13 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 
 ## Access Token
 - `JwtUtil.parseAccessToken`은 서명·만료 검증 뒤 `exp`·`userId`·`tokenVersion` 클레임이 하나라도 없으면 거부한다(`MalformedJwtException` → JWT 필터가 인증 없이 통과 → 보호 API는 401). jjwt는 `exp`가 있을 때만 만료를 검사하므로, 발급은 항상 `exp`를 넣지만 서명키가 샌 경우 만든 무기한 토큰이 통하지 않게 `exp` 누락도 막는다.
+- 보호 API의 401은 이유(토큰 없음·만료·위조·`tokenVersion` 불일치)와 관계없이 `a009`다(JWT 필터는 실패한 토큰을 인증 없이 통과시키고, 인증을 요구하는 matcher에서 `SecurityErrorHandler`가 응답한다). `a012`(`SecurityCode.UNAUTHORIZED_ACCESS`)는 서비스의 `SecurityUtil.getLoginUserId()` 방어용이라 matcher가 인증을 요구하는 경로에서는 나가지 않는다.
+- 클라이언트 흐름: 보호 API가 401(`a009`, `a012`도 같게 처리)이면 `POST /api/v1/auth/refresh`를 **한 번만** 호출해 새 Access Token으로 원래 요청을 다시 보낸다. `/refresh`가 401(`a007`·`a015`)이면 재시도하지 않고 로그인 화면으로 보낸다(갱신 후 재시도한 요청이 또 401이어도 다시 갱신하지 않는다, 무한 반복 방지).
 
 ## Refresh Token
-- UUID를 Redis `refresh:{token}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 넣는다.
+- `RefreshTokenRepository.issue`가 256비트 토큰(Base64URL 43자, `OneTimeTokens.newToken`)을 만들어 원문은 쿠키로만 보내고, Redis에는 **SHA-256 해시(hex)만** 키로 쓴다(Redis가 유출돼도 Refresh 쿠키를 만들 수 없게). `refresh:{SHA-256(token) hex}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 해시를 넣는다(일괄 삭제·만료 멤버 정리는 멤버를 다시 해시하지 않고 그대로 키로 쓴다). 배포 전 변경이라 원문 키(옛 UUID 토큰)와의 호환은 두지 않는다(옛 쿠키는 401 `a007`·쿠키 삭제 후 재로그인, 옛 키는 TTL로 사라진다).
 - HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
-- 로테이션 때 `refresh:used:{token}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남긴다.
+- 로테이션 때 `refresh:used:{SHA-256(token) hex}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남긴다.
   - 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015).
   - grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게).
   - 폐기 표시(`refresh:used`)는 GETDEL과 **같은 Lua 실행 안에서** 남기고(`RefreshTokenRepository.rotateAndGetOwner`, 두 명령 사이나 검증 중에 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). 값 형식이 깨진 토큰은 Lua가 형식을 확인해 표시를 남기지 않고 401(a007)이다. 표시를 남긴 뒤의 회원 Set SREM 실패는 warn만 남기고 로테이션을 계속한다(예외로 나가면 표시가 지워지지 않아 grace 뒤 재시도가 재사용으로 판정된다). 스크립트 호출 자체가 Redis 오류로 실패하면(실행됐는데 응답만 잃었을 수 있다) 표시를 지우고 요청은 실패시킨다(fail-closed). 로그아웃은 표시 없이 GETDEL만 한다.
@@ -28,7 +30,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개.
 - 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지). 트랜잭션 없이 실행한다(횟수 제한·토큰 저장을 DB 연결 없이, 회원 조회는 리포지토리 호출 한 번이고 엔티티의 기본 컬럼만 읽는다).
 - 같은 IP·같은 이메일(소문자) 요청을 `RateLimiter` 고정 창으로 센다(`app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
-- 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `PasswordResetMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
+- 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `AuthMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.
 - SMTP(`spring.mail.host`)·`link-base`·`mail-from` 중 하나라도 없으면 요청은 503(`a021`).
 - Redis 장애: 횟수 제한은 허용(fail-open)되고, 토큰 저장(`issue`)이 Redis 접근 실패(`DataAccessException`)로 실패하면 메일을 보내지 않고 가입 여부와 관계없이 같은 200(`a017`)을 준다(warn 로그는 userId·예외 클래스명 + 스택, 이메일·토큰·키 없음). 그 밖의 예외는 전파한다. 한계: 장애 중에는 가입된 이메일만 Redis 연결 대기(`spring.data.redis.timeout`, `docs/environment.md` "Redis 접속 옵션")를 한 번 더 겪어 응답 시간 차이가 남을 수 있다(장애 동안만). `CLAUDE.md` "Redis 장애 정책" 참고.
 - 확인(`/confirm`, `{token, newPassword}`)은 GETDEL(토큰 소비)과 새 비밀번호 bcrypt 해시를 트랜잭션 밖에서 먼저 하고 회원 확인·변경·커밋 후 작업 등록만 트랜잭션에서 한다. 토큰은 한 번만 쓰고, 회원이 없거나 탈퇴했거나 발급 때와 tokenVersion이 다르거나 **현재 이메일의 해시가 발급 때와 다르면** 400(`a018`, 이유를 구분하지 않는다).
@@ -76,4 +78,4 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `u013` 문구는 처음 넘은 경우(무효화)와 그 뒤 재시도·무효화 실패를 구분하지 않는 중립 문구다("로그아웃되었을 수 있음").
 
 ## JWT 필터 등록
-- `JwtAuthenticationFilter`는 `FilterRegistrationBean.setEnabled(false)`로 서블릿 자동 등록을 끄고 Security 체인(`addFilterBefore`)에서만 실행한다.
+- `JwtAuthenticationFilter`는 빈이 아니고 `SecurityConfig`가 `new`로 만들어 Security 체인(`addFilterBefore`)에만 넣는다(서블릿 자동 등록 대상 아님). `@Component`·`@Bean`으로 만들면 Boot가 서블릿 필터로도 자동 등록해 Security 체인 밖에서도 실행되므로 그렇게 하지 않는다.

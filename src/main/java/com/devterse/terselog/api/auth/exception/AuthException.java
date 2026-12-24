@@ -18,10 +18,6 @@ public class AuthException extends CustomException {
         return new AuthException(REFRESH_TOKEN_INVALID);
     }
 
-    public static AuthException unauthorizedAccess() {
-        return new AuthException(SecurityCode.UNAUTHORIZED_ACCESS);
-    }
-
     public static AuthException accessDenied() {
         return new AuthException(SecurityCode.ACCESS_DENIED);
     }
