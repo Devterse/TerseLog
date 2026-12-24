@@ -6,7 +6,7 @@
 
 | 구분 | 사용 기술 |
 |---|---|
-| Language / Build | Java 17 (Gradle toolchain), Gradle 9.9.4 wrapper |
+| Language / Build | Java 25 (Gradle toolchain), Gradle 9.9.4 wrapper |
 | Framework | Spring Boot 4.2.1, Spring Security 7 |
 | 인증 | JWT (jjwt 0.13.0) Access Token + Redis Refresh Token (HttpOnly 쿠키) |
 | DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), Flyway, p6spy |
@@ -114,7 +114,7 @@
 ## 실행 방법
 
 ### 사전 준비
-- JDK 17 (기본 JDK 버전이 달라도 Gradle toolchain이 17로 빌드합니다)
+- JDK 25 (기본 JDK 버전이 달라도 Gradle toolchain이 25로 빌드합니다)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (MariaDB·Redis를 컨테이너로 띄웁니다). 설치하고 **실행 중**이어야 합니다.
 - 로컬에 MariaDB/Redis가 이미 3306/6379 포트로(또는 다른 프로그램이 1025/8025 포트를) 쓰고 있으면 포트 충돌로 `docker compose up`이 실패하니 먼저 중지합니다.
 
