@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose, 이미지 배포(CD)의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -113,7 +113,8 @@
 - 종료: ENTRYPOINT가 exec 형식이라 java가 PID 1로 SIGTERM을 직접 받고 graceful shutdown(Boot 기본, 최대 30초)을 한다. `docker stop`의 종료 코드는 143(SIGTERM으로 끝난 JVM의 정상 값)이고, 137(SIGKILL)이 아니다. compose의 `stop_grace_period`는 30초보다 길게 둔다(기본 10초면 요청이 남았을 때 graceful shutdown 도중 SIGKILL된다).
 - 관리 포트: 기본 `management.server.address=127.0.0.1`이면 컨테이너 안 루프백에서만 받아 호스트 publish로 닿지 않는다(확인: 연결이 바로 끊김). compose에서는 "Actuator(관리 포트)"대로 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0` + `127.0.0.1:8081:8081` publish로 연다(확인: 호스트 127.0.0.1에서 liveness 200, `env` 401, 앱 포트 `/actuator/health` 401).
 - compose 헬스 체크(`/actuator/health/liveness`)용으로 실행 이미지에 `curl`을 넣었다(temurin jre 이미지 기본에는 `curl`·`wget`이 없다). 크기: 641MB → 657MB(디스크, 압축 크기 184MB → 189MB, 로컬 arm64 측정).
-- 아키텍처: 빌드한 기계의 아키텍처로 만들어진다(Mac Apple Silicon이면 arm64). 서버가 amd64면 `docker build --platform linux/amd64 ...`로 빌드하거나 서버·CI에서 빌드한다(기반 이미지는 arm64·amd64 모두 있다).
+- 아키텍처: 운영 이미지는 CI가 `linux/amd64`·`linux/arm64` 두 아키텍처로 만든다("이미지 배포(CD)"). 로컬 `docker build`는 호스트 아키텍처로 만든다(Mac Apple Silicon이면 arm64). 다른 아키텍처가 필요하면 `docker buildx build --platform linux/amd64,linux/arm64 -t <이름> .`을 쓴다(기반 이미지는 두 아키텍처 모두 있다).
+  - 빌드 단계는 `FROM --platform=$BUILDPLATFORM`으로 빌드 기계 아키텍처에 고정해 Gradle을 한 번만 돌리고, 실행 단계만 아키텍처별로 만든다(jar는 아키텍처와 무관하다. 다른 아키텍처의 실행 단계 `RUN`은 QEMU 에뮬레이션). 확인: 두 아키텍처 빌드 로그에 `RUN ./gradlew bootJar`가 1회, 각 이미지가 `x86_64`·`aarch64`로 실행됨. 로컬 측정: 두 아키텍처 콜드 빌드 293초(Mac arm64, 캐시 마운트 비어 있음). 에뮬레이션으로 Gradle을 돌리면 그 단계만 6분 36초(콜드)라 이 방식을 택했다.
 - CA 인증서: ENTRYPOINT가 기반 이미지의 `/__cacert_entrypoint.sh`를 덮어쓰므로 `USE_SYSTEM_CA_CERTS`(사용자 CA를 JVM 신뢰 저장소에 넣는 기능)는 동작하지 않는다. 사설 CA가 필요해지면 다시 검토한다.
 
 ## 운영 compose
@@ -158,7 +159,7 @@
 - 재배포 중 요청: Caddyfile의 `lb_try_duration 30s`로 앱이 내려가 있는 동안의 연결 실패를 30초까지 재시도한다(연결 단계 실패만 재시도하므로 요청이 중복 전달되지 않는다, Caddy 문서 기준).
   - 측정(로컬): 0.2초 간격 요청 중 `up -d --force-recreate --no-deps app` → 162건 모두 200, 최대 응답 4.1초(앱 기동 시간). 앱을 멈춰 둔 채 요청하면 30.1초 뒤 502.
   - 한계: 앱이 한 개라 재배포마다 앱 기동 시간만큼 요청이 기다린다. 30초를 넘기면 502다.
-  - 재배포: `.env.prod`의 `TERSELOG_TAG`를 바꾸고 `up -d`하면 app만 다시 만든다(MariaDB·Redis는 그대로).
+  - 재배포: `.env.prod`의 `TERSELOG_TAG`를 바꾸고 `pull app` → `up -d`하면 app만 다시 만든다(MariaDB·Redis는 그대로). 업데이트·롤백 절차와 한계는 "이미지 배포(CD)".
 - 로컬 검증: 개발 compose(`terselog`)와 겹치지 않게 프로젝트 이름·포트를 바꾼다. `-p`는 파일의 `name`보다 우선한다.
   ```bash
   docker build -t ghcr.io/devterse/terselog:local .
@@ -171,3 +172,63 @@
   ```
   - 로컬은 HTTPS 포트가 443이 아니라 80 → https 리다이렉트가 `https://localhost/`(443)로 간다(서버에서는 문제없음).
 - 한계(미확인): 서버에서 Caddy가 실제 클라이언트 IP를 보는지(특히 IPv6, "프록시와 실제 IP"), Resend 실제 발송(위 "메일")은 배포 때 확인한다.
+
+## 이미지 배포(CD)
+CI(`.github/workflows/ci.yml`)가 테스트를 통과한 main 커밋을 GHCR 이미지로 올리고, 서버는 그 이미지를 받아 띄운다. 서버 배포는 수동이다(SSH 자동 배포·이미지 서명·SBOM은 범위 밖).
+
+- 흐름:
+  - PR: `test` job 통과 후 `image` job이 두 아키텍처 이미지를 **빌드만** 한다(GHCR 로그인·push 없음). Dockerfile이 깨지면 PR에서 드러난다.
+  - main push: `test` 통과 후 `image` job이 빌드하고 GHCR에 push한다. `needs: test`라 같은 run의 같은 커밋(`github.sha`)이고, 테스트가 실패하면 `image`는 건너뛴다.
+  - concurrency: 그룹이 `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}`다. PR은 ref별 그룹이라 새 push가 진행 중인 이전 run을 취소한다. main은 커밋마다 별도 그룹이라 취소·교체되지 않아 모든 main 커밋에 `sha-` 이미지가 남는다(롤백 대상이 빠지지 않는다). 같은 그룹을 쓰면 `cancel-in-progress: false`여도 대기 중인 run은 새 run으로 교체되므로(GitHub 기본 동작) 그룹을 커밋별로 나눴다.
+    - 대가: main run이 병렬로 돌 수 있어, 늦게 끝난 옛 커밋의 run이 `main` 태그를 덮을 수 있다(`sha-` 태그는 영향 없음).
+- 이미지와 태그: `ghcr.io/devterse/terselog`(소문자)
+
+  | 태그 | 용도 |
+  |---|---|
+  | `sha-<커밋 7자>`(예: `sha-06867be`) | **운영 `TERSELOG_TAG`는 이것만 쓴다.** `git log --oneline`의 앞 7자와 같다. 한 번 올린 태그는 다시 쓰지 않는다 |
+  | `main` | 가장 최근에 push가 끝난 main run의 이미지(확인용). main run이 병렬로 돌면 최신 커밋이 아닐 수 있다(위 concurrency). 운영에 쓰지 않는다: 무엇이 떠 있는지 알 수 없다 |
+  | `latest` | 만들지 않는다(compose도 태그를 필수로 받는다, `${TERSELOG_TAG:?}`) |
+
+  - 아키텍처: `linux/amd64`·`linux/arm64`(Oracle Ampere·AMD 모두). 빌드 방식은 "컨테이너 이미지 - 아키텍처".
+  - main run의 Step Summary("이미지")에 올린 태그 목록과 배포에 쓸 `TERSELOG_TAG=sha-<7자>` 줄이 남는다.
+  - 이미지에 OCI 라벨(`org.opencontainers.image.source`·`revision`·`created` 등)이 붙어 패키지가 저장소와 연결되고, 이미지에서 커밋을 찾을 수 있다.
+- 빌드 캐시: GitHub Actions 캐시(`type=gha`)에 레이어를 저장한다. 쓰기는 main push에서만 하고 PR은 읽기만 한다(기본 브랜치 캐시는 모든 브랜치가 읽는다). Dockerfile의 Gradle 캐시 마운트(`/root/.gradle`)는 CI 캐시에 남지 않으므로 소스가 바뀌면 CI의 Gradle 단계는 매번 의존성을 새로 받는다(빌드당 1회, 감수).
+- 권한: 저장소 기본 토큰 권한이 read라 `image` job에만 `packages: write`(+ `contents: read`)를 준다. GHCR 로그인은 main push에서만 한다(PR run의 토큰에도 권한은 표시되지만 로그인·push 단계가 조건으로 막혀 있다. 포크 PR은 GitHub가 토큰을 read로 낮춘다).
+- provenance: build-push-action 기본값을 그대로 쓴다(public 저장소는 `mode=max`로 빌드 인자 값까지 기록한다). 그래서 **빌드 인자에 비밀값을 넣지 않는다**(현재 빌드 인자는 `APP_UID`뿐). GHCR 패키지 화면의 `unknown/unknown` 항목은 이 attestation이라 정상이다.
+
+### 최초 1회: 패키지 가시성
+개인 계정 패키지는 첫 push 때 **private**이고 저장소의 가시성(public)을 상속하지 않는다. 첫 main push 뒤 둘 중 하나를 고른다(아직 정하지 않았다).
+
+| 선택 | 할 일 | 비고 |
+|---|---|---|
+| Public | GitHub 패키지 화면 → Package settings → Danger Zone → Change visibility → Public | **되돌릴 수 없다**(public 패키지는 다시 private으로 바꿀 수 없다). 서버는 로그인 없이 pull한다. 저장소가 public이고 이미지에 비밀값이 없어(`.dockerignore` 허용 목록, "컨테이너 이미지") 새로 드러나는 것은 없다 |
+| Private 유지 | 서버에서 `read:packages` 권한만 준 PAT(classic)로 로그인: `echo <PAT> \| docker login ghcr.io -u <GitHub 아이디> --password-stdin` | 토큰 만료·교체를 관리해야 한다. 인증 정보는 서버의 `~/.docker/config.json`에 남으므로 권한을 그 사용자로 제한한다 |
+
+- 확인: `docker buildx imagetools inspect ghcr.io/devterse/terselog:sha-<7자>`에 `linux/amd64`·`linux/arm64`가 보인다. Public이면 `docker logout ghcr.io` 뒤 `docker pull ghcr.io/devterse/terselog:main`이 성공한다.
+
+### 첫 배포·업데이트(서버, 수동)
+`deploy/` 폴더를 서버에 두고 `.env.prod`를 채운 상태에서("운영 compose") 그 폴더에서 실행한다.
+
+```bash
+# 1. .env.prod의 TERSELOG_TAG를 배포할 커밋으로 바꾼다(예: TERSELOG_TAG=sha-06867be)
+# 2. 새 이미지 받기(app만)
+docker compose --env-file .env.prod -f compose.prod.yml pull app
+# 3. 바뀐 app만 다시 만든다(첫 배포면 전체가 뜬다. MariaDB·Redis는 설정이 같으면 그대로)
+docker compose --env-file .env.prod -f compose.prod.yml up -d
+# 4. 확인
+docker compose --env-file .env.prod -f compose.prod.yml ps        # app healthy, IMAGE 열에 새 태그
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/actuator/health/liveness   # 200
+curl -s https://<API_DOMAIN>/api/v1/boards                       # 200(외부에서)
+```
+
+- pull을 먼저 하는 이유: `up -d`도 없는 이미지는 받지만, 받는 동안에도 옛 app이 떠 있게 하고 다운로드 실패를 재생성 전에 알기 위해서다.
+- 무중단에 가깝게: 옛 app은 graceful shutdown(최대 30초)으로 처리 중 요청을 끝내고, 새 app이 뜰 때까지 들어온 요청은 Caddy가 `lb_try_duration 30s`로 재시도한다("운영 compose - 종료", "재배포 중 요청"). 앱이 한 개라 기동 시간만큼 응답이 늦어지고, 30초를 넘기면 502다.
+- 새 이미지의 Flyway 마이그레이션은 app 기동 때 적용된다. 마이그레이션이 실패하면 app이 기동하지 않으므로 로그(`docker compose ... logs app`)를 보고 고친 이미지로 다시 배포하거나 아래 롤백을 한다.
+- 떠 있는 커밋 확인: `docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' <app 컨테이너>`.
+
+### 롤백
+- 이전 태그(GitHub 패키지 화면이나 `git log --oneline`의 이전 커밋)로 `TERSELOG_TAG`를 되돌리고 위 2~4단계를 같은 명령으로 한다. 서버에 옛 이미지가 남아 있으면 pull 없이 바로 된다.
+- **한계(스키마 호환 범위 안에서만 롤백된다)**: 마이그레이션은 되돌리지 않는다. Flyway는 DB에 기록된 미래 버전 마이그레이션을 무시하므로(기본 `ignoreMigrationPatterns=*:future`, 이 프로젝트는 덮어쓰지 않는다) 그것만으로는 막히지 않지만, Hibernate `ddl-auto=validate`가 옛 엔티티와 새 스키마를 비교한다. 그래서 롤백 대상과 현재 사이에 **컬럼·테이블 삭제나 이름 변경** 마이그레이션(예: V12 좋아요 컬럼 삭제)이 있으면 옛 이미지는 기동하지 않는다. 컬럼·테이블·인덱스 **추가**만 있었다면 옛 이미지가 기동한다(옛 엔티티가 모르는 컬럼은 validate가 보지 않는다. 단 새 NOT NULL 컬럼에 DEFAULT가 없으면 옛 코드의 INSERT가 실패한다). ENUM 상수 추가(`ALTER ... MODIFY`)도 옛 이미지가 validate는 통과해 기동하지만(validate는 ENUM 값 목록을 비교하지 않는다), 새 값이 든 행을 읽는 순간 옛 코드의 enum 변환이 실패한다(기동했다고 정상 동작하는 것은 아니다). 새 값이 저장됐다면 롤백 전에 그 행을 정리하거나 fix forward한다.
+  - 그런 경우는 이미지 롤백 대신 앞으로 고치는 수정(fix forward)을 배포하거나, 배포 전 DB 백업을 복원한 뒤 옛 이미지를 띄운다.
+  - 그래서 파괴적 스키마 변경은 배포를 나눈다: (1) 새 컬럼·테이블 추가 + 새 코드가 새 것을 쓰도록 전환 → (2) 다음 배포에서 옛 컬럼·테이블 삭제. (1)까지는 이전 이미지로 롤백할 수 있다.
+- 디스크 정리: `docker image prune`(태그 없는 이미지만)으로 정리하고, 롤백용으로 최근 몇 개 태그는 남긴다(`-a`는 쓰지 않는 태그 이미지까지 지운다).

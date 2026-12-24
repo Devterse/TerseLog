@@ -1,5 +1,7 @@
 # PR과 main push마다 전체 테스트(전용 MariaDB·Redis는 Testcontainers가 띄운다)와 실제 jar 기동 확인을 실행한다.
 # DB·Redis·JWT 값은 이 실행에서만 쓰는 테스트용이다(운영·로컬 비밀값과 무관).
+# 테스트를 통과하면 image job이 멀티 아키텍처 이미지를 빌드하고, main push에서만 GHCR에 push한다
+# (docs/environment.md "이미지 배포(CD)").
 name: CI
 
 on:
@@ -7,9 +9,12 @@ on:
   push:
     branches: [main]
 
+# PR은 ref별 그룹이라 새 push가 이전 실행을 취소한다. main은 커밋(sha)마다 그룹을 따로 둔다: 같은 그룹이면
+# cancel-in-progress가 false여도 대기 중인 실행이 새 실행으로 교체돼, 연달아 머지한 중간 커밋의 이미지가 빠진다.
+# 대가: main 실행은 병렬로 돌 수 있어 늦게 끝난 옛 커밋이 main 태그를 덮을 수 있다(운영은 sha 태그만 쓰므로 영향 작음)
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -114,3 +119,73 @@ jobs:
           name: test-report
           path: build/reports/tests/test
           retention-days: 7
+
+  # 테스트를 통과한 같은 커밋(github.sha)으로 amd64·arm64 이미지를 만든다.
+  # PR은 빌드만 해서 Dockerfile 깨짐을 미리 잡고, main push만 로그인·push·캐시 쓰기를 한다
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # job 수준 permissions는 워크플로 수준을 대체하므로 contents: read도 적는다. 저장소 기본 토큰은 read라 push에 packages: write가 필요하다
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # arm64 실행 단계(RUN groupadd·apt-get)용. 빌드 단계는 $BUILDPLATFORM(러너 amd64)에서 돈다
+      - uses: docker/setup-qemu-action@v4
+
+      # 멀티 플랫폼 빌드·gha 캐시는 docker-container 빌더가 필요하다
+      - uses: docker/setup-buildx-action@v4
+
+      - name: GHCR 로그인
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 태그: sha-<커밋 7자>(운영용) + main(마지막 main 이미지, 확인용). latest는 만들지 않는다. OCI 라벨로 저장소·커밋을 남긴다
+      - name: 이미지 메타데이터
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/devterse/terselog
+          tags: |
+            type=sha
+            type=raw,value=main,enable={{is_default_branch}}
+          flavor: latest=false
+
+      # context: . 으로 체크아웃한 작업 트리를 쓴다(.dockerignore 적용, 로컬 빌드와 같은 입력). provenance는 기본값을 유지한다
+      - name: 이미지 빌드(main push면 push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: ${{ env.PUBLISH == 'true' && 'type=gha,mode=max' || '' }}
+
+      - name: 이미지 요약
+        if: env.PUBLISH == 'true'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        # 운영 태그는 metadata-action type=sha 기본 길이(7자)와 같게 만든다
+        run: |
+          {
+            echo "### 이미지"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+            echo "운영 배포: \`TERSELOG_TAG=sha-${GITHUB_SHA::7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

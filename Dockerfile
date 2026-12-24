@@ -3,7 +3,9 @@
 #   docker build -t terselog:dev .
 
 # ---- 빌드: bootJar(테스트 제외) 후 Boot jarmode로 레이어별 디렉터리로 푼다 ----
-FROM eclipse-temurin:25-jdk AS build
+# jar는 아키텍처와 무관하므로 빌드 단계는 빌드 기계 아키텍처($BUILDPLATFORM)에서 한 번만 돈다
+# (멀티 아키텍처 빌드에서 Gradle을 QEMU로 아키텍처마다 돌리지 않는다. 실행 단계만 대상 아키텍처로 만든다)
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk AS build
 WORKDIR /workspace
 
 # Gradle 배포본·의존성은 BuildKit 캐시 마운트(/root/.gradle)에 남겨 다음 빌드에서 다시 받지 않는다

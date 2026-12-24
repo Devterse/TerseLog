@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 미인증 회원 정리, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID, 컨테이너 이미지, 운영 compose |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID, 컨테이너 이미지, 운영 compose, 이미지 배포(CD)(GHCR 태그·업데이트·롤백) |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -42,6 +42,7 @@ docker compose ps          # 서비스가 healthy인지 확인
 docker compose down        # 컨테이너 중지(데이터 유지). down -v는 DB·Redis 데이터까지 삭제
 docker build -t terselog:dev .   # 운영용 앱 이미지 빌드(테스트 제외, docs/environment.md "컨테이너 이미지")
 docker compose -p terselog-prodtest --env-file <임시 env> -f deploy/compose.prod.yml up -d   # 운영 compose 로컬 검증(docs/environment.md "운영 compose")
+docker buildx build --platform linux/amd64,linux/arm64 -t terselog:multi .   # 운영과 같은 두 아키텍처 빌드 확인(CI image job이 하는 빌드, docs/environment.md "이미지 배포(CD)")
 ```
 
 ## 패키지 구조
@@ -320,6 +321,7 @@ com.devterse.terselog
 - **테스트 DB·Redis**: `contextLoads`, `*DbTest`, `*RedisTest`는 `support.TestContainers`가 띄우는 전용 컨테이너(`mariadb:11.4`, `redis:7`, 임의 포트, 실행마다 빈 DB)를 쓴다. `TestContainersContextCustomizerFactory`(`src/test/resources/META-INF/spring.factories`로 등록)가 모든 스프링 테스트 컨텍스트에 접속 정보를 넣으므로 테스트 클래스에 따로 붙일 설정이 없다. `.env`에서 오는 값(DB, JWT 키, 첫 관리자)도 덮어써 로컬과 CI의 결과가 같다. Docker가 없으면 건너뛰지 않고 실패한다. 이미지·서버 옵션을 바꾸면 `docker-compose.yml`·`deploy/compose.prod.yml`과 함께 맞춘다.
 - 모든 테스트가 한 DB를 나눠 쓰므로, 롤백되지 않는 테스트는 만든 데이터를 `@AfterEach`에서 지운다(남은 활성 관리자는 '마지막 관리자' 테스트를 실패시킨다).
 - CI(`.github/workflows/ci.yml`)의 서비스 컨테이너와 `MARIADB_*`·`JWT_SECRET` 환경변수는 테스트 뒤 실제 jar를 띄워 공개 API가 200인지 보는 스모크 단계만 쓴다(테스트 환경과 실제 실행의 차이를 메움).
+- CI의 `image` job(`needs: test`)은 PR에서 두 아키텍처 이미지를 빌드만 하고, main push에서는 GHCR(`ghcr.io/devterse/terselog:sha-<커밋 7자>`·`main`)에 push한다. 운영 배포·롤백은 `docs/environment.md` "이미지 배포(CD)".
 - 테스트 DB는 늘 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 로컬에서도 잡는다. 테이블 collation은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정한다. 현재 코드는 DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
 - 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다. 예외: ArchUnit 규칙(`ArchitectureTest`)은 엔진이 `@DisplayName`을 지원하지 않아 필드명(영문) + 주석 + `.as("한국어")`로 설명한다.
