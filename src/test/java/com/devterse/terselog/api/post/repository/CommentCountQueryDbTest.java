@@ -22,7 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 로컬 MariaDB(test DB)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다. */
+/** 테스트 전용 MariaDB(TestContainers)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})

@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * REQUIRES_NEW 트랜잭션이 바깥 트랜잭션의 롤백과 무관하게 커밋되는지 실제 DB로 확인한다. 로컬 MariaDB가 필요하다.
+ * REQUIRES_NEW 트랜잭션이 바깥 트랜잭션의 롤백과 무관하게 커밋되는지 실제 DB로 확인한다. 테스트 전용 MariaDB가 필요하다.
  * 롤백이 아니라 실제 커밋을 확인해야 하므로 테스트 트랜잭션을 쓰지 않고(NOT_SUPPORTED) 만든 회원은 직접 지운다.
  */
 @DataJpaTest

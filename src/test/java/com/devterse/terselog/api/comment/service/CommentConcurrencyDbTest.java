@@ -46,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 부모 댓글 삭제 ↔ 대댓글 등록·삭제가 엇갈려도 게시글 행 락 순서 덕분에 데드락·FK 오류 없이
  * 댓글 수가 맞는지 실제 MariaDB로 확인한다. 요청마다 별도 트랜잭션이 필요하므로 테스트 트랜잭션을 끄고
- * 만든 데이터는 @AfterEach에서 지운다. 로컬 MariaDB가 필요하다.
+ * 만든 데이터는 @AfterEach에서 지운다. 테스트 전용 MariaDB가 필요하다.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)

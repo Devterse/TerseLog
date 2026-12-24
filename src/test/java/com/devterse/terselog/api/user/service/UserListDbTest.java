@@ -26,7 +26,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 회원 목록 페이징. 로컬 MariaDB 필요, 롤백된다. 기존 데이터가 있어도 증감·상대 순서로 검증한다. */
+/** 회원 목록 페이징. 테스트 전용 MariaDB 필요, 롤백된다. 기존 데이터가 있어도 증감·상대 순서로 검증한다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class, UserService.class, CustomUserDetailsService.class})

@@ -36,7 +36,7 @@ import static org.mockito.BDDMockito.given;
 
 /**
  * 회원 탈퇴(익명화)를 실제 JPA·DB 제약으로 확인한다.
- * 로컬 MariaDB(test DB)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다.
+ * 테스트 전용 MariaDB(TestContainers)가 필요하다. @DataJpaTest 기본 트랜잭션으로 테스트 후 롤백된다.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)

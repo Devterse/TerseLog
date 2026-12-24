@@ -24,7 +24,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 검색어 앞뒤 공백 제거가 실제 목록 쿼리 결과에 반영되는지 확인한다. 로컬 MariaDB 필요, 롤백된다. */
+/** 검색어 앞뒤 공백 제거가 실제 목록 쿼리 결과에 반영되는지 확인한다. 테스트 전용 MariaDB 필요, 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})

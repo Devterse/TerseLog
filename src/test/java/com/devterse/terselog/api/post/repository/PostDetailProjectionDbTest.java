@@ -23,7 +23,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 게시글 조회 프로젝션(findDetailById)이 엔티티 변환과 같은 값을 쿼리 한 번으로 읽는지 확인. 로컬 MariaDB 필요, 롤백된다. */
+/** 게시글 조회 프로젝션(findDetailById)이 엔티티 변환과 같은 값을 쿼리 한 번으로 읽는지 확인. 테스트 전용 MariaDB 필요, 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})

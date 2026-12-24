@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 실제 로컬 Redis 통합 테스트(Lua 스크립트 검증). Redis가 없으면 건너뛴다(CI에서는 실패, RedisTestSupport). */
+/** 테스트 전용 Redis 컨테이너로 확인하는 통합 테스트(Lua 스크립트 검증). */
 class AttemptLimitRepositoryRedisTest {
 
     static final int MAX = 5;
@@ -26,7 +26,7 @@ class AttemptLimitRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = RedisTestSupport.connectOrSkip();
+        factory = RedisTestSupport.connect();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
     }

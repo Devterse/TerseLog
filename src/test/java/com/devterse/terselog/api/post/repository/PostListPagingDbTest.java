@@ -35,7 +35,7 @@ import java.util.function.ToIntFunction;
 import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 목록(한 쿼리·두 단계 경로 공통)의 결과 id 목록·순서·페이지 정보를 확인한다. 로컬 MariaDB 필요, 롤백된다. */
+/** 목록(한 쿼리·두 단계 경로 공통)의 결과 id 목록·순서·페이지 정보를 확인한다. 테스트 전용 MariaDB 필요, 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})

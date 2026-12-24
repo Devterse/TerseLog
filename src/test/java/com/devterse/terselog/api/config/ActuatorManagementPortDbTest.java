@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 실제 내장 서버(앱 포트 + 관리 포트)로 Actuator 공개 범위를 확인한다. 실제 HTTP 호출이라 보안 필터 체인·포트 분리가 모두 적용된다.
- * 관리 포트는 임의 포트로 덮어 고정 8081 충돌을 피한다. 로컬 MariaDB·Redis가 필요하다.
+ * 관리 포트는 임의 포트로 덮어 고정 8081 충돌을 피한다. 테스트 전용 MariaDB·Redis가 필요하다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "management.server.port=0")

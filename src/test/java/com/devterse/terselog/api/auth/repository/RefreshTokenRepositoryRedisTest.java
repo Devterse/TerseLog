@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 실제 로컬 Redis(localhost:6379) 통합 테스트. Redis가 없으면 건너뛴다(CI에서는 실패, RedisTestSupport).
+ * 테스트 전용 Redis 컨테이너로 확인하는 통합 테스트.
  * 테스트 키는 고유한 userId(임의 큰 수)·UUID 토큰만 쓰고, 끝나면 삭제한다.
  */
 class RefreshTokenRepositoryRedisTest {
@@ -32,7 +32,7 @@ class RefreshTokenRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = RedisTestSupport.connectOrSkip();
+        factory = RedisTestSupport.connect();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
     }

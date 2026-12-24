@@ -14,7 +14,7 @@
 | JSON | Jackson 3 |
 | API 문서 | springdoc-openapi 3.3 (Swagger UI) |
 | 모니터링 | Spring Boot Actuator (내부 전용 관리 포트: health·info·metrics) |
-| Test | JUnit 5, AssertJ, Mockito |
+| Test | JUnit 5, AssertJ, Mockito, Testcontainers |
 
 ## 주요 기능
 
@@ -154,7 +154,7 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 ./gradlew clean            # 빌드 결과물(Q클래스 포함) 정리
 ```
 
-`contextLoads`, `*DbTest`, `*RedisTest` 테스트는 `docker compose up -d`로 MariaDB와 Redis가 실행 중이어야 통과합니다.
+테스트는 **Docker만 실행 중이면** 됩니다. `contextLoads`, `*DbTest`, `*RedisTest`는 테스트 전용 MariaDB·Redis 컨테이너를 자동으로 띄우고 끝나면 지우므로(Testcontainers), `docker compose up -d`나 `.env`가 필요 없고 개발용 DB의 데이터도 건드리지 않습니다.
 
 ## 프로필
 

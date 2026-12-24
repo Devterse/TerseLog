@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 실제 보안 필터 체인(JWT 필터 + SecurityConfig matcher + 401/403 핸들러)을 통과하는 통합 테스트.
- * 전체 컨텍스트를 띄우므로 로컬 MariaDB·Redis가 필요하다. 테스트 트랜잭션 안에서 회원을 만들고 롤백한다.
+ * 전체 컨텍스트를 띄우므로 테스트 전용 MariaDB·Redis가 필요하다. 테스트 트랜잭션 안에서 회원을 만들고 롤백한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
