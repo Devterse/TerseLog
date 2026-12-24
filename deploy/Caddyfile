@@ -1,0 +1,13 @@
+# 운영 리버스 프록시(docs/environment.md "운영 compose"). 도메인은 compose의 API_DOMAIN(예: api.example.com, 로컬 검증은 localhost)
+{
+	# docker stop(SIGTERM) 뒤 진행 중 요청을 기다리는 상한. 기본은 무제한이라 compose stop_grace_period(40s)에 SIGKILL된다
+	grace_period 30s
+}
+
+{$API_DOMAIN} {
+	# X-Forwarded-For·Proto는 Caddy 기본 동작(클라이언트가 보낸 값을 버리고 새로 붙임)을 그대로 쓴다. trusted_proxies를 넓게 열지 않는다
+	reverse_proxy app:8080 {
+		# 앱 재시작(재배포·graceful shutdown) 중 연결 거부를 이 시간까지 재시도한다(연결 단계 실패만 재시도)
+		lb_try_duration 30s
+	}
+}

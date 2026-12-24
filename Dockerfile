@@ -26,6 +26,11 @@ RUN groupadd --gid ${APP_UID} terselog \
     && mkdir -p /app/uploads/images \
     && chown -R terselog:terselog /app/uploads
 
+# compose 헬스 체크용 curl(127.0.0.1:8081/actuator/health/liveness). temurin jre 이미지에는 curl·wget이 없다
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 # 바뀌는 빈도가 낮은 레이어부터 복사한다(코드만 바뀌면 application 레이어만 새로 만들어진다)
 COPY --from=build /workspace/extracted/dependencies/ ./
 COPY --from=build /workspace/extracted/spring-boot-loader/ ./

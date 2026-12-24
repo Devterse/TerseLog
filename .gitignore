@@ -41,6 +41,8 @@ out/
 .env
 .env.*
 !.env.example
+# 운영 compose 견본(deploy/.env.prod.example). 실제 값 파일 .env.prod는 계속 무시한다
+!.env.prod.example
 src/main/resources/local-secrets.properties
 .DS_Store
 dump.rdb

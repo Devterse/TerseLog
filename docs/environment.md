@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -16,7 +16,7 @@
 - 기본 = 로컬 개발(p6spy).
 - `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`, 선택 `ADMIN_USERNAME/EMAIL/NICKNAME/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`).
 - prod는 `app.admin.fail-on-invalid=true`라 관리자 설정이 잘못됐으면 기동하지 않는다.
-- Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다.
+- Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. 운영 compose는 `REDIS_PASSWORD`를 필수로 받는다("운영 compose").
 - 메일 관련 prod 환경변수는 `docs/auth.md`(비밀번호 재설정·가입 이메일 인증), 이미지 공개 주소·업로드 폴더는 `docs/image.md`에 있다.
 
 ## DB 접속 옵션
@@ -36,6 +36,26 @@
 ## 프록시와 실제 IP
 - prod는 `server.request.header.forwarded.strategy=web-server`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
   - Spring Boot 4.2에서 deprecated된 `server.forward-headers-strategy=native`의 새 이름이다. 옛 속성을 함께 설정하면 기동에 실패하므로 환경변수(`SERVER_FORWARD_HEADERS_STRATEGY`)로도 넣지 않는다.
+- Caddy 설정은 `deploy/Caddyfile`이다("운영 compose"). `reverse_proxy` 기본 동작대로 클라이언트가 보낸 X-Forwarded-For·Proto를 버리고 새로 붙인다(로컬 확인: `X-Forwarded-For: 6.6.6.6`, `X-Forwarded-Proto: http`를 보내도 앱의 원격 주소는 Docker 호스트 주소, proto는 https).
+- 한계(IPv6): 서버에서 IPv6로 들어온 요청은 Docker가 docker-proxy로 받으면 출발지가 게이트웨이 IP로 바뀔 수 있다(Docker 문서 기준, 미확인). IPv4는 iptables DNAT라 출발지가 유지된다. 배포 때 아래 방법으로 실제 IP를 확인하고, 안 맞으면 AAAA 레코드를 두지 않거나 Docker daemon의 `ip6tables`를 켜거나 Caddy만 `network_mode: host`로 둔다. 로컬 Docker Desktop은 IPv4도 출발지가 VM 주소(`192.168.65.1`)로 바뀌어 재현할 수 없다.
+- 실제 IP 확인(배포 직후 한 번, 끝나면 되돌린다): 앱이 RemoteIpValve 처리 뒤 본 주소를 Tomcat 접근 로그 `%a`로 찍는다. Caddy(접속 출발지)와 앱(X-Forwarded-For 해석)을 한 번에 확인할 수 있어, Caddy 쪽만 보는 Caddy 접근 로그보다 이 방법을 쓴다.
+  1. 서버의 `deploy/`에 임시 override 파일 `compose.ip-check.yml`을 만든다(저장소에 올리지 않는다):
+     ```yaml
+     services:
+       app:
+         environment:
+           SERVER_TOMCAT_ACCESSLOG_ENABLED: "true"
+           SERVER_TOMCAT_ACCESSLOG_DIRECTORY: /tmp
+           SERVER_TOMCAT_ACCESSLOG_PATTERN: "%a %{X-Forwarded-Proto}i %m %U %H %s"
+           SERVER_TOMCAT_ACCESSLOG_BUFFERED: "false"
+           SERVER_TOMCAT_ACCESSLOG_REQUESTATTRIBUTESENABLED: "true"
+     ```
+     - 환경변수 이름은 Boot 규칙(점 → `_`, `-` 제거, 대문자)으로 `server.tomcat.accesslog.*`에 대응한다(`REQUESTATTRIBUTESENABLED` 바인딩은 Boot 4.2.1 Binder로 확인).
+     - `REQUESTATTRIBUTESENABLED`가 필요한 이유: RemoteIpValve는 요청이 끝나면 원격 주소를 원래 값(Caddy 컨테이너 IP)으로 되돌리고, 접근 로그는 그 뒤에 찍히므로 이 옵션이 없으면 `%a`가 늘 Caddy IP다(로컬 확인). `BUFFERED=false`가 없으면 로그가 버퍼에 남아 파일이 비어 보인다.
+  2. `docker compose --env-file .env.prod -f compose.prod.yml -f compose.ip-check.yml up -d app`(app만 다시 만든다. 재시작 동안 요청은 Caddy `lb_try_duration`으로 기다린다).
+  3. 서버 밖(휴대폰 LTE 등, 자기 공인 IP를 아는 곳)에서 `curl https://<API_DOMAIN>/api/v1/boards`를 보내고(IPv6가 있으면 `curl -4`·`curl -6` 각각), `docker compose --env-file .env.prod -f compose.prod.yml exec app sh -c 'cat /tmp/access_log*'`로 `%a`가 그 공인 IP인지 본다. Docker 게이트웨이(172.x)나 Caddy IP면 실제 IP가 보존되지 않은 것이다(위 IPv6 한계의 대안 적용). `-H 'X-Forwarded-For: 6.6.6.6'`을 붙여도 `%a`가 바뀌지 않는지도 함께 본다.
+  4. 되돌린다: `docker compose --env-file .env.prod -f compose.prod.yml up -d app`(override 없이 다시 만들면 환경변수와 컨테이너 안 `/tmp` 로그가 함께 사라진다), `compose.ip-check.yml`을 지운다.
+  - 운영에 상시 켜지 않는 이유: 요청마다 한 줄씩 컨테이너 안 파일에 쌓이는데, 이 파일은 Docker 로그 회전(json-file)의 대상이 아니고 Tomcat은 날짜별로 파일만 바꿀 뿐 기본으로 지우지 않아(`max-days` 기본 무제한) 디스크를 계속 쓴다. 클라이언트 IP(개인정보)를 따로 오래 남기게 되는 것도 이유다.
 - `api.`에 Cloudflare 프록시(주황 구름)를 켜면 Caddy의 `trusted_proxies`에 Cloudflare 대역을 넣고 `CF-Connecting-IP`(또는 Cloudflare가 붙인 X-Forwarded-For)를 실제 IP로 쓰도록 설정해야 한다. 안 하면 모든 요청이 Cloudflare IP로 보여 IP 기반 로그인 잠금·조회수 중복 방지가 잘못 동작한다.
 
 ## CORS 허용 Origin
@@ -92,6 +112,62 @@
   - `ExitOnOutOfMemoryError`: OOM 뒤 일부 스레드만 죽은 채 떠 있지 않고 종료해 재시작 정책이 새로 띄운다.
 - 종료: ENTRYPOINT가 exec 형식이라 java가 PID 1로 SIGTERM을 직접 받고 graceful shutdown(Boot 기본, 최대 30초)을 한다. `docker stop`의 종료 코드는 143(SIGTERM으로 끝난 JVM의 정상 값)이고, 137(SIGKILL)이 아니다. compose의 `stop_grace_period`는 30초보다 길게 둔다(기본 10초면 요청이 남았을 때 graceful shutdown 도중 SIGKILL된다).
 - 관리 포트: 기본 `management.server.address=127.0.0.1`이면 컨테이너 안 루프백에서만 받아 호스트 publish로 닿지 않는다(확인: 연결이 바로 끊김). compose에서는 "Actuator(관리 포트)"대로 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0` + `127.0.0.1:8081:8081` publish로 연다(확인: 호스트 127.0.0.1에서 liveness 200, `env` 401, 앱 포트 `/actuator/health` 401).
-- 이미지에는 `curl`·`wget`이 없다(temurin jre 이미지 기본). 컨테이너 healthcheck에 쓰려면 이미지에 `curl`을 넣거나(약 11MB) 다른 방법을 정한다(compose 작업 때 결정).
+- compose 헬스 체크(`/actuator/health/liveness`)용으로 실행 이미지에 `curl`을 넣었다(temurin jre 이미지 기본에는 `curl`·`wget`이 없다). 크기: 641MB → 657MB(디스크, 압축 크기 184MB → 189MB, 로컬 arm64 측정).
 - 아키텍처: 빌드한 기계의 아키텍처로 만들어진다(Mac Apple Silicon이면 arm64). 서버가 amd64면 `docker build --platform linux/amd64 ...`로 빌드하거나 서버·CI에서 빌드한다(기반 이미지는 arm64·amd64 모두 있다).
 - CA 인증서: ENTRYPOINT가 기반 이미지의 `/__cacert_entrypoint.sh`를 덮어쓰므로 `USE_SYSTEM_CA_CERTS`(사용자 CA를 JVM 신뢰 저장소에 넣는 기능)는 동작하지 않는다. 사설 CA가 필요해지면 다시 검토한다.
+
+## 운영 compose
+- 서버에 두는 파일은 `deploy/`에 모은다: `compose.prod.yml`(MariaDB·Redis·app·Caddy), `Caddyfile`, `.env.prod.example`(견본). 서버는 이 폴더만 복사한다.
+  - `cp .env.prod.example .env.prod && chmod 600 .env.prod`로 값을 채운다(`.env.prod`는 `.gitignore`의 `.env.*`로 무시되고, 견본만 `!.env.prod.example`로 추적한다). 견본에 실제 비밀값을 넣지 않는다.
+  - 실행: `docker compose --env-file .env.prod -f compose.prod.yml up -d`. `--env-file`을 항상 붙인다(compose는 기본으로 `.env`를 읽는다).
+  - 값에 `$`·따옴표·공백을 쓰지 않는다. compose가 `$`를 변수로 해석해 값이 경고만 남기고 잘린다(`ab$cd` → `ab`). 비밀번호는 `openssl rand -hex 32`, `JWT_SECRET`은 `openssl rand -base64 48`로 만든다.
+  - 필수 값은 `${VAR:?}`(빈 값도 실패)로 받는다. 견본의 빈 칸을 채우지 않으면 `up`이 그 변수 이름으로 실패한다(`required variable JWT_SECRET is missing a value`). 견본에 `CHANGE_ME` 같은 자리값을 두지 않는다(그대로 기동될 수 있다).
+  - 최상위 `name: terselog-prod`로 프로젝트·볼륨 이름을 고정한다(없으면 폴더 이름이 프로젝트 이름이 되어 폴더를 바꾸면 데이터가 안 보인다).
+- 이미지: app은 `ghcr.io/devterse/terselog:${TERSELOG_TAG}`이고 `build:`는 두지 않는다(서버에는 소스가 없다). MariaDB `mariadb:11.4`·Redis `redis:7`은 테스트(TestContainers)·개발 compose와 같은 태그다. Caddy는 `caddy:2`.
+- 비밀값은 서비스별 `environment:`에 필요한 것만 넘긴다(`env_file:`로 통째로 넘기면 `JWT_SECRET` 등이 MariaDB·Caddy에도 들어간다).
+- 포트 공개 범위:
+
+  | 서비스 | 공개 | 비고 |
+  |---|---|---|
+  | caddy | `${HTTP_PORT:-80}`, `${HTTPS_PORT:-443}`(tcp·udp) | 외부에 여는 유일한 포트. 80은 https로 308 리다이렉트, 443/udp는 HTTP/3 |
+  | app | 관리 포트만 `127.0.0.1:${MANAGEMENT_HOST_PORT:-8081}` | `127.0.0.1:` 접두사는 파일에 고정해 변수로 바꿀 수 없다("Actuator(관리 포트)"). 8080은 publish하지 않는다 |
+  | mariadb, redis | 없음 | 같은 네트워크의 app만 접속 |
+
+  - 네트워크는 기본 네트워크 하나다(Caddy도 MariaDB·Redis에 닿는다). 나누면 범위가 줄지만 이 규모에서는 단순함을 택했다.
+- 볼륨: `mariadb-data`, `redis-data`(Redis 기본 RDB 스냅샷), `uploads`(`/app/uploads/images`, 이름 있는 볼륨이라 이미지의 소유권 10001을 처음에 복사한다), `caddy-data`(인증서·ACME 계정. 지우면 재발급되므로 발급 횟수 한도에 주의), `caddy-config`.
+  - Redis는 RDB만 쓴다. 비정상 종료 시 마지막 스냅샷 뒤의 Refresh Token 등은 사라진다(재로그인). 정상 종료(`docker stop`)는 종료 때 스냅샷을 저장한다.
+- 헬스 체크:
+  - app: `curl -fsS http://127.0.0.1:8081/actuator/health/liveness`(전체 health가 아니라 liveness, 이유는 "Actuator(관리 포트)").
+  - MariaDB: 이미지의 `healthcheck.sh --connect --innodb_initialized`(헬스 체크 계정은 이미지가 초기화 때 만든다. `MARIADB_AUTO_UPGRADE=1`은 이미지 버전을 올릴 때 시스템 테이블 업그레이드와 그 계정 생성을 맡는다).
+  - Redis: `redis-cli ping | grep -q PONG`. `redis-cli ping`은 인증 실패(`NOAUTH`)여도 종료 코드가 0이라 종료 코드로는 판정할 수 없다.
+  - 일반 Docker(swarm 아님)는 unhealthy 컨테이너를 자동 재시작하지 않는다. 헬스 상태는 표시·`depends_on`·`up --wait`용이고, 프로세스가 죽으면 restart 정책(`unless-stopped`)이 재시작한다.
+  - app은 MariaDB·Redis가 healthy가 된 뒤 시작한다(`depends_on: service_healthy`). Caddy는 app이 시작만 되면 뜬다(앱 헬스와 무관하게 TLS 발급·응답, `depends_on`은 종료 순서용).
+- Redis 비밀번호: `REDIS_PASSWORD`를 Redis 컨테이너의 `REDISCLI_AUTH`로 넘기고 `redis-server --requirepass "$REDISCLI_AUTH"`로 띄운다(헬스 체크의 `redis-cli`도 같은 값으로 인증). redis-server가 프로세스 제목을 `redis-server *:6379`로 바꿔 `ps`·`docker top`에 비밀번호가 보이지 않는다. 앱은 `SPRING_DATA_REDIS_PASSWORD`로 받는다.
+  - 한계: 환경변수 값(Redis 비밀번호·`JWT_SECRET` 등)은 `docker inspect`로 보인다. docker 권한은 사실상 root 권한이라 감수하고, 서버의 docker 그룹 멤버를 최소화한다.
+- 메일: 메일 변수(`SPRING_MAIL_HOST/PORT/USERNAME/PASSWORD`, `APP_MAIL_FROM`, 링크 2개)는 compose에서 필수다. prod 기본이 가입 이메일 인증 필수이고, `SPRING_MAIL_HOST`를 빈 값으로 넘겨도 Boot의 `@ConditionalOnProperty("spring.mail.host")`가 맞아 메일 빈이 만들어지기 때문이다.
+  - Resend SMTP: `smtp.resend.com`, 포트 587(prod 설정이 STARTTLS 필수라 465는 맞지 않는다), 사용자 `resend`, 비밀번호 = API 키(`re_...`), 보내는 사람 = Resend에서 인증한 도메인 주소.
+  - 실제 발송은 아직 확인하지 않았다(도메인 구매 후). 시험 방법: API 키만 있으면 `APP_MAIL_FROM=onboarding@resend.dev`, 받는 주소 = Resend 계정 이메일로 비밀번호 재설정을 요청해 확인할 수 있다(Resend 정책).
+- 메모리 제한: `deploy.resources.limits.memory`(swarm 없이 적용)로 app `${APP_MEM_LIMIT:-1g}`, MariaDB `${MARIADB_MEM_LIMIT:-512m}`, Redis `${REDIS_MEM_LIMIT:-256m}`. app은 필수다(없으면 `MaxRAMPercentage=75`가 호스트 메모리 기준이 된다, "컨테이너 이미지"). 1g면 최대 힙 약 768MB. 기본 합계 약 1.8GB + Caddy·OS라 **1GB 서버에는 맞지 않는다**. 서버 사양이 정해지면 `.env.prod`에서만 바꾼다.
+- 로그: 모든 서비스가 json-file `max-size=10m`, `max-file=3`으로 회전한다(Docker 기본은 무제한으로 쌓인다). 시간대(TZ)는 넣지 않는다(로그는 UTC, 스케줄 작업 cron은 `zone = "UTC"`, 앱은 DB 시간대에 의존하지 않는다).
+- 재시작 정책: 모두 `unless-stopped`.
+- 종료(graceful shutdown):
+  - 앱은 Boot 기본 `server.shutdown=graceful`, `spring.lifecycle.timeout-per-shutdown-phase=30s`다. 처리 중 요청은 끝까지 기다리고, 30초를 넘으면 남은 요청을 끊고 종료한다. graceful 중 새 연결은 바로 거부된다(connection refused).
+  - `stop_grace_period: 40s`(app·caddy): 30초 뒤 SIGKILL 전 여유. Caddy는 전역 `grace_period 30s`(기본은 무제한이라 40초에 SIGKILL된다).
+  - 순서: `docker compose stop`·`down`은 `depends_on`의 역순으로 caddy → app → mariadb·redis를 멈춘다(새 요청이 먼저 끊기고, 앱이 끝난 뒤 DB·Redis가 멈춘다).
+  - 측정(로컬, 운영 compose 그대로): 약 9초 걸리는 요청(200KB 본문을 20KB/s로 전송) 도중 `stop app` → 요청은 응답을 정상 수신(400, 9.06s), stop 5.3초, 종료 코드 143. 약 45초 요청(900KB) → stop 30.4초, 종료 코드 143(137 아님), 로그 `Graceful shutdown aborted with one or more requests still active`, 요청은 끊김. 전체 `stop`(처리 중 요청 없음) → caddy 0, app 143, mariadb 0, redis 0.
+- 재배포 중 요청: Caddyfile의 `lb_try_duration 30s`로 앱이 내려가 있는 동안의 연결 실패를 30초까지 재시도한다(연결 단계 실패만 재시도하므로 요청이 중복 전달되지 않는다, Caddy 문서 기준).
+  - 측정(로컬): 0.2초 간격 요청 중 `up -d --force-recreate --no-deps app` → 162건 모두 200, 최대 응답 4.1초(앱 기동 시간). 앱을 멈춰 둔 채 요청하면 30.1초 뒤 502.
+  - 한계: 앱이 한 개라 재배포마다 앱 기동 시간만큼 요청이 기다린다. 30초를 넘기면 502다.
+  - 재배포: `.env.prod`의 `TERSELOG_TAG`를 바꾸고 `up -d`하면 app만 다시 만든다(MariaDB·Redis는 그대로).
+- 로컬 검증: 개발 compose(`terselog`)와 겹치지 않게 프로젝트 이름·포트를 바꾼다. `-p`는 파일의 `name`보다 우선한다.
+  ```bash
+  docker build -t ghcr.io/devterse/terselog:local .
+  # 임시 env 파일(저장소 밖): 견본을 복사해 TERSELOG_TAG=local, API_DOMAIN=localhost(Caddy 내부 CA로 HTTPS),
+  #   HTTP_PORT=18080, HTTPS_PORT=18443, MANAGEMENT_HOST_PORT=18081, 비밀값 생성, 메일은 가짜 키
+  docker compose -p terselog-prodtest --env-file <임시 env> -f deploy/compose.prod.yml up -d
+  curl -sk https://localhost:18443/api/v1/boards                    # 200
+  curl -s http://127.0.0.1:18081/actuator/health/liveness           # 200
+  docker compose -p terselog-prodtest --env-file <임시 env> -f deploy/compose.prod.yml down -v   # 정리
+  ```
+  - 로컬은 HTTPS 포트가 443이 아니라 80 → https 리다이렉트가 `https://localhost/`(443)로 간다(서버에서는 문제없음).
+- 한계(미확인): 서버에서 Caddy가 실제 클라이언트 IP를 보는지(특히 IPv6, "프록시와 실제 IP"), Resend 실제 발송(위 "메일")은 배포 때 확인한다.

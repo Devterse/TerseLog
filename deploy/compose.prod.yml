@@ -1,0 +1,140 @@
+# 운영 compose(docs/environment.md "운영 compose"). 서버의 이 폴더에서 실행한다(--env-file은 항상 붙인다):
+#   docker compose --env-file .env.prod -f compose.prod.yml up -d
+# 외부에는 Caddy의 80/443만 연다. 앱(8080)·MariaDB·Redis는 publish하지 않고, 관리 포트(8081)는 호스트 127.0.0.1에만 연다.
+name: terselog-prod   # 볼륨 이름 고정(없으면 폴더 이름이 프로젝트 이름이 되어 폴더를 바꾸면 데이터가 안 보인다)
+
+x-logging: &default-logging   # 로그 회전(Docker 기본 json-file은 무제한으로 쌓인다)
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mariadb:
+    image: mariadb:11.4   # 테스트(TestContainers)·개발 compose와 같은 태그
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${MARIADB_DATABASE:?}
+      MARIADB_USER: ${MARIADB_USER:?}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?}
+      MARIADB_AUTO_UPGRADE: "1"   # 이미지 패치 버전을 올릴 때 시스템 테이블 업그레이드·헬스 체크 계정 생성
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: "${MARIADB_MEM_LIMIT:-512m}"
+    logging: *default-logging
+    # ports 없음(같은 네트워크의 app만 접속)
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}   # 서버 비밀번호이자 헬스 체크 redis-cli의 인증값(명령행 인자로 넘기지 않는다)
+    # $$ = compose 보간을 피해 컨테이너 셸이 펼친다. redis-server는 프로세스 제목을 바꿔 ps에 비밀번호가 보이지 않는다
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\""]
+    volumes:
+      - redis-data:/data   # 기본 RDB 스냅샷(save 3600 1 300 100 60 10000)
+    healthcheck:
+      # redis-cli ping은 인증 실패(NOAUTH)여도 종료 코드가 0이라 출력으로 판정한다
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: "${REDIS_MEM_LIMIT:-256m}"
+    logging: *default-logging
+    # ports 없음
+
+  app:
+    # build는 두지 않는다(서버에는 소스가 없다). 로컬 검증은 이 이름으로 빌드한 이미지를 쓴다(docs/environment.md)
+    image: ghcr.io/devterse/terselog:${TERSELOG_TAG:?}
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/${MARIADB_DATABASE:?}
+      SPRING_DATASOURCE_USERNAME: ${MARIADB_USER:?}
+      SPRING_DATASOURCE_PASSWORD: ${MARIADB_PASSWORD:?}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0   # 컨테이너 안 루프백이면 호스트 publish로 닿지 않는다
+      APP_IMAGE_UPLOAD_DIR: /app/uploads/images
+      APP_IMAGE_PUBLIC_BASE_URL: ${APP_IMAGE_PUBLIC_BASE_URL:?}
+      APP_CORS_ALLOWED_ORIGIN_PATTERNS: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:?}
+      # 메일은 필수(prod 기본이 가입 이메일 인증 필수이고, SPRING_MAIL_HOST는 빈 값이어도 메일 빈이 만들어진다)
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:?}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:?}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:?}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:?}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:?}
+      APP_PASSWORD_RESET_LINK_BASE: ${APP_PASSWORD_RESET_LINK_BASE:?}
+      APP_EMAIL_VERIFICATION_LINK_BASE: ${APP_EMAIL_VERIFICATION_LINK_BASE:?}
+      # 첫 관리자(선택). 관리자가 만들어진 뒤 .env.prod에서 지운다
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_NICKNAME: ${ADMIN_NICKNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
+    volumes:
+      - uploads:/app/uploads/images   # 이름 있는 볼륨은 이미지의 소유권(10001)을 처음에 복사한다
+    ports:
+      # 관리 포트만, 호스트 루프백에만. Docker publish는 ufw를 우회하므로 127.0.0.1: 접두사를 지우지 않는다. 8080은 publish하지 않는다
+      - "127.0.0.1:${MANAGEMENT_HOST_PORT:-8081}:8081"
+    stop_grace_period: 40s   # graceful shutdown 최대 30s(측정 31s) 뒤 SIGKILL 전 여유
+    healthcheck:
+      # 전체 health가 아니라 liveness(DB·Redis 장애가 앱 재시작·기동 대기로 번지지 않게)
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/actuator/health/liveness"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: "${APP_MEM_LIMIT:-1g}"   # 필수: 없으면 MaxRAMPercentage=75가 호스트 메모리 기준이 된다
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started   # 종료 순서(caddy 먼저)용. 앱 헬스와 무관하게 TLS 발급·응답
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"   # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data   # 인증서·ACME 계정(지우면 재발급, 발급 횟수 한도 주의)
+      - caddy-config:/config
+    stop_grace_period: 40s   # Caddyfile grace_period 30s보다 길게
+    logging: *default-logging
+
+volumes:
+  mariadb-data:
+  redis-data:
+  uploads:
+  caddy-data:
+  caddy-config:

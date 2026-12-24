@@ -37,7 +37,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
   - 이메일 바인딩 이유: 계정 변경(이메일 변경)은 세션을 유지하려고 tokenVersion을 올리지 않으므로, tokenVersion만 보면 이메일을 바꾼 뒤에도 바꾸기 전 링크가 유효했다. 그러면 ① 재설정 요청 → 이메일을 남의 주소로 변경 → 옛 링크로 확인해 확인하지 않은 새 이메일이 인증되고(확인은 이메일 인증으로도 본다), ② 옛 메일함을 빼앗긴 회원이 이메일을 바꿔도 바꾸기 전 링크로 비밀번호를 바꿔 계정을 가져갈 수 있었다. 이메일 대소문자만 바꾼 경우는 같은 이메일로 본다.
   - 이메일 해시가 없는 옛 형식 값(`"{userId}:{tokenVersion}"`)은 깨진 값으로 보고 400(`a018`)이다(배포 전 변경이라 운영에 남은 토큰은 없다). 성공하면 비밀번호 변경과 같이 tokenVersion 증가 + 커밋 후 Refresh 일괄 삭제, 현재 비밀번호 확인 시도 기록(`pwchange:fail:user:{id}`)도 **커밋 후** 초기화한다(롤백되면 풀지 않음. Redis 접근 실패는 warn 로그(userId·예외 클래스명)만 남기고 재설정은 성공으로 끝나며, 잠금은 TTL로 풀린다).
 - 한계(응답 시간): 메일은 비동기지만, 계정이 있을 때만 토큰 저장(Redis SET)과 회원 roles 조회(EAGER)를 동기로 해 응답 시간이 약 1ms 다를 수 있다(추정, IP·이메일 횟수 제한 때문에 반복 측정으로 구분하기 어렵다). 인증 메일 재발송도 같다(인증이 필요한 계정일 때만 토큰 저장). 횟수 제한으로 대량 조회를 막고 감수한다.
-- 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다.
+- 로컬은 docker compose의 Mailpit(`spring.mail.host=localhost:1025`, 기본 프로필), prod는 `SPRING_MAIL_*`·`APP_PASSWORD_RESET_LINK_BASE`(https)·`APP_MAIL_FROM`이며 SMTP를 주고 나머지가 없으면 `ProdEnvironmentValidator`가 기동을 막는다. prod SMTP는 인증 + STARTTLS 필수라 587 포트를 쓴다(운영은 Resend `smtp.resend.com:587`, 상세 `docs/environment.md` "운영 compose").
 
 ## 가입 이메일 인증
 - `EmailVerificationService`·`EmailVerificationController`, `/api/v1/auth/email-verification` 공개, `app.email-verification.*`.
