@@ -2,6 +2,7 @@ package com.devterse.terselog.api.config;
 
 import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter;
+import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
 import com.devterse.terselog.api.auth.security.SecurityErrorHandler;
@@ -12,7 +13,6 @@ import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -46,12 +46,12 @@ public class SecurityConfig {
     private static final String[] ACTUATOR_ENDPOINT_IDS = {"health", "info", "metrics"};
 
     private final CustomUserDetailsService customUserDetailsService;
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final JwtUtil jwtUtil;
     private final SecurityErrorHandler securityErrorHandler;
 
     /**
-     * BCrypt는 72바이트 초과 입력을 받지 않는다(6.2 이하는 조용히 잘랐다).
-     * 초과 입력은 encode에서 거부하고, matches에서는 예외 대신 불일치로 처리해 401(LOGIN_FAILURE)로 응답한다.
+     * BCrypt는 72바이트까지만 쓴다. BCryptPasswordEncoder의 encode는 초과 입력을 예외로 거부하지만,
+     * matches는 앞 72바이트만 비교해 true가 될 수 있다. 그래서 초과 입력은 matches에서 불일치로 처리해 401(LOGIN_FAILURE)로 응답한다.
      */
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -91,14 +91,6 @@ public class SecurityConfig {
         return authenticationConfiguration.getAuthenticationManager();
     }
 
-    // JwtAuthenticationFilter는 @Component라 서블릿 필터로도 자동 등록된다. Security 체인에서만 실행되게 서블릿 등록은 끈다
-    @Bean
-    public FilterRegistrationBean<JwtAuthenticationFilter> jwtAuthenticationFilterRegistration(JwtAuthenticationFilter filter) {
-        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
-        registration.setEnabled(false);
-        return registration;
-    }
-
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http, @Value("${" + LocalImageStorage.URL_PATH_KEY + "}") String imageUrlPath) throws Exception {
@@ -130,7 +122,8 @@ public class SecurityConfig {
                 .authenticationEntryPoint(securityErrorHandler)
                 .accessDeniedHandler(securityErrorHandler)
             )
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            // JWT 필터는 빈으로 만들지 않는다(@Bean·@Component면 Boot가 서블릿 필터로도 자동 등록해 체인 밖에서 한 번 더 실행된다)
+            .addFilterBefore(new JwtAuthenticationFilter(jwtUtil, customUserDetailsService), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

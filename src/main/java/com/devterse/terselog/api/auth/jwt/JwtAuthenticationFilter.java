@@ -15,7 +15,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -24,9 +23,9 @@ import java.io.IOException;
  * Authorization 헤더의 JWT를 검증해 SecurityContext에 인증 정보를 저장한다.
  * 토큰이 없거나 유효하지 않으면 인증 없이 통과시키고, 인증이 필요한 요청은
  * Spring Security가 AuthenticationEntryPoint(401)로 처리한다.
+ * 빈이 아니다: SecurityConfig가 new로 만들어 Security 체인에만 넣는다(빈이면 Boot가 서블릿 필터로도 자동 등록한다).
  */
 @Slf4j
-@Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 

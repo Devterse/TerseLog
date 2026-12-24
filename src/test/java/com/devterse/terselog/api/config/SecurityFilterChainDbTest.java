@@ -43,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityFilterChainDbTest {
 
     @Autowired MockMvc mockMvc;
+    @Autowired org.springframework.context.ApplicationContext applicationContext;
     @Autowired UserRepository userRepository;
     @Autowired JwtUtil jwtUtil;
     @Autowired JwtProperties jwtProperties;
@@ -80,6 +81,24 @@ class SecurityFilterChainDbTest {
     @DisplayName("토큰 없이 보호된 API를 호출하면 401과 a009 JSON 본문을 돌려준다")
     void noToken_401() throws Exception {
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me")));
+    }
+
+    @Test
+    @DisplayName("만료된 Access Token으로 보호 API를 호출하면 401 a009다(클라이언트는 이 코드로 /auth/refresh를 호출한다)")
+    void expiredToken_401() throws Exception {
+        String expired = "Bearer " + io.jsonwebtoken.Jwts.builder().subject(member.getUsername())
+                .claim("userId", member.getId()).claim("roles", java.util.List.of("USER"))
+                .claim("tokenVersion", member.getTokenVersion())
+                .expiration(new java.util.Date(System.currentTimeMillis() - 60_000L))
+                .signWith(jwtProperties.getSecretKey()).compact();
+
+        assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", expired)));
+    }
+
+    @Test
+    @DisplayName("JwtAuthenticationFilter는 빈이 아니다(SecurityConfig가 new로 체인에만 넣는다. 빈이면 서블릿 필터로 자동 등록돼 이중 실행된다)")
+    void jwtFilterIsNotBean() {
+        assertThat(applicationContext.getBeanNamesForType(com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter.class)).isEmpty();
     }
 
     @Test

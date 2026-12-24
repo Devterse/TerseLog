@@ -30,7 +30,7 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     /**
-     * 토큰 인증(JWT 필터)용. username은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
+     * Refresh 갱신(AuthService)용. username은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
      */
     public CustomUserDetails loadUserById(Long userId) {
         return toUserDetails(userRepository.findById(userId).orElseThrow(UserException::notFound));
@@ -41,7 +41,7 @@ public class CustomUserDetailsService implements UserDetailsService {
      * (비밀번호 변경 등으로 무효화된 토큰) 거부한다.
      */
     public CustomUserDetails loadUserByAccessToken(JwtUtil.AccessTokenClaims claims) {
-        CustomUserDetails userDetails = toUserDetails(userRepository.findById(claims.userId()).orElseThrow(UserException::notFound));
+        CustomUserDetails userDetails = loadUserById(claims.userId());
         if (userDetails.getTokenVersion() != claims.tokenVersion()) {
             throw new BadCredentialsException("토큰 버전이 일치하지 않습니다.");
         }
