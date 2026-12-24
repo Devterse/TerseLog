@@ -43,7 +43,7 @@ class PostViewRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = RedisTestSupport.connectOrSkip(TEST_DATABASE);
+        factory = RedisTestSupport.connect(TEST_DATABASE);
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
     }

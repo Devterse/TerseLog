@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 게시글 행 락 쿼리 3개가 실제로 배타 락(FOR UPDATE)을 잡는지 확인한다.
  * 락을 잡은 트랜잭션이 열려 있는 동안 다른 연결의 {@code SELECT ... FOR UPDATE NOWAIT}가 실패해야 한다
  * (Hibernate·QueryDSL 변경으로 FOR UPDATE가 빠지면 이 테스트가 잡는다).
- * 로컬 MariaDB(test DB)가 필요하다. 별도 연결이 필요하므로 테스트 트랜잭션을 끄고 데이터는 @AfterEach에서 지운다.
+ * 테스트 전용 MariaDB(TestContainers)가 필요하다. 별도 연결이 필요하므로 테스트 트랜잭션을 끄고 데이터는 @AfterEach에서 지운다.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)

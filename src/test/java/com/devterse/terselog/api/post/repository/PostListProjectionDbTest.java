@@ -26,7 +26,7 @@ import java.util.UUID;
 import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 목록 DTO 프로젝션(본문 앞 300자 substring)이 전체 본문 기준 미리보기와 같은지 확인. 로컬 MariaDB 필요, 롤백된다. */
+/** 목록 DTO 프로젝션(본문 앞 300자 substring)이 전체 본문 기준 미리보기와 같은지 확인. 테스트 전용 MariaDB 필요, 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class})

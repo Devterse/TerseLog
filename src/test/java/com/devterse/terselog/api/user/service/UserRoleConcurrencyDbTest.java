@@ -11,7 +11,6 @@ import com.devterse.terselog.api.user.repository.UserRepository;
 import com.devterse.terselog.support.TestAuth;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -46,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 관리자 수를 바꾸는 작업(역할 변경·탈퇴)의 동시 실행을 실제 MariaDB로 확인한다.
  * 서비스 프록시를 트랜잭션 없이 호출해 READ_COMMITTED·락 경로가 실제로 적용되게 하고(테스트 트랜잭션 NOT_SUPPORTED),
  * 시나리오마다 새 회원을 만들어 {@link #REPEAT}번 반복한 뒤 지운다. 로컬 개발 DB에 관리자가 이미 있어도 영향 없게
- * 단언은 테스트가 만든 회원 기준이다(단, 마지막 관리자 판정이 필요한 시나리오 b는 기존 활성 관리자가 있으면 건너뛴다).
+ * 단언은 테스트가 만든 회원 기준이다(단, 마지막 관리자 판정이 필요한 시나리오 b는 남은 활성 관리자가 없는지 먼저 확인한다).
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -218,8 +217,7 @@ class UserRoleConcurrencyDbTest {
     @Test
     @DisplayName("b. 관리자가 둘뿐일 때 동시에 본인 탈퇴하면 하나는 성공, 하나는 409(u016)이고 활성 관리자는 1명이 남는다")
     void b_concurrentSelfWithdrawal() throws Exception {
-        Assumptions.assumeFalse(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN),
-                "개발 DB에 기존 활성 관리자가 있으면 '마지막 관리자' 판정이 달라져 건너뜀");
+        assertNoActiveAdmin();
         for (int i = 0; i < REPEAT; i++) {
             Long a = newUser(Role.ADMIN);
             Long b = newUser(Role.ADMIN);
@@ -423,5 +421,10 @@ class UserRoleConcurrencyDbTest {
             assertThat(activeAdmins(a, b)).isEqualTo(2);
             cleanup();
         }
+    }
+
+    // '마지막 관리자' 판정은 다른 활성 관리자가 없어야 성립한다. 남아 있으면 다른 테스트가 정리하지 않은 것이므로 건너뛰지 않고 실패시킨다
+    private void assertNoActiveAdmin() {
+        assertThat(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN)).as("다른 테스트가 남긴 활성 관리자").isFalse();
     }
 }

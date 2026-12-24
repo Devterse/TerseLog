@@ -28,7 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 로컬 MariaDB가 필요하다. V5(tb_image) 매핑·정리 조회·본문 사용 여부 확인(ImageReferenceConfig)을 확인한다. 테스트 후 롤백된다. */
+/** 테스트 전용 MariaDB가 필요하다. V5(tb_image) 매핑·정리 조회·본문 사용 여부 확인(ImageReferenceConfig)을 확인한다. 테스트 후 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({QueryDslConfig.class, JpaAuditingConfig.class, ImageReferenceConfig.class})

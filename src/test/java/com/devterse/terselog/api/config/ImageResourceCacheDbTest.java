@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 업로드 이미지 정적 제공(WebMvcConfig)의 캐시 헤더. 전체 컨텍스트를 띄우므로 로컬 MariaDB·Redis가 필요하다.
+ * 업로드 이미지 정적 제공(WebMvcConfig)의 캐시 헤더. 전체 컨텍스트를 띄우므로 테스트 전용 MariaDB·Redis가 필요하다.
  * 설정을 바꾸지 않고 다른 MockMvc 테스트와 같은 컨텍스트를 쓴다(컨텍스트가 늘면 DB 연결 풀도 늘어 연결 상한을 넘는다).
  * 캐시 기간은 기본값(1일)이고, 설정된 업로드 폴더에 만든 파일은 끝나고 지운다.
  */

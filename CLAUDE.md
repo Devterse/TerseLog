@@ -35,7 +35,7 @@ cp .env.example .env       # 처음 한 번: 로컬 설정 파일 생성(git 제
 docker compose up -d       # MariaDB(localhost:3306/terselog)·Redis(localhost:6379)·Mailpit(SMTP 1025, 메일 확인 http://localhost:8025) 실행
 docker compose ps          # 서비스가 healthy인지 확인
 ./gradlew compileJava      # 컴파일 + QueryDSL Q클래스 생성(build/generated/querydsl)
-./gradlew test             # 테스트 (contextLoads, *DbTest, *RedisTest는 컨테이너 실행 필요)
+./gradlew test             # 테스트 (Docker 필요. 테스트 전용 MariaDB·Redis를 자동으로 띄운다, compose·.env 불필요)
 ./gradlew test --tests "com.devterse.terselog.api.post.*"   # 일부만 실행
 ./gradlew bootRun          # 실행 (프로젝트 루트에서 실행해야 .env를 읽는다)
 ./gradlew clean            # Q클래스 포함 정리
@@ -296,7 +296,7 @@ com.devterse.terselog
 | 쿼리(QueryDSL·메서드 이름 쿼리)·제약·마이그레이션 | `*DbTest`(실제 MariaDB) | 목으로는 SQL 문법·방언·제약 위반을 잡지 못한다 |
 | 락·동시성·카운터 | 동시 요청을 보내는 `*DbTest`(예: `PostConcurrencyDbTest`) | 데드락·갱신 유실은 실제 동시 실행에서만 드러난다 |
 | Redis 키·TTL·Lua 스크립트 | `*RedisTest` | 원자성·만료 동작은 실제 Redis에서만 확인된다 |
-| 권한·공개 여부(`SecurityConfig`) | 실제 보안 필터 체인을 거치는 테스트(예: `SecurityFilterChainDbTest`) | 필터를 끈 MockMvc나 서비스 테스트로는 matcher 누락을 잡지 못한다 |
+| 권한·공개 여부(`SecurityConfig`) | 실제 보안 필터 체인을 거치는 테스트(예: `SecurityFilterChainDbTest`). API를 추가·변경하면 `EndpointAccessDbTest`의 공개 범위 표도 고친다(안 고치면 실패) | 필터를 끈 MockMvc나 서비스 테스트로는 matcher 누락을 잡지 못한다 |
 | 요청 검증·HTTP 상태 | standalone MockMvc 컨트롤러 테스트 + `setControllerAdvice(GlobalExceptionHandler, 도메인 핸들러)` | `@Valid`·예외 → 상태 코드를 빠르게 확인한다(advice를 붙이지 않으면 핸들러가 연결되지 않는다) |
 | 실제 직렬화(Jackson 설정)·핸들러 조립 | `@SpringBootTest` + `@AutoConfigureMockMvc`(예: `SecurityFilterChainDbTest`) | standalone MockMvc에는 Boot가 구성한 Jackson 설정이 적용되지 않는다 |
 | 외부 장애 분기(Redis 장애 등) | 예외를 던지는 목으로 허용·실패 쪽을 모두 | "Redis 장애 정책" 표대로 동작하는지 고정한다 |
@@ -309,12 +309,15 @@ com.devterse.terselog
 - 테스트가 실패하면 테스트를 약하게 만들지 말고 원인(코드 또는 잘못된 기대)을 먼저 밝힌다.
 
 ### 도구와 이름 규칙
-- JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`)을 쓴다. `spring-security-test`와 Testcontainers는 아직 의존성에 없다.
+- JUnit5 + AssertJ + Mockito(`spring-boot-starter-test`), ArchUnit(`archunit-junit5`), Testcontainers(테스트 전용 MariaDB·Redis), `spring-security-test`를 쓴다.
+- `spring-security-test`의 `with(user(...))`는 matcher만 볼 때(`EndpointAccessDbTest`) 쓴다. 토큰 검증까지 보는 테스트는 실제 JWT를 쓴다(`SecurityFilterChainDbTest`). 필터 없이 서비스를 부르는 테스트는 `TestAuth.login`을 쓴다.
 - Boot 4는 테스트 슬라이스가 모듈별이다(`spring-boot-starter-data-jpa-test`, `-webmvc-test`). 패키지: `@DataJpaTest`는 `org.springframework.boot.data.jpa.test.autoconfigure`, `@AutoConfigureTestDatabase`는 `org.springframework.boot.jdbc.test.autoconfigure`, `@AutoConfigureMockMvc`는 `org.springframework.boot.webmvc.test.autoconfigure`. 목 빈은 `@MockitoBean`(`@MockBean` 없음).
-- 여러 도메인이 쓰는 테스트 도우미(`RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
-- `*RedisTest`는 `RedisTestSupport.connectOrSkip()`으로 연결한다. 로컬에서 Redis가 없으면 건너뛰지만 CI(`CI=true`)에서는 실패한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
-- `contextLoads`, `*DbTest`, `*RedisTest`는 `docker compose up -d`로 띄운 MariaDB(`terselog` DB)·Redis와 `.env`를 쓴다. CI(`.github/workflows/ci.yml`)는 `.env` 없이 같은 이름의 환경변수(`MARIADB_*`, `JWT_SECRET`)와 서비스 컨테이너(`mariadb:11.4`, `redis:7`)로 실행한다. 테스트 뒤에 실제 jar를 띄워 공개 API가 200인지 보는 스모크 단계가 있다(테스트 환경과 실제 실행의 차이를 메움).
-- CI 서비스 컨테이너는 command를 못 바꿔 서버 collation이 이미지 기본값이지만, 테이블은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정해 만든다(로컬 compose와 같음). CI DB는 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 잡는다. 현재 코드는 DB 시간대에 의존하지 않는다.
+- 여러 도메인이 쓰는 테스트 도우미(`TestContainers`, `RedisTestSupport`, `TestAuth`, `JwtTestSupport`)는 `src/test/java/com/devterse/terselog/support/`에 `public`으로 둔다. 한 도메인 전용 도우미(`ImageTestFixtures`)는 그 도메인 테스트 패키지에 둔다. Redis만 필요한 테스트는 `*RedisTest`, DB가 필요하면 `*DbTest`로 이름 짓는다. `@ConfigurationProperties` 바인딩은 `ApplicationContextRunner`로 검증한다(`JwtConfigBindingTest`).
+- `*RedisTest`는 `RedisTestSupport.connect()`로 연결한다. `./gradlew test` 마지막 줄과 CI Step Summary에 테스트 집계(총·성공·실패·skip)가 남는다.
+- **테스트 DB·Redis**: `contextLoads`, `*DbTest`, `*RedisTest`는 `support.TestContainers`가 띄우는 전용 컨테이너(`mariadb:11.4`, `redis:7`, 임의 포트, 실행마다 빈 DB)를 쓴다. `TestContainersContextCustomizerFactory`(`src/test/resources/META-INF/spring.factories`로 등록)가 모든 스프링 테스트 컨텍스트에 접속 정보를 넣으므로 테스트 클래스에 따로 붙일 설정이 없다. `.env`에서 오는 값(DB, JWT 키, 첫 관리자)도 덮어써 로컬과 CI의 결과가 같다. Docker가 없으면 건너뛰지 않고 실패한다. 이미지·서버 옵션을 바꾸면 `docker-compose.yml`과 함께 맞춘다.
+- 모든 테스트가 한 DB를 나눠 쓰므로, 롤백되지 않는 테스트는 만든 데이터를 `@AfterEach`에서 지운다(남은 활성 관리자는 '마지막 관리자' 테스트를 실패시킨다).
+- CI(`.github/workflows/ci.yml`)의 서비스 컨테이너와 `MARIADB_*`·`JWT_SECRET` 환경변수는 테스트 뒤 실제 jar를 띄워 공개 API가 200인지 보는 스모크 단계만 쓴다(테스트 환경과 실제 실행의 차이를 메움).
+- 테스트 DB는 늘 빈 DB라 Flyway V1부터 적용되고 validate로 기동하므로 마이그레이션 누락을 로컬에서도 잡는다. 테이블 collation은 `V1__baseline.sql`이 `utf8mb4_unicode_ci`로 고정한다. 현재 코드는 DB 시간대에 의존하지 않는다.
 - 테스트 위치는 `src/test/java/com/devterse/terselog/api/{domain}/...`로 main과 같은 구조로 둔다.
 - 테스트 이름은 메서드명 영문 + `@DisplayName("한국어")`로 짓고, given/when/then 구조로 쓴다. 예외: ArchUnit 규칙(`ArchitectureTest`)은 엔진이 `@DisplayName`을 지원하지 않아 필드명(영문) + 주석 + `.as("한국어")`로 설명한다.
 - 구조 검사: `ArchitectureTest`(ArchUnit)는 모든 테스트 실행에 포함된다. 동결 기록 관리는 "패키지 구조 규칙 - 자동 검사와 예외"를 따른다.
@@ -346,7 +349,7 @@ com.devterse.terselog
 | 바꾼 것 | 확인할 것 |
 |---|---|
 | 모든 변경 | `./gradlew test` 전체 통과(`ArchitectureTest`, 실제 내장 서버 기동 `TerselogApplicationTests` 포함), CI 스모크(실제 jar 기동 후 `GET /api/v1/boards` 200) 통과, 계층표·패턴에 맞는 위치, 요청 범위 밖 코드 미수정 |
-| 엔드포인트 추가·변경 | "RESTful API 설계"(복수형 자원 URL, 하위 자원 경로, 메서드 의미, 상태 코드), `SecurityConfig` matcher(HTTP 메서드별, `/api/v1/auth/**` 아래면 `authenticated()` 별도), 본인·ADMIN 확인, 요청 DTO에 권한 필드(roles·userId 등) 없음(mass assignment), `@Valid`, `@Operation(summary)`·공개 API의 `@SecurityRequirements`, `ResponseDto`+`XxxCode`, API 계약 호환성 |
+| 엔드포인트 추가·변경 | "RESTful API 설계"(복수형 자원 URL, 하위 자원 경로, 메서드 의미, 상태 코드), `SecurityConfig` matcher(HTTP 메서드별, `/api/v1/auth/**` 아래면 `authenticated()` 별도)와 `EndpointAccessDbTest` 표, 본인·ADMIN 확인, 요청 DTO에 권한 필드(roles·userId 등) 없음(mass assignment), `@Valid`, `@Operation(summary)`·공개 API의 `@SecurityRequirements`, `ResponseDto`+`XxxCode`, API 계약 호환성 |
 | 응답 코드 | 도메인 `XxxCode`에 추가, 기존 코드 재사용·의미 변경 없음 |
 | 엔티티·스키마 | 새 `V{n}` 마이그레이션(적용된 파일 수정 금지), ENUM 상수면 `ALTER ... MODIFY`, NOT NULL 추가 시 DEFAULT, 목록 쿼리면 인덱스와 `EXPLAIN` |
 | 데이터 변경 로직 | 트랜잭션(`readOnly` 구분), 카운터는 원자 UPDATE, 게시글에 딸린 행은 게시글 행 락 먼저, 다른 도메인 정리는 이벤트 |

@@ -27,7 +27,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * V8 백필 마이그레이션의 배치 처리를 확인한다. 로컬 MariaDB 필요.
+ * V8 백필 마이그레이션의 배치 처리를 확인한다. 테스트 전용 MariaDB 필요.
  * 실제 tb_post(성능 측정 데이터 포함)는 건드리지 않도록 같은 연결의 임시 테이블(tb_post_v8)에 행을 만들고,
  * 마이그레이션이 준비하는 SQL의 테이블 이름만 임시 테이블로 바꿔 실행한다. 임시 테이블은 연결 범위라 다른 연결에서 보이지 않는다.
  */

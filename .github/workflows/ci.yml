@@ -1,4 +1,4 @@
-# PR과 main push마다 MariaDB·Redis를 띄워 전체 테스트를 실행한다.
+# PR과 main push마다 전체 테스트(전용 MariaDB·Redis는 Testcontainers가 띄운다)와 실제 jar 기동 확인을 실행한다.
 # DB·Redis·JWT 값은 이 실행에서만 쓰는 테스트용이다(운영·로컬 비밀값과 무관).
 name: CI
 
@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # 스모크 단계(실제 jar)가 쓰는 DB·Redis. 테스트는 이것을 쓰지 않는다
     services:
       mariadb:
         image: mariadb:11.4
@@ -56,7 +57,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: 테스트용 JWT secret 생성
+      - name: 스모크용 JWT secret 생성
         run: |
           secret="$(openssl rand -base64 48)"
           echo "::add-mask::$secret"

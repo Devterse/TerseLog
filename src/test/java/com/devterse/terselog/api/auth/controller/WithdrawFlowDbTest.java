@@ -10,7 +10,6 @@ import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import com.devterse.terselog.support.TestAuth;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 회원 탈퇴(DELETE /api/v1/users/{id})를 실제 필터 체인·직렬화·MariaDB·Redis로 확인한다.
  * 탈퇴는 트랜잭션 밖에서 호출돼야(READ_COMMITTED는 deleteUser가 직접 시작) 하므로 테스트 트랜잭션을 쓰지 않고,
- * 만든 회원과 시도 기록은 {@link #cleanup()}에서 지운다. 마지막 관리자 판정이 필요한 시나리오는 개발 DB에 기존 활성 관리자가 있으면 건너뛴다.
+ * 만든 회원과 시도 기록은 {@link #cleanup()}에서 지운다. 마지막 관리자 판정이 필요한 시나리오는 남은 활성 관리자가 없는지 먼저 확인한다.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -215,8 +214,7 @@ class WithdrawFlowDbTest {
     @Test
     @DisplayName("마지막 활성 관리자는 올바른 비밀번호여도 409(u016)이고 탈퇴되지 않는다")
     void lastAdmin_409() throws Exception {
-        Assumptions.assumeFalse(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN),
-                "개발 DB에 기존 활성 관리자가 있으면 '마지막 관리자' 판정이 달라져 건너뜀");
+        assertNoActiveAdmin();
         User admin = saveUser(Role.ADMIN);
 
         withdraw(admin.getId(), bearer(admin, Role.ADMIN), PASSWORD)
@@ -229,8 +227,7 @@ class WithdrawFlowDbTest {
     @Test
     @DisplayName("관리자 둘이 CredentialService.withdraw(트랜잭션 밖)로 동시에 본인 탈퇴해도 하나만 성공하고 하나는 409(u016)이다")
     void concurrentAdminSelfWithdrawal_keepsOneAdmin() throws Exception {
-        Assumptions.assumeFalse(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN),
-                "개발 DB에 기존 활성 관리자가 있으면 '마지막 관리자' 판정이 달라져 건너뜀");
+        assertNoActiveAdmin();
         for (int i = 0; i < 10; i++) {
             User a = saveUser(Role.ADMIN);
             User b = saveUser(Role.ADMIN);
@@ -280,5 +277,10 @@ class WithdrawFlowDbTest {
             pool.shutdownNow();
         }
         return results;
+    }
+
+    // '마지막 관리자' 판정은 다른 활성 관리자가 없어야 성립한다. 남아 있으면 다른 테스트가 정리하지 않은 것이므로 건너뛰지 않고 실패시킨다
+    private void assertNoActiveAdmin() {
+        assertThat(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN)).as("다른 테스트가 남긴 활성 관리자").isFalse();
     }
 }

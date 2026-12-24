@@ -16,7 +16,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 실제 로컬 Redis 통합 테스트. Redis가 없으면 건너뛴다(CI에서는 실패). 만든 토큰은 consume으로 지우거나 짧은 TTL로 사라진다. */
+/** 테스트 전용 Redis 컨테이너로 확인하는 통합 테스트. 만든 토큰은 consume으로 지우거나 짧은 TTL로 사라진다. */
 class EmailVerificationTokenRepositoryRedisTest {
 
     static JedisConnectionFactory factory;
@@ -25,7 +25,7 @@ class EmailVerificationTokenRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = RedisTestSupport.connectOrSkip();
+        factory = RedisTestSupport.connect();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
     }

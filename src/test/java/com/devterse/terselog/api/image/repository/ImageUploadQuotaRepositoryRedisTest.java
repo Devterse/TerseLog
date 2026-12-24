@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 실제 로컬 Redis 통합 테스트(Lua 스크립트 검증). Redis가 없으면 건너뛴다(CI에서는 실패). 임의의 큰 userId 키만 쓰고 끝나면 지운다. */
+/** 테스트 전용 Redis 컨테이너로 확인하는 통합 테스트(Lua 스크립트 검증). 임의의 큰 userId 키만 쓰고 끝나면 지운다. */
 class ImageUploadQuotaRepositoryRedisTest {
 
     static final long MAX_COUNT = 5;
@@ -28,7 +28,7 @@ class ImageUploadQuotaRepositoryRedisTest {
 
     @BeforeAll
     static void connect() {
-        factory = RedisTestSupport.connectOrSkip();
+        factory = RedisTestSupport.connect();
         template = new StringRedisTemplate(factory);
         template.afterPropertiesSet();
     }

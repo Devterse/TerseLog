@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 미인증 회원 정리를 실제 MariaDB로 확인한다(전체 컨텍스트, 로컬 MariaDB·Redis 필요).
+ * 미인증 회원 정리를 실제 MariaDB로 확인한다(전체 컨텍스트, 테스트 전용 MariaDB·Redis 필요).
  * 정리 작업이 회원마다 자기 트랜잭션을 쓰므로 테스트 트랜잭션을 걸지 않고, 만든 회원은 끝나고 지운다.
  * 보존 기간은 기본값 7일이고, 가입 시각(create_at)은 SQL로 직접 옮긴다.
  */

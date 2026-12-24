@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** API 문서(springdoc)가 만들어지는지 확인한다. 전체 컨텍스트를 띄우므로 로컬 MariaDB·Redis가 필요하다. */
+/** API 문서(springdoc)가 만들어지는지 확인한다. 전체 컨텍스트를 띄우므로 테스트 전용 MariaDB·Redis가 필요하다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class OpenApiDocsDbTest {

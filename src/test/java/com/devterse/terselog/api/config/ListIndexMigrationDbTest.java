@@ -12,7 +12,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** V2__list_indexes.sql 결과 확인. 로컬 MariaDB가 필요하다(Flyway 적용된 DB). */
+/** V2__list_indexes.sql 결과 확인. 테스트 전용 MariaDB가 필요하다(Flyway 적용된 DB). */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @org.springframework.context.annotation.Import({com.devterse.terselog.api.config.QueryDslConfig.class, com.devterse.terselog.api.config.JpaAuditingConfig.class})

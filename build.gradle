@@ -63,10 +63,15 @@ dependencies {
     // Boot 4부터 테스트 슬라이스(@DataJpaTest, @AutoConfigureMockMvc) 자동 구성이 모듈별 starter로 나뉘었다
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    // 로그인한 회원을 토큰 없이 흉내 낸다(EndpointAccessDbTest)
+    testImplementation 'org.springframework.security:spring-security-test'
+    // 테스트 전용 MariaDB·Redis 컨테이너(support.TestContainers). 버전은 Boot가 관리한다. testcontainers-mariadb 모듈은 쓰지 않는다
+    // (자체 my.cnf로 버퍼 풀 16MB·max_allowed_packet 1MB 등을 덮어써 docker-compose.yml과 달라진다)
+    testImplementation 'org.testcontainers:testcontainers'
     // 패키지 의존 방향·순환을 테스트로 검사한다(ArchitectureTest, CLAUDE.md "패키지 구조 규칙")
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:2.1.0'
-    // API 문서(Swagger UI). 3.2.0이 Spring Boot 4.1 대응 버전이다(3.2.1부터는 Boot 4.2 기준)
+    // API 문서(Swagger UI). 3.2.1부터 Spring Boot 4.2 기준이다
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
 
@@ -81,7 +86,7 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
     // 테스트 컨텍스트는 캐시에 남아 연결 풀을 계속 쥔다(Hikari 기본: 연결 10개를 미리 열어 유지). 컨텍스트가 15개쯤 쌓이면
-    // MariaDB max_connections(151, CI 서비스 컨테이너도 같음)를 넘어 다른 테스트가 Too many connections로 실패한다.
+    // MariaDB max_connections(151)를 넘어 다른 테스트가 Too many connections로 실패한다.
     // 최대치(10)는 그대로 둬 동시성 테스트(PostConcurrencyDbTest 등 10스레드)는 그대로 돌고, 미리 여는 연결만 2개로 줄여
     // 쉬는 컨텍스트가 10초 뒤 여분 연결을 돌려주게 한다(테스트 실행에만 적용, 운영 설정은 그대로)
     systemProperty 'spring.datasource.hikari.minimum-idle', '2'
