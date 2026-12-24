@@ -1,0 +1,18 @@
+# 빌드 컨텍스트는 허용 목록으로 둔다: 이미지 빌드에 필요한 파일만 넣고 나머지(.env, perf/, .git, build/, uploads/, IDE 파일 등)는 모두 뺀다.
+# 새 빌드 입력 파일(예: gradle.properties)을 추가하면 여기에도 ! 줄을 넣는다.
+*
+!gradlew
+!gradle/wrapper/
+!build.gradle
+!settings.gradle
+!lombok.config
+!src/main/
+
+# 허용한 경로 안에 있어도 넣지 않는다(비밀값·로컬 산출물). 위 허용 줄보다 뒤에 있어야 적용된다
+**/.env
+**/.env.*
+**/local-secrets.properties
+**/.DS_Store
+**/build/
+**/.gradle/
+**/uploads/

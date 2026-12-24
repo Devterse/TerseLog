@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 미인증 회원 정리, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID, 컨테이너 이미지 |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -40,6 +40,7 @@ docker compose ps          # 서비스가 healthy인지 확인
 ./gradlew bootRun          # 실행 (프로젝트 루트에서 실행해야 .env를 읽는다)
 ./gradlew clean            # Q클래스 포함 정리
 docker compose down        # 컨테이너 중지(데이터 유지). down -v는 DB·Redis 데이터까지 삭제
+docker build -t terselog:dev .   # 운영용 앱 이미지 빌드(테스트 제외, docs/environment.md "컨테이너 이미지")
 ```
 
 ## 패키지 구조

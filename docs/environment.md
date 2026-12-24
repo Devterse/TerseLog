@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId)의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -78,3 +78,20 @@
   - 응답이 이미 커밋된 뒤의 예외는 다시 던지므로 Tomcat 로그에 ID가 없다.
   - Tomcat이 필터 전에 거부하는 요청(잘못된 HTTP 등)과 관리 포트(Actuator)는 대상 밖이다.
   - `@Scheduled` 작업 로그에는 ID가 없다(스레드 이름으로 구분한다).
+
+## 컨테이너 이미지
+- 루트 `Dockerfile`(멀티 스테이지)로 운영 앱 이미지를 만든다: `docker build -t terselog:dev .`(BuildKit 필요, Docker Desktop·최신 Engine 기본).
+  - 빌드: `eclipse-temurin:25-jdk`에서 `./gradlew bootJar`(테스트 제외. 테스트는 CI가 돌린다). Gradle 배포본·의존성은 BuildKit 캐시 마운트(`/root/.gradle`)에 남아, 코드만 바뀌면 Gradle 단계가 약 5초다(첫 빌드 52초, 로컬 Mac 측정).
+  - 실행: `eclipse-temurin:25-jre`(Ubuntu). jar는 `-Djarmode=tools extract --layers --launcher`로 `dependencies`·`spring-boot-loader`·`snapshot-dependencies`·`application` 레이어로 풀어 복사한다(코드만 바뀌면 `application` 레이어 약 1.6MB만 바뀐다). 실행은 `org.springframework.boot.loader.launch.JarLauncher`.
+- 빌드 컨텍스트: `.dockerignore`는 허용 목록이다(`gradlew`, `gradle/wrapper/`, `build.gradle`, `settings.gradle`, `lombok.config`, `src/main/`만). `.env`·`perf/`·`.git`·`build/`·`uploads/`·`local-secrets.properties`는 들어가지 않는다. 새 빌드 입력 파일을 추가하면 `.dockerignore`에 `!` 줄을 넣는다.
+- 이미지에는 프로필·비밀값이 없다. `SPRING_PROFILES_ACTIVE=prod`와 접속 정보·비밀값은 compose가 환경변수로 준다("프로필"). 작업 디렉터리 `/app`에는 `.env`가 없으므로 prod가 아니어도 `.env`를 읽지 않는다.
+- 사용자: root가 아닌 `terselog`(UID·GID 10001, 빌드 인자 `APP_UID`로 바꿀 수 있다). 앱 파일은 root 소유(읽기 전용)이고, 업로드 폴더 `/app/uploads/images`(기본 `app.image.upload-dir`의 실행 위치 기준 경로)만 이 사용자가 쓸 수 있다. 볼륨을 붙일 때 호스트 디렉터리면 소유자를 10001로 맞춘다(이름 있는 볼륨은 이미지의 소유권을 처음에 복사한다).
+  - 업로드 볼륨은 업로드 경로 `/app/uploads/images`에 마운트한다. `APP_IMAGE_UPLOAD_DIR`를 다른 경로로 바꾸면 그 폴더는 이 사용자가 쓸 수 없어 업로드가 실패하므로, 바꿀 때는 마운트 경로를 같게 하고 소유자를 10001로 맞춘다.
+- JVM 옵션: `JAVA_TOOL_OPTIONS` 기본값 `-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError`. 같은 이름의 환경변수로 통째로 덮어쓴다(ENTRYPOINT가 exec 형식이라 셸 변수를 펼치지 않으므로 JVM이 직접 읽는 변수를 쓴다). 시작 로그에 `Picked up JAVA_TOOL_OPTIONS`가 찍힌다.
+  - 75%: JVM 기본(25%)은 1GB 컨테이너에서 힙 256MB라 작다. 나머지는 메타스페이스·스레드 스택·코드 캐시·direct 버퍼 몫이다. 컨테이너 메모리 제한이 없으면 호스트 메모리 기준이 되므로 compose에서 메모리 제한을 둔다.
+  - `ExitOnOutOfMemoryError`: OOM 뒤 일부 스레드만 죽은 채 떠 있지 않고 종료해 재시작 정책이 새로 띄운다.
+- 종료: ENTRYPOINT가 exec 형식이라 java가 PID 1로 SIGTERM을 직접 받고 graceful shutdown(Boot 기본, 최대 30초)을 한다. `docker stop`의 종료 코드는 143(SIGTERM으로 끝난 JVM의 정상 값)이고, 137(SIGKILL)이 아니다. compose의 `stop_grace_period`는 30초보다 길게 둔다(기본 10초면 요청이 남았을 때 graceful shutdown 도중 SIGKILL된다).
+- 관리 포트: 기본 `management.server.address=127.0.0.1`이면 컨테이너 안 루프백에서만 받아 호스트 publish로 닿지 않는다(확인: 연결이 바로 끊김). compose에서는 "Actuator(관리 포트)"대로 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0` + `127.0.0.1:8081:8081` publish로 연다(확인: 호스트 127.0.0.1에서 liveness 200, `env` 401, 앱 포트 `/actuator/health` 401).
+- 이미지에는 `curl`·`wget`이 없다(temurin jre 이미지 기본). 컨테이너 healthcheck에 쓰려면 이미지에 `curl`을 넣거나(약 11MB) 다른 방법을 정한다(compose 작업 때 결정).
+- 아키텍처: 빌드한 기계의 아키텍처로 만들어진다(Mac Apple Silicon이면 arm64). 서버가 amd64면 `docker build --platform linux/amd64 ...`로 빌드하거나 서버·CI에서 빌드한다(기반 이미지는 arm64·amd64 모두 있다).
+- CA 인증서: ENTRYPOINT가 기반 이미지의 `/__cacert_entrypoint.sh`를 덮어쓰므로 `USE_SYSTEM_CA_CERTS`(사용자 CA를 JVM 신뢰 저장소에 넣는 기능)는 동작하지 않는다. 사설 CA가 필요해지면 다시 검토한다.
