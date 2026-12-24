@@ -21,7 +21,7 @@
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
 ## 기술 스택
-- Spring Boot 4.2.1, Java 17(Gradle toolchain 고정. 기본 JDK가 23이어도 17로 빌드·테스트), Gradle 9.9.4 wrapper
+- Spring Boot 4.2.1, Java 25(Gradle toolchain 고정. 기본 JDK가 달라도 25로 빌드·테스트), Gradle 9.9.4 wrapper
 - Spring Security 7 + JWT(jjwt 0.13.0, 내부에서 Jackson 2 사용), STATELESS
 - Spring Data JPA(Hibernate 7) + QueryDSL(OpenFeign 포크 `io.github.openfeign.querydsl` 7.8.x, 패키지는 `com.querydsl` 그대로), MariaDB, p6spy(2.1.0)
 - Flyway(`spring-boot-starter-flyway` + `flyway-mysql`, Boot 관리 버전): 스키마 마이그레이션

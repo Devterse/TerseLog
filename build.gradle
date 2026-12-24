@@ -9,7 +9,7 @@ version = '0.0.1-SNAPSHOT'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 }
 
@@ -22,6 +22,8 @@ configurations {
     compileOnly {
         extendsFrom annotationProcessor
     }
+    // Mockito를 테스트 JVM 시작 에이전트로 붙인다(아래 test 태스크 -javaagent)
+    mockitoAgent
 }
 
 repositories {
@@ -60,6 +62,8 @@ dependencies {
     runtimeOnly 'org.mariadb.jdbc:mariadb-java-client'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // 버전은 Boot가 관리한다(spring-boot-starter-test가 쓰는 mockito-core와 같은 버전). jar 하나만 필요하다
+    mockitoAgent('org.mockito:mockito-core') { transitive = false }
     // Boot 4부터 테스트 슬라이스(@DataJpaTest, @AutoConfigureMockMvc) 자동 구성이 모듈별 starter로 나뉘었다
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
@@ -85,6 +89,10 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // JDK 21+는 실행 중 에이전트를 동적으로 붙이면 경고하고 앞으로 기본 차단한다(JEP 451). Mockito inline mock maker가
+    // 스스로 붙지 않도록 Mockito 공식 권장대로 시작 에이전트로 붙인다(경로는 실행 때 계산해 설정 단계에서 의존성을 풀지 않는다)
+    def mockitoAgentFiles = configurations.mockitoAgent   // 객체만 잡고 해석은 실행 때(configuration cache 호환)
+    jvmArgumentProviders.add({ ["-javaagent:${mockitoAgentFiles.singleFile}".toString()] } as CommandLineArgumentProvider)
     // 테스트 컨텍스트는 캐시에 남아 연결 풀을 계속 쥔다(Hikari 기본: 연결 10개를 미리 열어 유지). 컨텍스트가 15개쯤 쌓이면
     // MariaDB max_connections(151)를 넘어 다른 테스트가 Too many connections로 실패한다.
     // 최대치(10)는 그대로 둬 동시성 테스트(PostConcurrencyDbTest 등 10스레드)는 그대로 돌고, 미리 여는 연결만 2개로 줄여
