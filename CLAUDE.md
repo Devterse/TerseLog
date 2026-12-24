@@ -16,7 +16,7 @@
 | `docs/user.md` | 가입 횟수 제한, 미인증 회원 정리, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트) |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
@@ -53,7 +53,8 @@ com.devterse.terselog
     ├── comment/  댓글·대댓글(parent 자기참조, 역방향 replies 컬렉션 없음)
     ├── image/    이미지 업로드·삭제·고아 정리(ImageStorage 인터페이스 + LocalImageStorage)
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
-    │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter), text(TextUtil)
+    │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter), text(TextUtil),
+    │             trace(TraceIdFilter, MdcTaskDecorator)
     └── config/   Security, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
@@ -142,6 +143,7 @@ com.devterse.terselog
 - 컨트롤러는 `ResponseEntity<ResponseDto<T>>`를 반환한다. 성공 응답은 `ResponseDto.of(XxxCode.YYY, data).toResponseEntity()` 또는 `ResponseDto.of(XxxCode.YYY).toResponseEntity()`로 만든다. HTTP 상태는 응답 코드의 httpStatus 한 곳에서만 나오게 하고, 컨트롤러가 `ResponseEntity.ok()`·`status()`로 직접 정하지 않는다(두 곳에서 정하면 본문 status와 어긋날 수 있다).
 - 등록 API(회원가입·게시판·게시글·댓글)는 201에 새 id를 `data`로 준다. 서비스의 수정·삭제는 `void`를 반환한다(컨트롤러가 쓰지 않는 응답 DTO를 만들지 않음).
 - 응답 코드는 도메인별 `XxxCode` enum(`CodeData` 구현: code, httpStatus, message)에 추가한다. 코드 접두사는 도메인별로 다르다(예: `p000`). `ch` 접두사(채팅, 2026-12-19 제거)는 재사용하지 않는다.
+- 모든 `ResponseDto`에는 `traceId`(요청 추적 ID, 응답 헤더 `X-Trace-Id`와 같은 값)가 붙는다. 생성자가 MDC에서 읽으므로 따로 채우지 않는다(상세 `docs/environment.md` "요청 추적 ID").
 - 페이지 응답은 `PageResponse<T>`(`content, page, size, totalElements, totalPages, first, last`, page는 요청 `PagingDto`와 같이 1부터)로 고정한다. 컨트롤러에서 `Page`를 그대로 반환하지 않는다(Spring Data가 PageImpl 직렬화 구조를 보장하지 않음).
 - API 응답의 모든 문자열은 "신뢰할 수 없는 원문"이다. 서버는 HTML을 정화·이스케이프하지 않고, XSS는 프론트가 렌더링할 때 막는다(게시글 본문은 마크다운 원문, `docs/post.md` "본문 형식과 XSS").
 
@@ -201,7 +203,7 @@ com.devterse.terselog
   - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`, image의 `ImageExceptionHandler`), 로그인 실패(`BadCredentialsException`)는 401(`a001`, auth의 `AuthExceptionHandler`)이다. 두 핸들러는 `@Order(HIGHEST_PRECEDENCE)`로 전역 핸들러보다 먼저 선택된다(common이 도메인 코드를 모르게 하기 위함). multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
   - multipart가 아닌 요청 본문(JSON 등)은 `app.request.max-body-size`(기본 1MB)로 제한한다. common의 `RequestBodySizeLimitFilter`(config의 `WebMvcConfig`가 등록)가 요청을 감싸 **본문을 읽을 때** 넘으면 `RequestBodyTooLargeException`을 던지고, `GlobalExceptionHandler`가 `HttpMessageNotReadableException`의 원인에서 찾아 413(`1006`)으로 응답한다(필터에서 바로 거부하지 않아 공통 응답 형식·CORS 헤더 유지). Content-Length가 넘으면 첫 읽기에서, chunked는 읽은 양이 넘는 순간 거부한다. multipart는 `spring.servlet.multipart.*`가 제한한다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
-  - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않아 Boot 기본 오류 본문(500, 상세 미노출)으로 나간다(`SecurityConfig`가 ERROR 디스패치를 허용).
+  - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않는다. `TraceIdFilter`가 잡아 같은 고정 문구로 로그(traceId 포함)를 남기고 500을 보내며, 본문은 Boot 기본 오류 본문(상세 미노출, 헤더 `X-Trace-Id` 있음)이다(`SecurityConfig`가 ERROR 디스패치를 허용).
 - 요청 DTO에는 Bean Validation을 걸고 컨트롤러 파라미터에 `@Valid`를 붙인다. 필드가 하나인 요청 DTO는 `@NoArgsConstructor(access = PROTECTED)` + 비final 필드로 둔다(인자 하나짜리 생성자만 있으면 Jackson이 본문 전체를 그 인자로 넘기는 위임 생성자로 볼 수 있다. 예: `UserEdit`, `UserRoleUpdate`, `PasswordResetRequest`).
 - 요청 DTO의 `@Size`는 엔티티 컬럼 길이 상수(`Post.TITLE_MAX_LENGTH` 등)를 함께 쓴다. 이름·제목처럼 앞뒤 공백이 의미 없는 값은 DTO 생성자에서 `TextUtil.strip`(common.text, null 안전)으로 지운다(게시판 이름·설명, 게시글 제목). 도메인마다 private 헬퍼를 따로 만들지 않는다. 게시글 본문·댓글 내용은 들여쓰기가 의미 있을 수 있어 그대로 둔다.
 
@@ -246,6 +248,7 @@ com.devterse.terselog
 
 ### 로그
 - 로그는 `@Slf4j`로 남긴다(`System.out` 금지).
+- 로그 줄에는 요청 추적 ID(MDC `traceId`)가 찍힌다(`logging.pattern.correlation`). 비동기 작업은 `MdcTaskDecorator`(Boot 실행기·스케줄러에 자동 적용)로 ID가 이어지므로, 실행기를 직접 만들면 이 데코레이터를 붙인다.
 - 오류 로그에 요청 본문·사용자 입력을 남기지 않는다. 깨진 JSON은 고정 문구 + 원인 예외 클래스명만, DB 제약 위반은 제약 이름·SQL 오류 코드만 남긴다. 입력값이 그대로 찍히는 `org.hibernate.orm.jdbc.error` 로거는 끄고(`OFF`), `spring.mvc.log-resolved-exception=false`로 "Resolved [예외 메시지]" 로그도 끈다.
 - 메일 주소·토큰·비밀번호·관리자 설정값은 로그와 예외 메시지에 넣지 않는다(id만). 감사 로그도 아이디·이메일 대신 id를 쓴다. 비밀값을 담는 `@ConfigurationProperties`에는 Lombok `@ToString`·`@Data`와 `@Validated`를 쓰지 않는다(바인딩·검증 실패 메시지와 toString으로 값이 출력된다, 예: `AdminAccountProperties`).
 

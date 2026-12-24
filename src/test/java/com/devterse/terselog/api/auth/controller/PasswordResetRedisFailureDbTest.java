@@ -77,8 +77,13 @@ class PasswordResetRedisFailureDbTest {
         assertThat(unknown.getResponse().getStatus()).isEqualTo(200);
         String existingBody = existing.getResponse().getContentAsString();
         assertThat(existingBody).contains("\"a017\"");
-        assertThat(existingBody).isEqualTo(unknown.getResponse().getContentAsString());
+        // traceId는 요청마다 다르므로 빼고 비교한다(계정 존재 여부와 무관한 값)
+        assertThat(withoutTraceId(existingBody)).isEqualTo(withoutTraceId(unknown.getResponse().getContentAsString()));
         verify(tokenRepository).issue(anyLong(), anyInt(), anyString(), any(Duration.class));
         verify(mailSender, never()).send(any(org.springframework.mail.SimpleMailMessage.class));
+    }
+
+    private static String withoutTraceId(String body) {
+        return body.replaceAll(",?\"traceId\":\"[0-9a-f]{32}\"", "");
     }
 }

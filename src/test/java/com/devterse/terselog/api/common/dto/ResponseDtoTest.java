@@ -11,6 +11,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ResponseDtoTest {
 
+    @org.junit.jupiter.api.AfterEach
+    void clearMdc() {
+        org.slf4j.MDC.clear();
+    }
+
+    @Test
+    @DisplayName("MDC에 traceId가 있으면 응답의 traceId가 그 값이다")
+    void traceId_fromMdc() {
+        org.slf4j.MDC.put("traceId", "t-1");
+
+        assertThat(ResponseDto.of(OK).getTraceId()).isEqualTo("t-1");
+    }
+
+    @Test
+    @DisplayName("MDC에 traceId가 없으면(필터를 거치지 않은 경로) null이다")
+    void traceId_nullWithoutMdc() {
+        assertThat(ResponseDto.of(OK).getTraceId()).isNull();
+    }
+
     private static final CodeData OK = code("t200", HttpStatus.OK);
     private static final CodeData CREATED = code("t201", HttpStatus.CREATED);
 

@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트)의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId)의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -64,3 +64,17 @@
       url: http://127.0.0.1:8081/actuator/health
       actuator_base: http://127.0.0.1:8081/actuator
   ```
+
+## 요청 추적 ID(traceId)
+- 목적: 사용자가 오류 화면의 ID를 알려 주면 그 요청의 로그를 바로 찾는다. 분산 추적(Micrometer Tracing·OpenTelemetry)은 쓰지 않는다(호출할 다른 서비스가 없고, 서블릿 필터 + MDC면 의존성 추가가 없다).
+- 생성: `common.trace.TraceIdFilter`가 요청마다 **서버에서 새로** 만든다. 32자 소문자 hex(`ThreadLocalRandom` 128비트, W3C trace-id와 같은 형식이라 나중에 Tracing을 들여도 로그 열·응답 형식이 같다). 요청의 `X-Trace-Id` 헤더는 읽지 않는다(사용자 입력이 로그·응답에 들어가는 위조·로그 주입 방지). `UUID.randomUUID()`는 전역 `SecureRandom` 경합(약 0.4µs/op, 스레드 수와 무관)이 있어 쓰지 않는다.
+- 응답: 헤더 `X-Trace-Id`와 모든 `ResponseDto`의 `traceId` 필드(같은 값). `ResponseDto` 생성자가 MDC에서 읽으므로 컨트롤러·예외 핸들러·`SecurityErrorHandler`(401/403) 응답 모두에 붙는다. HTTP 요청 밖(단위 테스트 등)에서 만들면 `null`이다. CORS `exposedHeaders`에 넣어 브라우저 JS가 헤더를 읽을 수 있다(`SecurityConfig`).
+- 필터 순서: `WebMvcConfig`가 `FilterRegistrationBean`으로 `HIGHEST_PRECEDENCE`에 등록한다. Observation 필터(`HIGHEST_PRECEDENCE + 1`)·Security 체인(-100)보다 바깥이라 401/403·필터 단계 예외에도 ID가 있다. 등록 빈은 일반 빈을 주입받지 않는다(필터 등록 빈이 먼저 만들어지는 기동 순서, #44).
+- 로그: `logging.pattern.correlation=%correlationId{traceId(32)}`(모든 프로필). Boot 기본 패턴은 tracing 의존성이 없으면 MDC `traceId`를 찍지 않는다(`logging.expect-correlation-id`를 켜는 쪽이 없음). 32자 고정 폭이고, 요청 밖 로그(기동·스케줄 작업)는 같은 폭의 공백이다. 길이를 빼고 `%correlationId{traceId}`로 쓰면 기동이 실패한다.
+- 비동기 전파: `AsyncConfig`의 `TaskDecorator` 빈(`MdcTaskDecorator`)을 Boot가 `applicationTaskExecutor`(`@Async` 메일 발송, `EmailVerificationService`의 커밋 후 토큰 발급)와 스케줄러에 자동으로 붙인다. 제출 스레드의 MDC를 실행 스레드로 옮기고 끝나면 이전 MDC를 되돌린다(풀 스레드 누수 방지). 실행기를 직접 만들면 이 데코레이터를 붙인다.
+- 필터 단계 예외: JWT 필터 등에서 전파된 예외(DB 장애 등)는 `GlobalExceptionHandler`를 거치지 않는다. 그대로 두면 `TraceIdFilter`가 MDC를 지운 뒤 Tomcat이 오류 로그를 남겨 ID가 빠지므로, `TraceIdFilter`가 잡아 ID가 있는 상태로 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체로 남기고 `sendError(500)`을 보낸다. 응답 상태·본문(Boot 기본 오류 본문)은 이전과 같다. `Error`(OutOfMemoryError 등)는 잡지 않는다.
+- 한계:
+  - 필터 단계 500의 본문은 Boot 기본 형식이라 `traceId` 필드가 없다(헤더 `X-Trace-Id`에는 있다).
+  - 응답이 이미 커밋된 뒤의 예외는 다시 던지므로 Tomcat 로그에 ID가 없다.
+  - Tomcat이 필터 전에 거부하는 요청(잘못된 HTTP 등)과 관리 포트(Actuator)는 대상 밖이다.
+  - `@Scheduled` 작업 로그에는 ID가 없다(스레드 이름으로 구분한다).

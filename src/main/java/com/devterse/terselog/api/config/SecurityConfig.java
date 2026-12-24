@@ -6,6 +6,7 @@ import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
 import com.devterse.terselog.api.auth.security.SecurityErrorHandler;
+import com.devterse.terselog.api.common.trace.TraceIdFilter;
 import com.devterse.terselog.api.image.storage.LocalImageStorage;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -140,6 +141,9 @@ public class SecurityConfig {
 
         // 모든 헤더 허용
         config.setAllowedHeaders(List.of("*"));
+
+        // 브라우저 JS가 요청 추적 ID 헤더를 읽을 수 있게 노출한다(오류 화면에 표시)
+        config.setExposedHeaders(List.of(TraceIdFilter.HEADER));
         
         // credentials 허용
         config.setAllowCredentials(true);

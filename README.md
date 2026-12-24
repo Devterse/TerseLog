@@ -32,7 +32,7 @@
 
 게시글·댓글 응답에는 작성일(`createAt`)과 수정일(`updateAt`)이 UTC 기준 ISO 형식(`2026-12-14T10:00:00Z`)으로 들어 있습니다. 화면에서는 브라우저가 사용자 시간대(한국 시간 등)로 바꿔 보여 줍니다.
 
-모든 응답은 `ResponseDto` 형식(`success`, `status`, `code`, `message`, `data`)으로 감싸서 반환합니다. 인증이 필요한 요청은 `Authorization: Bearer {accessToken}` 헤더를 보냅니다.
+모든 응답은 `ResponseDto` 형식(`success`, `status`, `code`, `message`, `data`, `traceId`)으로 감싸서 반환합니다. `traceId`는 요청 추적 ID로 응답 헤더 `X-Trace-Id`와 같은 값이며(필터를 거치지 않으면 null), 오류를 신고할 때 이 값을 알려 주면 해당 요청의 로그를 찾을 수 있습니다. 인증이 필요한 요청은 `Authorization: Bearer {accessToken}` 헤더를 보냅니다.
 
 ### 인증 `/api/v1/auth`
 | Method | Path | 설명 | 권한 |

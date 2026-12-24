@@ -1,8 +1,10 @@
 package com.devterse.terselog.api.common.dto;
 
 import com.devterse.terselog.api.common.constant.CodeData;
+import com.devterse.terselog.api.common.trace.TraceIdFilter;
 import lombok.Getter;
 import lombok.ToString;
+import org.slf4j.MDC;
 import org.springframework.http.ResponseEntity;
 
 
@@ -15,6 +17,11 @@ public class ResponseDto<T> {
     private final String code;
     private final String message;
     private final T data;
+    /**
+     * 요청 추적 ID(응답 헤더 X-Trace-Id와 같은 값). HTTP 요청의 응답이면 항상 있다.
+     * 사용자가 오류를 신고할 때 이 값으로 그 요청의 로그를 찾는다.
+     */
+    private final String traceId;
 
     public ResponseDto(CodeData codeData, T data) {
         this.success = codeData.getHttpStatus().is2xxSuccessful();
@@ -22,6 +29,7 @@ public class ResponseDto<T> {
         this.code = codeData.getCode();
         this.message = codeData.getMessage();
         this.data = data;
+        this.traceId = MDC.get(TraceIdFilter.MDC_KEY);
     }
 
     public static <T> ResponseDto<T> of(CodeData codeData, T data) {
