@@ -1,0 +1,291 @@
+// 기능이 잘 되는지 화면에서 확인한다(횟수 제한을 푼 상태). 먼저: stack.sh build && stack.sh up
+const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin } = require('./lib');
+
+(async () => {
+  must(hasFront(), '프론트 빌드가 없음. FRONT_DIR을 지정해 stack.sh build부터 다시 한다');
+  await stack(['up', '-d', '--wait'], { RELAX: '1' });
+  const admin = (await login(ADMIN.username, ADMIN.password)).j.data.accessToken;
+  const board = await ok('POST', '/boards', admin, { name: '일반' + RUN, description: '확인용', writePermission: 'USER' });
+  const notice = await ok('POST', '/boards', admin, { name: '공지' + RUN, description: '관리자만', writePermission: 'ADMIN' });
+  const [a, b, c] = await Promise.all(['fa', 'fb', 'fc'].map((n) => makeUser(n)));
+  const post = (u, title, content = '본문') => ok('POST', `/boards/${board}/posts`, u.token, { title, content });
+  const br = await browser();
+  const width = (p) => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  const toast = async (p) => (await p.locator('[role=alert],[aria-live] span.flex-1').allInnerTexts()).join('/').replace(/\s+/g, ' ');
+
+  const account = async () => {
+    const p = await br.page();
+    const u = 'new_' + RUN; const mail = `new-${RUN}@example.com`;
+    await step('가입 → 메일 인증 → 로그인 → 새로고침 유지', async () => {
+      await p.goto(BLOG + '/signup');
+      const f = p.locator('form input');
+      const types = await f.evaluateAll((e) => e.map((x) => x.id + ':' + x.type));
+      for (const [i, t] of types.entries()) await f.nth(i).fill(/password$/.test(t) ? PW : /email/.test(t) ? mail : /nick/i.test(t) ? '새회원' + RUN : u);
+      await p.locator('form button[type=submit]').click();
+      const link = await mailLink(mail);
+      must((await login(u)).code === 'a022', '인증 전인데 로그인됨');
+      await p.goto(link);
+      await wait(800);
+      const confirm = p.locator('main').getByRole('button', { name: /인증/ });
+      if (await confirm.count()) await confirm.first().click();
+      await see(p, /완료/);
+      await uiLogin(p, u);
+      await p.reload();
+      await btn(p, '로그아웃').waitFor();
+    }, p);
+    await step('비밀번호 재설정 메일 → 새 비밀번호로만 로그인', async () => {
+      const q = await br.page();
+      await q.goto(BLOG + '/password-reset');
+      await q.locator('input[type=email]').fill(mail);
+      await q.locator('form button[type=submit]').click();
+      await q.goto(await mailLink(mail, 1));
+      const f = q.locator('input[type=password]');
+      await f.first().waitFor();
+      for (let i = 0; i < await f.count(); i++) await f.nth(i).fill('Changed-pass-2');
+      await q.locator('form button[type=submit]').click();
+      await q.waitForURL(/\/login/);
+      must((await login(u, 'Changed-pass-2')).s === 200, '새 비밀번호로 로그인 안 됨');
+      must((await login(u, PW)).s === 401, '옛 비밀번호로 로그인됨');
+    });
+    await step('설정: 닉네임·아이디 변경, 중복·틀린 비밀번호 안내', async () => {
+      const q = await br.page();
+      await uiLogin(q, c.username);
+      await q.goto(BLOG + '/settings');
+      await q.fill('#set-nickname', b.nickname);
+      await q.locator('#set-nickname').press('Enter');
+      await see(q, /이미 사용 중/);
+      await q.fill('#set-nickname', '바뀐' + RUN);
+      await q.locator('#set-nickname').press('Enter');
+      await see(q, /변경|수정|저장/);
+      await q.fill('#set-username', 'renamed_' + RUN);
+      await q.fill('#set-account-pw', 'wrong-pass-1');
+      await btn(q, '계정 정보 변경').click();
+      await see(q, /비밀번호가 올바르지/);
+      await q.fill('#set-account-pw', PW);
+      await btn(q, '계정 정보 변경').click();
+      await see(q, /계정 정보가 변경되었습니다/);
+      must((await login('renamed_' + RUN)).s === 200, '새 아이디로 로그인 안 됨');
+    });
+    await step('로그인하면 보던 화면으로, 외부 주소로 보내는 링크는 무시', async () => {
+      const id = await post(a, '돌아오기');
+      for (const [to, want] of [[`/posts/${id}`, `/posts/${id}`], ['https://example.com', null], ['//example.com', null], ['/\\example.com', null]]) {
+        const q = await br.page();
+        await q.goto(BLOG + '/login?redirect=' + encodeURIComponent(to));
+        await q.fill('#login-username', a.username);
+        await q.fill('#login-password', PW);
+        await q.locator('form button[type=submit]').click();
+        await btn(q, '로그아웃').waitFor();
+        await wait(500);
+        must(q.url().startsWith(BLOG) && (!want || q.url() === BLOG + want), `${to} → ${q.url()}`);
+        await q.context().close();
+      }
+    });
+    await step('탭 3개를 동시에 새로고침해도 로그인 유지', async () => {
+      const q = await br.page();
+      await uiLogin(q, a.username);
+      const tabs = await Promise.all([1, 2].map(() => q.context().newPage()));
+      await Promise.all([q, ...tabs].map((t) => t.goto(BLOG + '/')));
+      for (const t of [q, ...tabs]) await btn(t, '로그아웃').waitFor();
+    });
+  };
+
+  const posts = async () => {
+    const p = await br.page();
+    await uiLogin(p, a.username);
+    let id;
+    await step('글쓰기: 빈칸 안내, 서식 버튼, 이미지, 등록 연타해도 1개', async () => {
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await btn(p, '게시하기').click();
+      await see(p, '제목을 입력해주세요.');
+      await p.fill('#post-title', '화면글' + RUN);
+      for (const n of ['제목 (H2)', '굵게', '목록', '코드 블록']) { await p.locator('textarea').press('Control+End'); await btn(p, n).click(); await wait(80); }
+      await p.locator('textarea').press('Control+End');   // 커서가 코드 블록 안이면 이미지도 코드가 된다
+      await p.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png(40, 30) });
+      await p.waitForFunction(() => /!\[이미지\]\(http/.test(document.querySelector('textarea').value));
+      await btn(p, '게시하기').evaluate((e) => { e.click(); e.click(); e.click(); });
+      await p.waitForURL(/posts\/\d+$/);
+      id = +p.url().split('/').pop();
+      await p.locator('.prose img').waitFor();
+      must(await p.locator('.prose img').evaluate((i) => i.decode().then(() => i.naturalWidth)) === 40, '이미지가 안 열림');
+      must(await p.locator('.prose h2').count() && await p.locator('.prose pre').count(), '서식 없음');
+      const l = await ok('GET', `/boards/${board}/posts?keyValue=${encodeURIComponent('화면글' + RUN)}`);
+      must(l.totalElements === 1, `${l.totalElements}개 등록됨`);
+    }, p);
+    await step('글 수정·삭제, 남의 글에는 버튼 없음', async () => {
+      await p.getByRole('link', { name: '수정', exact: true }).click();
+      await p.locator('#post-title').waitFor();
+      await p.fill('#post-title', '고친글' + RUN);
+      await btn(p, '수정 완료').click();
+      await p.waitForURL(/posts\/\d+$/);
+      await see(p, '고친글' + RUN);
+      await btn(p, '삭제').click();
+      await p.waitForURL(new RegExp(`/boards/${board}$`));
+      must((await call('GET', '/posts/' + id)).s === 404, '안 지워짐');
+      await p.goto(`${BLOG}/posts/${await post(b, '남의글')}`);
+      await p.locator('h1').waitFor();
+      must(await p.getByRole('link', { name: '수정', exact: true }).count() === 0, '남의 글에 수정 버튼');
+    }, p);
+    await step('쓰던 글: 나가기 전에 묻고, 취소하면 내용 유지', async () => {
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await p.fill('#post-title', '쓰던 글');
+      p.accept = false; p.asked = [];
+      await p.getByRole('link', { name: 'TerseLog' }).first().click();
+      await wait(400);
+      must(p.asked.length === 1 && await p.inputValue('#post-title') === '쓰던 글', `물음 ${p.asked.length}번`);
+      p.accept = true;
+    }, p);
+    p.accept = true;
+    await step('공지 게시판: 회원은 주소로 직접 들어가도 못 씀', async () => {
+      await p.goto(`${BLOG}/boards/${notice}/write`);
+      await see(p, /글을 쓸 권한이 없습니다/);
+      must((await call('POST', `/boards/${notice}/posts`, a.token, { title: 'x', content: 'x' })).s === 403, 'API는 열림');
+    }, p);
+    await step('검색·정렬·페이지, 새로고침 유지, 없는 페이지는 마지막으로', async () => {
+      for (let i = 0; i < 12; i++) await post(b, `${i % 2 ? '짝' : '홀'}수글${i}`);
+      const box = p.getByLabel('검색어', { exact: true });
+      await p.goto(`${BLOG}/boards/${board}?page=2`);
+      await box.fill('홀수글');
+      await box.press('Enter');
+      await see(p, '홀수글0');
+      must(!/page=2/.test(p.url()), '검색했는데 2페이지에 남음');
+      await p.reload();
+      await see(p, '홀수글0');
+      must(!(await p.locator('section[aria-label="글 목록"]').innerText()).includes('짝수글'), '검색 결과가 섞임');
+      await p.goto(`${BLOG}/boards/${board}?page=999`);
+      await p.waitForURL(/page=2/);
+      for (const s of ['HITS', 'COMMENT']) { await p.goto(`${BLOG}/boards/${board}?sortType=${s}`); await see(p, /수글/); }
+    }, p);
+    await step('본문 스크립트가 실행되지 않음', async () => {
+      const x = await post(a, '<img src=x onerror=alert(1)>', '<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)> [y](https://example.com)');
+      p.asked = [];
+      await p.goto(`${BLOG}/posts/${x}`);
+      await p.locator('.prose a').first().waitFor();
+      await wait(400);
+      must(!p.asked.length, '스크립트가 실행됨');
+      must(await p.locator('.prose script, .prose [onerror], .prose a[href^="javascript"]').count() === 0, '위험한 태그가 남음');
+    }, p);
+    await step('휴대폰 폭(320·375)에서 화면이 옆으로 밀리지 않음', async () => {
+      const x = await post(a, 'W'.repeat(100), 'x'.repeat(300) + '\n\n`com.devterse.terselog.api.common.exception.GlobalExceptionHandler`\n\n|항목|설명|기본값|필수|비고|예시|\n|-|-|-|-|-|-|\n|spring.data.redis.timeout|연결 대기 시간|2000ms|아니오|운영에서 조정|500ms|\n\n```\n' + 'c'.repeat(300) + '\n```');
+      for (const w of [320, 375]) {
+        await p.setViewportSize({ width: w, height: 800 });
+        for (const u of [`/posts/${x}`, `/boards/${board}`, '/settings', '/']) {
+          await p.goto(BLOG + u);
+          await p.locator('main h1, main h2').first().waitFor();
+          await wait(200);
+          must(await width(p) <= 0, `${w}px ${u}: ${await width(p)}px 넘침`);
+        }
+      }
+      await p.setViewportSize({ width: 1100, height: 800 });
+    }, p);
+  };
+
+  const comments = async () => {
+    const p = await br.page();
+    await uiLogin(p, b.username);
+    const count = (n) => p.waitForFunction((x) => document.querySelector('#comments-heading span')?.innerText === x, String(n));
+    await step('댓글·답글: 등록(더블클릭), 수정, 삭제, 개수', async () => {
+      await p.goto(`${BLOG}/posts/${await post(a, '댓글글')}`);
+      await p.getByPlaceholder(/댓글 남기기/).fill('첫 댓글 <b>x</b>');
+      await btn(p, '등록').dblclick();
+      await count(1);
+      must(await p.locator('li b').count() === 0, '댓글 HTML이 태그로 처리됨');
+      await btn(p, '답글 달기').click();
+      await p.getByPlaceholder('답글을 입력하세요...').fill('첫 답글');
+      await btn(p, '답글 등록').dblclick();
+      await count(2);
+      await btn(p, '댓글 수정').click();
+      await p.getByLabel('댓글 수정', { exact: true }).and(p.locator('textarea')).fill('고친 댓글');
+      await btn(p, '저장').click();
+      await see(p, '고친 댓글');
+      await btn(p, '댓글 삭제').click();
+      await see(p, '삭제된 댓글');
+      await btn(p, '답글 삭제').click();
+      await see(p, /아직 등록된 댓글이 없습니다/);
+      await count(0);
+      must(!/오류/.test(await toast(p)), await toast(p));
+    }, p);
+    await step('답글 21개째도 바로 보임, 댓글 2페이지', async () => {
+      const x = await post(a, '많은댓글');
+      const parent = await ok('POST', `/posts/${x}/comments`, b.token, { content: '부모' });
+      for (let i = 0; i < 20; i++) await ok('POST', `/posts/${x}/comments`, b.token, { content: '답글' + i, parentId: parent });
+      await p.goto(`${BLOG}/posts/${x}`);
+      await btn(p, '답글 달기').click();
+      await p.getByPlaceholder('답글을 입력하세요...').fill('방금 쓴 답글');
+      await btn(p, '답글 등록').click();
+      await p.locator('li li').getByText('방금 쓴 답글').waitFor();
+    }, p);
+    await step('다른 곳에서 지워진 댓글에 답글: 안내하고 쓴 내용 유지', async () => {
+      const x = await post(a, '충돌');
+      const cm = await ok('POST', `/posts/${x}/comments`, b.token, { content: '곧 삭제' });
+      await p.goto(`${BLOG}/posts/${x}`);
+      await btn(p, '답글 달기').click();
+      await p.getByPlaceholder('답글을 입력하세요...').fill('늦은 답글');
+      await ok('DELETE', `/posts/${x}/comments/${cm}`, b.token);
+      await btn(p, '답글 등록').click();
+      await wait(800);
+      must(/오류/.test(await toast(p)), '안내 없음');
+      must(await p.getByPlaceholder('답글을 입력하세요...').inputValue() === '늦은 답글', '쓴 내용이 사라짐');
+    }, p);
+  };
+
+  const adminUi = async () => {
+    const p = await br.page();
+    await uiLogin(p, ADMIN.username, ADMIN.password);
+    await step('관리자: 회원 권한 주기·빼기, 자기 자신은 못 바꿈', async () => {
+      const t = await makeUser('ft');
+      await p.goto(BLOG + '/admin');
+      await p.getByRole('tab', { name: /회원/ }).click();
+      const row = (u) => p.locator('section[aria-label="회원 목록"] tbody tr').filter({ hasText: '@' + u });
+      await p.locator('section[aria-label="회원 목록"] tbody tr').first().waitFor();
+      const list = p.locator('section[aria-label="회원 목록"]');
+      const find = async (u) => {   // 회원이 많으면 다른 페이지에 있다
+        for (const dir of ['다음 페이지', '이전 페이지']) {
+          while (!(await row(u).count())) {
+            const go = list.getByRole('button', { name: dir });
+            if (!(await go.count()) || await go.isDisabled()) break;
+            await go.click();
+            await wait(500);
+          }
+        }
+      };
+      await find(t.username);
+      await row(t.username).getByRole('button', { name: 'ADMIN 부여' }).click();
+      await row(t.username).getByRole('button', { name: 'USER로 변경' }).waitFor();
+      must((await call('GET', '/users', t.token)).s === 200, '권한이 안 들어감');
+      await row(t.username).getByRole('button', { name: 'USER로 변경' }).click();
+      await row(t.username).getByRole('button', { name: 'ADMIN 부여' }).waitFor();
+      must((await call('GET', '/users', t.token)).s === 401, '권한을 뺐는데 옛 토큰이 통함');
+      await find(ADMIN.username);
+      must(await row(ADMIN.username).getByRole('button', { name: '탈퇴', exact: true }).isDisabled(), '자기 탈퇴 버튼이 열림');
+    }, p);
+    await step('관리자: 글 있는 게시판은 삭제 안 됨, 빈 게시판은 됨', async () => {
+      await post(a, '게시판삭제확인');
+      must((await call('DELETE', '/boards/' + board, admin)).code === 'b009', '글 있는 게시판이 지워짐');
+      const e = await ok('POST', '/boards', admin, { name: '빈' + RUN, description: 'x', writePermission: 'USER' });
+      must((await call('DELETE', '/boards/' + e, admin)).s === 200, '빈 게시판 삭제 실패');
+    });
+    await step('회원 화면: 관리자 메뉴 없음, 주소로 들어가도 막힘', async () => {
+      const q = await br.page();
+      await uiLogin(q, a.username);
+      must(await q.getByRole('link', { name: '관리자' }).count() === 0, '관리자 메뉴가 보임');
+      await q.goto(BLOG + '/admin');
+      await wait(600);
+      must(!/\/admin/.test(q.url()), '관리자 화면이 열림');
+    });
+    await step('탈퇴: 이름이 가려지고 다시 로그인할 수 없음', async () => {
+      const w = await makeUser('fw');
+      const x = await post(w, '탈퇴할 사람 글');
+      await ok('DELETE', '/users/' + w.id, w.token, { currentPassword: PW });
+      must((await login(w.username)).s === 401, '탈퇴했는데 로그인됨');
+      const q = await br.page();
+      await q.goto(`${BLOG}/posts/${x}`);
+      await see(q, '탈퇴한 회원');
+      must(!(await q.locator('main').innerText()).includes(w.nickname), '이름이 남음');
+    });
+  };
+
+  await Promise.all([account(), posts(), comments(), adminUi()]);
+  await step('화면 스크립트 오류와 서버 오류(5xx)가 없음', async () => must(!problems.js.length && !problems.http5xx.length, [...problems.js, ...problems.http5xx].join(', ')));
+  await br.close();
+  finish('features.json');
+})().catch((e) => { console.error('중단:', e.stack); process.exit(2); });
