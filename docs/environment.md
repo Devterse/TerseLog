@@ -23,6 +23,10 @@
 - `spring.datasource.hikari.data-source-properties.readOnlyPropagatesToServer=false`(공통, 모든 프로필): `@Transactional(readOnly = true)`에서 MariaDB Connector/J가 연결을 READ ONLY로 바꿨다 되돌리는 SET을 서버로 보내지 않는다. prod는 URL을 `SPRING_DATASOURCE_URL`로 통째로 받으므로 URL 옵션이 아니라 드라이버 속성으로 준다.
   - 이유: 기본값이면 readOnly 요청마다 SET 2번이 더해진다. 목록 1페이지 500건에서 SET(`Com_set_option`) 2000 → 1000(요청당 4 → 2), 처리량 1,641 → 1,990 req/s(+21%, VU 50, 3회 중앙값).
   - 대가: 서버 쪽 READ ONLY 강제가 사라져 readOnly 트랜잭션에서 실수로 쓰기 쿼리를 보내도 DB가 거부하지 않는다. Hibernate의 readOnly(플러시 안 함, 엔티티 변경 미반영)는 그대로다.
+- `spring.datasource.hikari.connection-timeout=5000`·`validation-timeout=2000`(공통, 모든 프로필): DB 연결을 최대 5초 기다리고 500(`2000`)으로 답한다. 연결 확인 시간은 연결 대기보다 짧아야 한다(HikariCP 문서).
+  - 이유: 기본값(30초)이면 DB가 꺼졌을 때 응답까지 30초가 걸려 프론트(15초)가 먼저 시간 초과로 끊고, 그동안 요청이 서버 스레드를 잡는다. 운영 compose로 확인한 최대 응답: DB 중지 30.0초 → 5.1초. DB를 다시 켜면 앱 재시작 없이 복구된다.
+  - 대가: DB가 살아 있어도 풀(기본 10개)이 바빠 5초 넘게 차례를 기다린 요청은 500이 된다. 목록 200건 동시 요청에서는 실패 없이 최대 0.44초였다.
+  - 남는 한계: 이 값은 연결을 **얻는** 시간만 제한한다. DB가 응답 없이 멈추면(프로세스 정지, 네트워크 단절) 그 순간 이미 연결을 쓰던 요청은 드라이버의 읽기 제한(`socketTimeout`, 기본 없음) 때문에 계속 기다린다(컨테이너 일시 정지로 재현: 5건 중 1건이 60초 넘게 대기, 나머지는 약 5~6초).
 
 ## Redis 접속 옵션
 - `spring.data.redis.timeout=1s`(읽기), `spring.data.redis.connect-timeout=1s`(연결, 기본은 Jedis 2s), `spring.data.redis.jedis.pool.max-active=32`·`max-idle=32`, `max-wait=200ms`(공통, 모든 프로필).

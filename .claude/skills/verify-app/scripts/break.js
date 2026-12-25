@@ -180,7 +180,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
   });
   await step('DB 꺼짐: 내부 정보 없는 오류로 답하고, 켜면 재시작 없이 복구', async () => {
     await stack(['stop', 'mariadb']); const rs = await times(5, () => call('GET', '/boards')); const body = rs.map((r) => r.buf?.toString() || '').join(' '); await stack(['up', '-d', '--wait', 'mariadb']);
-    must(rs.every((r) => r.s >= 500 && r.j?.traceId), 'traceId 있는 오류가 아님 ' + tally(rs)); must(!/SQL|jdbc|mariadb|Exception|org\.|com\./i.test(body), '내부 정보 노출 ' + body.slice(0, 200));
+    must(rs.every((r) => r.s >= 500 && r.j?.traceId), 'traceId 있는 오류가 아님 ' + tally(rs)); must(rs.every((r) => r.ms < 10000), `오류까지 ${Math.max(...rs.map((r) => r.ms))}ms(프론트는 15초만 기다린다)`); must(!/SQL|jdbc|mariadb|Exception|org\.|com\./i.test(body), '내부 정보 노출 ' + body.slice(0, 200));
     return `${tally(rs)} ${Math.max(...rs.map((r) => r.ms))}ms, 복구 ${await alive('DB')}ms`;
   });
   if (hasFront()) await step('화면: 서버가 죽었을 때 안내, 살아나면 다시 시도로 복구', async () => {
