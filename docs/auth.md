@@ -11,11 +11,15 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 ## Refresh Token
 - `RefreshTokenRepository.issue`가 256비트 토큰(Base64URL 43자, `OneTimeTokens.newToken`)을 만들어 원문은 쿠키로만 보내고, Redis에는 **SHA-256 해시(hex)만** 키로 쓴다(Redis가 유출돼도 Refresh 쿠키를 만들 수 없게). `refresh:{SHA-256(token) hex}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 해시를 넣는다(일괄 삭제·만료 멤버 정리는 멤버를 다시 해시하지 않고 그대로 키로 쓴다). 배포 전 변경이라 원문 키(옛 UUID 토큰)와의 호환은 두지 않는다(옛 쿠키는 401 `a007`·쿠키 삭제 후 재로그인, 옛 키는 TTL로 사라진다).
 - HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
-- 로테이션 때 `refresh:used:{SHA-256(token) hex}` → `"{userId}:{폐기 epochms}"`(TTL은 Refresh TTL)를 남긴다.
+- 로테이션 때 `refresh:used:{SHA-256(token) hex}` → `"{폐기 epochms}:{토큰 값}"`(토큰 값은 위 `refresh:` 키의 값 그대로, TTL은 Refresh TTL)를 남긴다.
   - 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015).
-  - grace 안이면 동시 갱신으로 보고 401(a007)만 주고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 먼저 성공한 탭의 새 쿠키를 지우지 않게).
-  - 폐기 표시(`refresh:used`)는 GETDEL과 **같은 Lua 실행 안에서** 남기고(`RefreshTokenRepository.rotateAndGetOwner`, 두 명령 사이나 검증 중에 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). 값 형식이 깨진 토큰은 Lua가 형식을 확인해 표시를 남기지 않고 401(a007)이다. 표시를 남긴 뒤의 회원 Set SREM 실패는 warn만 남기고 로테이션을 계속한다(예외로 나가면 표시가 지워지지 않아 grace 뒤 재시도가 재사용으로 판정된다). 스크립트 호출 자체가 Redis 오류로 실패하면(실행됐는데 응답만 잃었을 수 있다) 표시를 지우고 요청은 실패시킨다(fail-closed). 로그아웃은 표시 없이 GETDEL만 한다.
-- `/refresh`가 401이면(grace 안 동시 갱신 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
+  - grace 안이면 **새 토큰과 쿠키를 다시 발급한다**(200 `a008`). 갱신 응답이 오기 전에 새로고침하면 서버는 토큰을 바꿨는데 브라우저는 새 쿠키를 못 받아 옛 쿠키로 다시 오므로, 거부하면 로그인이 풀린다(왕복 300ms에서 실제 브라우저로 재현). 여러 탭의 동시 갱신도 모두 성공한다.
+    - 회원·버전·절대 만료를 첫 갱신과 똑같이 검증하고, 세션 시작 시각도 유지한다. 폐기 시각은 바꾸지 않아 다시 발급해도 grace가 늘어나지 않는다.
+    - 로그아웃한 세션이면 거부한다. 로그아웃(`RefreshTokenRepository.endSession`)이 `refresh:ended:{userId}:{세션 시작 epoch초}`(TTL은 grace)를 남기고, 재발급 전에 이를 확인한다. 응답을 못 받아 이미 폐기된 토큰으로 로그아웃해도 폐기 표시에서 세션을 찾아 남긴다. 비밀번호 변경·모든 기기 로그아웃·탈퇴는 버전 비교로 막힌다.
+    - 거부하면 401(`a007`)이고 **쿠키는 지우지 않는다**(늦게 도착한 응답이 다른 요청의 새 쿠키를 지우지 않게).
+    - 감수하는 점: 훔친 토큰을 폐기 후 10초 안에 쓰면 탈취로 잡지 못하고 새 토큰을 준다. 받지 못한 토큰은 Redis에 TTL까지 남지만 원문이 어디에도 없어 쓸 수 없다.
+  - 폐기 표시(`refresh:used`)는 GETDEL과 **같은 Lua 실행 안에서** 남기고(`RefreshTokenRepository.rotateAndGetOwner`, 두 명령 사이나 검증 중에 같은 쿠키로 온 동시 요청도 grace로 판정되게), 이후 회원·버전·절대 만료 검증이나 발급에 실패하면 지운다(이미 무효인 토큰이 grace 뒤에 다시 와도 전 세션을 끊지 않게). 값 형식이 깨진 토큰은 Lua가 형식을 확인해 표시를 남기지 않고 401(a007)이다. 표시를 남긴 뒤의 회원 Set SREM 실패는 warn만 남기고 로테이션을 계속한다(예외로 나가면 표시가 지워지지 않아 grace 뒤 재시도가 재사용으로 판정된다). 스크립트 호출 자체가 Redis 오류로 실패하면(실행됐는데 응답만 잃었을 수 있다) 표시를 지우고 요청은 실패시킨다(fail-closed). 로그아웃은 폐기 표시를 남기지 않고 GETDEL한다.
+- `/refresh`가 401이면(grace 안 재사용을 거부한 경우 제외) Refresh 쿠키 삭제 Set-Cookie를 함께 보낸다.
 - `app.jwt.refresh-absolute-max`(30d)가 지나면 401이고 새 토큰 TTL·쿠키 Max-Age는 절대 만료까지 남은 시간 이하로 줄인다.
 - 비밀번호 변경·회원 삭제 시 `SessionRevocationService.deleteRefreshTokensAfterCommit`으로 일괄 무효화하되, **커밋 후**(`TransactionSynchronization.afterCommit`) 실행한다(롤백 시 세션이 끊기지 않게). 커밋 후 일괄 삭제 등록은 이 메서드 하나만 쓴다.
   - 한계(DB 연결 점유): `afterCommit`은 DB 연결을 놓기 **전에** 실행된다(Hibernate 연결 해제 모드 HOLD: 트랜잭션 시작 때 잡은 연결을 완료 처리 뒤에 돌려준다). 그래서 Redis가 응답하지 않으면 커밋 직후 이 호출 1회가 최대 `spring.data.redis.timeout`(`docs/environment.md` "Redis 접속 옵션") 동안 연결을 쥔다. 커밋 후 시도 기록 초기화(비밀번호 재설정 확인)도 같다. 둘 다 인증·일회용 토큰이 필요한 드문 요청이라 그대로 두고, 공개 경로(가입의 인증 메일 발급)만 실행기로 넘긴다(아래 "가입 이메일 인증").

@@ -41,7 +41,7 @@ public class AuthController {
 
     //Refresh Token을 사용해 Access Token 갱신
     @PostMapping("/refresh")
-    @Operation(summary = "Access Token 갱신", description = "Refresh Token 쿠키로 새 토큰을 발급하고 기존 Refresh Token은 폐기한다(로테이션). 비밀번호가 바뀌었거나 최초 로그인 후 최대 유지 기간이 지났으면 401. 폐기된 토큰이 다시 쓰이면 그 회원의 모든 세션(Access Token 포함)을 무효화하고 401(a015). 401이면 Refresh 쿠키를 지우는 Set-Cookie를 함께 보낸다.")
+    @Operation(summary = "Access Token 갱신", description = "Refresh Token 쿠키로 새 토큰을 발급하고 기존 Refresh Token은 폐기한다(로테이션). 비밀번호가 바뀌었거나 최초 로그인 후 최대 유지 기간이 지났으면 401. 폐기 직후 짧은 시간(서버 설정) 안에 같은 토큰이 다시 오면 응답을 못 받은 것으로 보고 새로 발급하며(200), 그 뒤에 다시 쓰이면 그 회원의 모든 세션(Access Token 포함)을 무효화하고 401(a015). 401이면 Refresh 쿠키를 지우는 Set-Cookie를 함께 보낸다(폐기 직후의 재사용을 거부한 경우는 제외).")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<AuthResponse>> refreshToken(
             @Parameter(hidden = true) @CookieValue(value = AuthConstants.REFRESH_TOKEN, required = false) String refreshToken,

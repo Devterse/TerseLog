@@ -111,12 +111,19 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     const l = await login(victim.username); const old = cookieOf(l);
     const refresh = (ck) => raw('POST', '/api/v1/auth/refresh', { headers: { Cookie: ck } });
     const rs = await times(10, () => refresh(old)); no5xx(rs);
-    const win = rs.filter((r) => r.s === 200); must(win.length === 1, `성공 ${win.length}번`);
-    let cur = cookieOf(win[0]); const again = await refresh(cur); must(again.s === 200, '새 쿠키가 안 통함 ' + again.code); cur = cookieOf(again);
+    const win = rs.filter((r) => r.s === 200); must(win.length === 10, `성공 ${win.length}번(재사용 유예 안이라 모두 새 쿠키를 받아야 함)`);
+    let cur = cookieOf(win[0]); must(new Set(win.map(cookieOf)).size === 10, '같은 쿠키를 두 번 줌'); const again = await refresh(cur); must(again.s === 200, '새 쿠키가 안 통함 ' + again.code); cur = cookieOf(again);
     await wait(11000);   // 재사용 유예(app.jwt.refresh-reuse-grace=10s)를 넘긴다
     const theft = await refresh(old); must(theft.code === 'a015', '재사용을 못 잡음 ' + theft.code);
     must((await refresh(cur)).s === 401, '다른 세션이 살아 있음');
     must((await call('GET', '/users/me', again.j.data.accessToken)).s === 401, '옛 접근 토큰이 살아 있음');
+  });
+
+  await step('로그아웃한 직후 옛 쿠키로 갱신: 로그아웃한 세션이 살아나지 않음', async () => {
+    const send = (path, ck) => raw('POST', '/api/v1/auth' + path, { headers: { Cookie: ck } });
+    const old = cookieOf(await login(victim.username)); const r = await send('/refresh', old); must(r.s === 200, '갱신 실패 ' + r.code);
+    must((await send('/logout', cookieOf(r))).s === 200, '로그아웃 실패');
+    const x = await send('/refresh', old); must(x.s === 401 && x.code === 'a007', '로그아웃한 세션이 살아남 ' + x.s + ' ' + x.code);
   });
 
   console.log('\n# 3. 동시에 몰리기');
