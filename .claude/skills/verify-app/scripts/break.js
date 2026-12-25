@@ -190,6 +190,27 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     must(rs.every((r) => r.s >= 500 && r.j?.traceId), 'traceId 있는 오류가 아님 ' + tally(rs)); must(rs.every((r) => r.ms < 10000), `오류까지 ${Math.max(...rs.map((r) => r.ms))}ms(프론트는 15초만 기다린다)`); must(!/SQL|jdbc|mariadb|Exception|org\.|com\./i.test(body), '내부 정보 노출 ' + body.slice(0, 200));
     return `${tally(rs)} ${Math.max(...rs.map((r) => r.ms))}ms, 복구 ${await alive('DB')}ms`;
   });
+  await step('DB 멈춤(응답 없음): DB를 쓰던 요청도 프론트(15초)보다 먼저 오류로 끝나고, 풀리면 재시작 없이 복구', async () => {
+    // q "SQL": 컨테이너 안에서 앱 계정으로 SQL 실행(비밀번호는 명령 인자 대신 MYSQL_PWD). 잠금 세션이 글 행을 쥐고 있게 해서 수정 요청이 DB 연결을 쓰는 중(락 대기)에 멈추게 한다
+    const db = (script) => stack(['exec', '-T', 'mariadb', 'sh', '-c', `q() { MYSQL_PWD="$MARIADB_PASSWORD" mariadb -N -u"$MARIADB_USER" "$MARIADB_DATABASE" -e "$1"; }; ${script}`]);
+    const FRONT_MS = 15000; let holder, paused = false, using, fresh;
+    try {
+      holder = db(`q "START TRANSACTION; SELECT id FROM tb_post WHERE id=${pid} FOR UPDATE; SELECT SLEEP(60)"`).catch(() => {});
+      await wait(2000); const edit = call('PUT', '/posts/' + pid, a.token, { boardId: board, title: '멈춤', content: '멈춤' }); await wait(1000);
+      await stack(['pause', 'mariadb']); paused = true;
+      // 응답이 오지 않는 회귀여도 멈춤은 프론트 대기 시간에서 끝낸다
+      const got = await Promise.race([Promise.all([edit, times(3, () => call('GET', '/boards'))]), wait(FRONT_MS).then(() => null)]);
+      must(got, `DB 멈춤 ${FRONT_MS}ms 안에 응답이 오지 않음(프론트는 15초만 기다린다)`); [using, fresh] = got;
+    } finally {
+      if (paused) await stack(['unpause', 'mariadb']);
+      if (holder) { await db(`for i in $(q "SELECT id FROM information_schema.processlist WHERE info LIKE 'SELECT SLEEP(%'"); do q "KILL $i"; done`).catch(() => {}); await holder; }
+    }
+    const rs = [using, ...fresh]; const body = rs.map((r) => r.buf?.toString() || '').join(' '); const freshMax = Math.max(...fresh.map((r) => r.ms));
+    must(rs.every((r) => r.s >= 500 && r.j?.traceId), 'traceId 있는 오류가 아님 ' + tally(rs)); must(rs.every((r) => r.ms < FRONT_MS), `오류까지 ${Math.max(...rs.map((r) => r.ms))}ms(프론트는 15초만 기다린다)`); must(!/SQL|jdbc|mariadb|Exception|org\.|com\./i.test(body), '내부 정보 노출 ' + body.slice(0, 200));
+    // 연결을 쓰던 요청은 읽기 제한(약 10초)으로, 새 요청은 연결 대기(약 6초)로 끝난다. 수정이 더 늦어야 "연결 사용 중" 경로를 거친 것이다
+    must(using.ms >= 8000 && using.ms > freshMax, `수정 ${using.ms}ms가 연결 사용 중 경로가 아님(새 요청 최대 ${freshMax}ms)`);
+    return `DB를 쓰던 수정 ${using.s} ${using.ms}ms, 새 요청 ${tally(fresh)} 최대 ${freshMax}ms, 복구 ${await alive('DB')}ms`;
+  });
   if (hasFront()) await step('화면: 서버가 죽었을 때 안내, 살아나면 다시 시도로 복구', async () => {
     const br = await browser(); const p = await br.page(); await uiLogin(p, a.username);
     await stack(['kill', 'app']);   // 정상 종료가 아니라 강제 종료
