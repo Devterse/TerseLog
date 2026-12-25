@@ -417,18 +417,65 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("폐기 직후(grace 안) 같은 토큰이 다시 오면 a007만 응답하고 회원의 토큰을 일괄 삭제하지 않는다")
-    void refresh_reuseWithinGrace() {
+    @DisplayName("폐기 직후(grace 안) 같은 토큰이 다시 오면 세션 시작을 유지한 새 토큰과 쿠키를 다시 발급하고, 폐기 표시와 세션은 그대로 둔다")
+    void refresh_reuseWithinGrace_reissues() {
+        Instant start = secondsAgo(Duration.ofDays(1));
+        RefreshTokenOwner owner = new RefreshTokenOwner(1L, 5, start);
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("old"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minusSeconds(1))));
-
+                .willReturn(Optional.of(new RotatedToken(owner, Instant.now().minusSeconds(1))));
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
+        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThat(authService.refreshAccessToken("old", response)).isNotNull();
+
+        verify(refreshTokenRepository).issue(owner, Duration.ofDays(7));
+        assertThat(response.getHeaders("Set-Cookie")).singleElement().asString().contains("refreshToken=new");
+        verify(refreshTokenRepository, never()).deleteRotated(any());
+        verifyNoInteractions(sessionRevocationService);
+    }
+
+    @Test
+    @DisplayName("grace 안이라도 로그아웃한 세션이면 a007이고 발급하지 않으며 쿠키를 지우지 않는다")
+    void refresh_reuseWithinGrace_afterLogout() {
+        RefreshTokenOwner owner = new RefreshTokenOwner(1L, 0, secondsAgo(Duration.ofHours(1)));
+        given(refreshTokenRepository.isSessionEnded(owner)).willReturn(true);
+
+        assertGraceRejected(owner);
+
+        verifyNoInteractions(customUserDetailsService);
+    }
+
+    @Test
+    @DisplayName("grace 안이라도 버전이 다르면(비밀번호 변경·모든 기기 로그아웃) a007이고 발급하지 않는다")
+    void refresh_reuseWithinGrace_versionMismatch() {
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
+
+        assertGraceRejected(new RefreshTokenOwner(1L, 0, secondsAgo(Duration.ofHours(1))));
+    }
+
+    @Test
+    @DisplayName("grace 안이라도 절대 만료가 지났으면 a007이고 발급하지 않는다")
+    void refresh_reuseWithinGrace_absoluteExpired() {
+        given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
+
+        assertGraceRejected(new RefreshTokenOwner(1L, 0, secondsAgo(ABSOLUTE_MAX.plusSeconds(1))));
+    }
+
+    private void assertGraceRejected(RefreshTokenOwner owner) {
+        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.empty());
+        given(refreshTokenRepository.findRotated("old")).willReturn(Optional.of(new RotatedToken(owner, Instant.now())));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
         assertThatThrownBy(() -> authService.refreshAccessToken("old", response))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
-        verify(refreshTokenRepository, never()).deleteAllByUserId(any());
-        assertThat(response.getHeaders("Set-Cookie")).as("grace 안 동시 갱신은 쿠키를 지우지 않는다").isEmpty();
+        verify(refreshTokenRepository, never()).issue(any(), any());
+        verify(refreshTokenRepository, never()).deleteRotated(any());
+        verifyNoInteractions(sessionRevocationService);
+        assertThat(response.getHeaders("Set-Cookie")).as("다른 요청이 심은 새 쿠키를 지우지 않는다").isEmpty();
     }
 
     @Test
@@ -436,7 +483,7 @@ class AuthServiceTest {
     void refresh_reuseAfterGrace() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("old"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minus(GRACE).minusSeconds(1))));
+                .willReturn(Optional.of(new RotatedToken(new RefreshTokenOwner(1L, 0, Instant.now()), Instant.now().minus(GRACE).minusSeconds(1))));
 
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> {
@@ -447,22 +494,6 @@ class AuthServiceTest {
         verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
         verify(refreshTokenRepository, never()).issue(any(), any());
-    }
-
-    @Test
-    @DisplayName("grace 안의 재사용·모르는 토큰은 세션 무효화를 하지 않는다")
-    void refresh_noRevokeWithinGraceOrUnknown() {
-        given(refreshTokenRepository.rotateAndGetOwner(anyString(), any(), any())).willReturn(Optional.empty());
-        given(refreshTokenRepository.findRotated("recent"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now())));
-        given(refreshTokenRepository.findRotated("unknown")).willReturn(Optional.empty());
-
-        assertThatThrownBy(() -> authService.refreshAccessToken("recent", new MockHttpServletResponse()))
-                .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-        assertThatThrownBy(() -> authService.refreshAccessToken("unknown", new MockHttpServletResponse()))
-                .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-
-        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -477,7 +508,7 @@ class AuthServiceTest {
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(1));
         given(refreshTokenRepository.rotateAndGetOwner(eq("reused"), any(), any())).willReturn(Optional.empty());
         given(refreshTokenRepository.findRotated("reused"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now().minus(GRACE).minusSeconds(1))));
+                .willReturn(Optional.of(new RotatedToken(new RefreshTokenOwner(1L, 0, Instant.now()), Instant.now().minus(GRACE).minusSeconds(1))));
 
         for (String token : new String[]{null, "none", "old-version", "expired", "reused"}) {
             MockHttpServletResponse response = new MockHttpServletResponse();
@@ -514,24 +545,7 @@ class AuthServiceTest {
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
         verifyNoInteractions(customUserDetailsService);
         verify(refreshTokenRepository, never()).deleteAllByUserId(any());
-    }
-
-    @Test
-    @DisplayName("같은 refresh 토큰으로 바로 두 번 호출하면 두 번째는 REFRESH_TOKEN_INVALID(grace 안)")
-    void refresh_secondCallFails() {
-        given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any()))
-                .willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now()))).willReturn(Optional.empty());
-        given(refreshTokenRepository.findRotated("old"))
-                .willReturn(Optional.of(new RotatedToken(1L, Instant.now())));
-        given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
-        stubIssue();
-
-        authService.refreshAccessToken("old", new MockHttpServletResponse());
-
-        assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
-                .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
-        verify(refreshTokenRepository, times(1)).issue(any(), any());
+        verifyNoInteractions(sessionRevocationService);
     }
 
     @Test
@@ -543,13 +557,13 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("logout은 토큰을 폐기하되 재사용 표시는 남기지 않고, 쿠키를 삭제한다")
+    @DisplayName("logout은 토큰을 폐기하고 세션을 grace 동안 끝난 것으로 표시하며(재사용 표시는 없음), 쿠키를 삭제한다")
     void logout() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         authService.logout("tok", response);
 
-        verify(refreshTokenRepository).deleteAndGetOwner("tok");
+        verify(refreshTokenRepository).endSession("tok", GRACE);
         verify(refreshTokenRepository, never()).rotateAndGetOwner(any(), any(), any());
         List<String> cookies = response.getHeaders("Set-Cookie");
         assertThat(cookies).hasSize(1);

@@ -95,7 +95,10 @@ public class AuthService {
      * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL과 같은 Lua 실행 안에서 남기고, 이후 검증에 실패하면 지운다.
      * 최초 로그인 시각(세션 시작)은 로테이션해도 유지하고, {@code app.jwt.refresh-absolute-max}가 지나면 재로그인하게 한다.
      * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(Path {@code /api/v1/auth}).
-     * 단, grace 안의 재사용(동시 갱신)은 쿠키를 지우지 않는다. 먼저 성공한 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게 한다.
+     * <p>
+     * 표시된 토큰이 grace 안에 다시 오면 새 토큰을 또 발급한다. 갱신 응답이 오기 전에 새로고침하면 브라우저가 새 쿠키를 못 받아
+     * 옛 쿠키로 다시 오는데(여러 탭의 동시 갱신도 같다), 거부하면 로그인이 풀리기 때문이다. 회원·버전·절대 만료를 똑같이 검증하고,
+     * 로그아웃한 세션이면 거부한다. 이때의 401은 쿠키를 지우지 않는다(다른 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게).
      */
     public AuthResponse refreshAccessToken(String refreshToken, HttpServletResponse response) {
         Optional<AuthResponse> issued;
@@ -108,7 +111,7 @@ public class AuthService {
         return issued.orElseThrow(AuthException::refreshTokenInvalid);
     }
 
-    // 동시 갱신(grace 안 재사용)이면 빈 값. 그 외 거부는 AuthException
+    // grace 안 재사용인데 발급할 수 없으면 빈 값(쿠키를 지우지 않는 401). 그 외 거부는 AuthException
     private Optional<AuthResponse> rotate(String refreshToken, HttpServletResponse response) {
         if (refreshToken == null) {
             throw AuthException.refreshTokenInvalid();
@@ -131,12 +134,12 @@ public class AuthService {
             if (rotated.isEmpty()) {
                 throw AuthException.refreshTokenInvalid();
             }
-            // 폐기 직후(grace 안)의 재사용은 같은 쿠키로 동시에 갱신한 경우(여러 탭 등)로 보고 이 요청만 거부한다
+            // 폐기 직후(grace 안)의 재사용은 응답을 못 받았거나 동시에 갱신한 경우로 보고 다시 발급한다. 폐기 시각은 그대로라 grace가 늘어나지 않는다
             if (now.isBefore(rotated.get().rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
-                return Optional.empty();
+                return reissueWithinGrace(rotated.get().owner(), now, response);
             }
             // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
-            Long userId = rotated.get().userId();
+            Long userId = rotated.get().owner().userId();
             log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
             sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
             throw AuthException.refreshTokenReused();
@@ -150,6 +153,17 @@ public class AuthService {
             // grace 뒤에 다시 왔을 때 재사용으로 판단해 그 회원의 현재 세션까지 끊지 않게 한다
             clearRotatedMark(refreshToken, e);
             throw e;
+        }
+    }
+
+    private Optional<AuthResponse> reissueWithinGrace(RefreshTokenOwner owner, Instant now, HttpServletResponse response) {
+        if (refreshTokenRepository.isSessionEnded(owner)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(issueTokens(loadValidUser(owner, now), owner.sessionStartedAt(), response));
+        } catch (AuthException e) {
+            return Optional.empty();
         }
     }
 
@@ -183,10 +197,11 @@ public class AuthService {
     /**
      * 로그아웃: Refresh Token 폐기 및 쿠키 삭제.
      * 로그아웃한 토큰은 재사용 표시를 남기지 않는다(로그아웃과 동시에 다른 탭이 갱신해도 다른 기기 세션을 끊지 않게).
+     * 대신 세션을 끝난 것으로 grace 동안 표시해, 직전에 폐기된 토큰으로 다시 발급받지 못하게 한다.
      */
     public void logout(String refreshToken, HttpServletResponse response) {
         if (refreshToken != null) {
-            refreshTokenRepository.deleteAndGetOwner(refreshToken);
+            refreshTokenRepository.endSession(refreshToken, jwtProperties.getRefreshReuseGrace());
         }
         addRefreshCookieDeletion(response);
     }

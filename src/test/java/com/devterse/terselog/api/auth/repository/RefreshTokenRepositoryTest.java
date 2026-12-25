@@ -180,13 +180,14 @@ class RefreshTokenRepositoryTest {
     @Test
     @DisplayName("findRotated는 표시를 읽고, 없거나 형식이 틀리면 빈 값이다")
     void findRotated() {
-        given(valueOps.get("refresh:used:" + H_A)).willReturn("5:1700000123456");
+        given(valueOps.get("refresh:used:" + H_A)).willReturn("1700000123456:5:3:1700000000");
         given(valueOps.get("refresh:used:" + H_B)).willReturn(null);
-        given(valueOps.get("refresh:used:" + H_C)).willReturn("garbage");
+        given(valueOps.get("refresh:used:" + H_C)).willReturn("garbage", "5:1700000123456");
 
-        assertThat(repository.findRotated("a")).contains(new RotatedToken(5L, Instant.ofEpochMilli(1_700_000_123_456L)));
+        assertThat(repository.findRotated("a")).contains(new RotatedToken(new RefreshTokenOwner(5L, 3, START), Instant.ofEpochMilli(1_700_000_123_456L)));
         assertThat(repository.findRotated("b")).isEmpty();
         assertThat(repository.findRotated("c")).isEmpty();
+        assertThat(repository.findRotated("c")).as("소유 정보가 없는 옛 형식").isEmpty();
     }
 
     @Test

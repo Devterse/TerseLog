@@ -51,7 +51,48 @@ class RefreshTokenRepositoryRedisTest {
     @AfterEach
     void cleanUp() {
         usedTokens.forEach(hash -> template.delete("refresh:used:" + hash));
-        if (userId != null) repository.deleteAllByUserId(userId);
+        if (userId != null) {
+            repository.deleteAllByUserId(userId);
+            template.delete("refresh:ended:" + userId + ":1700000000");
+        }
+    }
+
+    @Test
+    @DisplayName("endSession: 토큰을 지우고 그 세션만 끝난 것으로 표시한다(TTL 있음, 재사용 표시는 남기지 않음)")
+    void endSession() {
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+
+        repository.endSession(t, Duration.ofSeconds(10));
+
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
+        assertThat(repository.findRotated(t)).isEmpty();
+        assertThat(repository.isSessionEnded(owner(userId))).isTrue();
+        assertThat(repository.isSessionEnded(new RefreshTokenOwner(userId, 2, START.plusSeconds(1)))).as("다른 기기 세션").isFalse();
+        assertThat(template.getExpire("refresh:ended:" + userId + ":1700000000")).isBetween(1L, 10L);
+    }
+
+    @Test
+    @DisplayName("endSession: 갱신 응답을 못 받아 이미 폐기된 토큰으로 로그아웃해도 그 세션을 끝난 것으로 표시한다")
+    void endSession_rotatedToken() {
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+        usedTokens.add(h(t));
+        repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5));
+
+        repository.endSession(t, Duration.ofSeconds(10));
+
+        assertThat(repository.isSessionEnded(owner(userId))).isTrue();
+    }
+
+    @Test
+    @DisplayName("endSession: 모르는 토큰이거나 표시 시간이 0이면 표시 없이 끝난다")
+    void endSession_unknownOrZeroTtl() {
+        String t = repository.issue(owner(userId), Duration.ofMinutes(10));
+
+        repository.endSession(token(), Duration.ofSeconds(10));
+        repository.endSession(t, Duration.ZERO);
+
+        assertThat(template.hasKey("refresh:" + h(t))).isFalse();
+        assertThat(repository.isSessionEnded(owner(userId))).isFalse();
     }
 
     private RefreshTokenOwner owner(Long id) {
@@ -201,7 +242,7 @@ class RefreshTokenRepositoryRedisTest {
     }
 
     @Test
-    @DisplayName("rotateAndGetOwner: 값을 반환하며 토큰 키·Set 멤버를 지우고 used 키에 userId:폐기ms를 TTL과 함께 남긴다")
+    @DisplayName("rotateAndGetOwner: 값을 반환하며 토큰 키·Set 멤버를 지우고 used 키에 폐기ms:토큰 값을 TTL과 함께 남긴다")
     void rotateAndGetOwner() {
         Instant at = Instant.ofEpochMilli(1_700_000_123_456L);
         String t = repository.issue(owner(userId), Duration.ofMinutes(10));
@@ -212,9 +253,9 @@ class RefreshTokenRepositoryRedisTest {
         assertThat(result).contains(owner(userId));
         assertThat(template.hasKey("refresh:" + h(t))).isFalse();
         assertThat(template.opsForSet().isMember("refresh:user:" + userId, h(t))).isFalse();
-        assertThat(template.opsForValue().get("refresh:used:" + h(t))).isEqualTo(userId + ":1700000123456");
+        assertThat(template.opsForValue().get("refresh:used:" + h(t))).isEqualTo("1700000123456:" + userId + ":2:1700000000");
         assertThat(template.getExpire("refresh:used:" + h(t))).isBetween(1L, 300L);
-        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, at));
+        assertThat(repository.findRotated(t)).contains(new RotatedToken(owner(userId), at));
     }
 
     @Test
@@ -250,8 +291,8 @@ class RefreshTokenRepositoryRedisTest {
         Optional<RefreshTokenOwner> result = repository.rotateAndGetOwner(t, Instant.ofEpochMilli(1_700_000_123_456L), Duration.ofMinutes(5));
 
         assertThat(result).contains(new RefreshTokenOwner(userId, 3, START));
-        // Lua가 값의 첫 구간을 그대로 쓰므로 표시는 "+{userId}:ms"이고, RotatedToken 파서도 같은 부호를 받아들인다
-        assertThat(repository.findRotated(t)).contains(new RotatedToken(userId, Instant.ofEpochMilli(1_700_000_123_456L)));
+        // Lua가 값을 그대로 표시에 붙이므로 "+" 부호가 남고, RotatedToken 파서도 같은 부호를 받아들인다
+        assertThat(repository.findRotated(t)).contains(new RotatedToken(new RefreshTokenOwner(userId, 3, START), Instant.ofEpochMilli(1_700_000_123_456L)));
     }
 
     @Test
@@ -315,7 +356,7 @@ class RefreshTokenRepositoryRedisTest {
     void deleteRotated() {
         String t = token();
         usedTokens.add(h(t));
-        template.opsForValue().set("refresh:used:" + h(t), userId + ":" + System.currentTimeMillis(), Duration.ofMinutes(5));
+        template.opsForValue().set("refresh:used:" + h(t), System.currentTimeMillis() + ":" + userId + ":2:1700000000", Duration.ofMinutes(5));
         assertThat(template.hasKey("refresh:used:" + h(t))).isTrue();
 
         repository.deleteRotated(t);

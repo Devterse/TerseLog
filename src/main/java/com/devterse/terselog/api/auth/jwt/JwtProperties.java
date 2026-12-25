@@ -21,7 +21,7 @@ public class JwtProperties {
     private final Duration refreshTtl;
     // 최초 로그인부터 로테이션을 이어 가도 세션을 유지할 수 있는 최대 기간
     private final Duration refreshAbsoluteMax;
-    // 로테이션 직후 이 시간 안의 재사용은 탈취가 아니라 동시 갱신(여러 탭 등)으로 보고 일괄 무효화하지 않는다
+    // 로테이션 직후 이 시간 안의 재사용은 탈취가 아니라 응답 유실·동시 갱신(빠른 새로고침, 여러 탭)으로 보고 새 토큰을 다시 발급한다
     private final Duration refreshReuseGrace;
 
     public JwtProperties(String secret, Duration accessTtl, Duration refreshTtl,

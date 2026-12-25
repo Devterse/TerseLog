@@ -31,7 +31,8 @@ public final class AuthConstants {
 
     // Redis Key Prefix
     public static final String REDIS_REFRESH_TOKEN_PREFIX = "refresh:";         // refresh:{SHA-256(token) hex} -> "{userId}:{tokenVersion}:{세션 시작 epoch초}"
-    public static final String REDIS_USED_REFRESH_TOKEN_PREFIX = "refresh:used:"; // refresh:used:{SHA-256(token) hex} -> "{userId}:{폐기 epoch밀리초}" (로테이션으로 폐기된 토큰, 재사용 탐지용)
+    public static final String REDIS_USED_REFRESH_TOKEN_PREFIX = "refresh:used:"; // refresh:used:{SHA-256(token) hex} -> "{폐기 epoch밀리초}:{토큰 값}" (로테이션으로 폐기된 토큰, 재사용 탐지·grace 안 재발급용)
+    public static final String REDIS_ENDED_SESSION_PREFIX = "refresh:ended:";   // refresh:ended:{userId}:{세션 시작 epoch초} -> "1" (로그아웃한 세션, TTL = app.jwt.refresh-reuse-grace)
     public static final String REDIS_USER_REFRESH_TOKENS_PREFIX = "refresh:user:"; // refresh:user:{userId} -> Set<SHA-256(token) hex>
     public static final String REDIS_LOGIN_FAILURE_USER_PREFIX = "login:fail:user:"; // login:fail:user:{userId}:ip:{ip} -> 로그인 시도 횟수
     public static final String REDIS_LOGIN_FAILURE_NAME_PREFIX = "login:fail:name:"; // login:fail:name:{정규화한 username}:ip:{ip} -> 없는 회원의 시도 횟수

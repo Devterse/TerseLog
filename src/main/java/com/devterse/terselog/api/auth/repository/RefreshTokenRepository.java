@@ -27,8 +27,10 @@ import java.util.stream.IntStream;
  *   <li>{@code refresh:user:{userId}} → 그 회원의 토큰 해시 집합. 비밀번호 변경·탈퇴 시 일괄 삭제용.
  *       TTL은 저장한 토큰의 TTL이 집합의 남은 TTL보다 길 때만 늘린다(줄이지 않는다). 절대 만료가 가까운 세션의 토큰은 TTL이 짧아
  *       최근 토큰이 가장 늦게 만료된다는 보장이 없으므로, 집합 TTL은 지금까지 저장한 토큰 중 가장 늦은 만료 이상으로 유지한다.</li>
- *   <li>{@code refresh:used:{SHA-256(token) hex}} → {@code "{userId}:{폐기 epoch밀리초}"}. 로테이션으로 폐기한 토큰 표시(재사용 탐지용, TTL은 Refresh TTL).
- *       GETDEL과 같은 Lua 실행 안에서 남기고({@link #rotateAndGetOwner}), 이후 검증에 실패하면 지운다.</li>
+ *   <li>{@code refresh:used:{SHA-256(token) hex}} → {@code "{폐기 epoch밀리초}:{폐기한 토큰의 값}"}. 로테이션으로 폐기한 토큰 표시
+ *       (재사용 탐지와 grace 안 재발급용, TTL은 Refresh TTL). GETDEL과 같은 Lua 실행 안에서 남기고({@link #rotateAndGetOwner}), 이후 검증에 실패하면 지운다.</li>
+ *   <li>{@code refresh:ended:{userId}:{세션 시작 epoch초}} → {@code "1"}. 로그아웃한 세션 표시(TTL은 grace). 로그아웃 직전에 폐기된 토큰으로
+ *       grace 안에 다시 발급받아 로그아웃한 세션이 살아나지 않게 한다({@link #endSession}).</li>
  * </ul>
  */
 @Slf4j
@@ -48,7 +50,7 @@ public class RefreshTokenRepository {
             """, Long.class);
 
     // 로테이션: 토큰 값을 GETDEL하고, 값이 RefreshTokenOwner 형식("{userId}:{tokenVersion}:{세션 시작 epoch초}", 부호 허용 정수 셋)이면
-    // 같은 실행 안에서 폐기 표시(refresh:used)를 남기고 값을 돌려준다. 표시 값은 RotatedToken 형식("{userId}:{폐기 epoch밀리초}")이다.
+    // 같은 실행 안에서 폐기 표시(refresh:used)를 남기고 값을 돌려준다. 표시 값은 RotatedToken 형식("{폐기 epoch밀리초}:{토큰 값}")이다.
     // 값이 없으면 nil, 형식이 깨졌으면 표시 없이 빈 문자열이다(Java에서 표시를 지우는 왕복과 그 실패 틈을 두지 않는다).
     // 두 명령 사이에 같은 토큰으로 온 동시 요청이 값도 표시도 못 보고 일반 401(쿠키 삭제)이 되는 틈을 없앤다
     private static final RedisScript<String> ROTATE_SCRIPT = new DefaultRedisScript<>("""
@@ -56,13 +58,14 @@ public class RefreshTokenRepository {
             if not value then
                 return nil
             end
-            local userId = string.match(value, '^([+-]?%d+):[+-]?%d+:[+-]?%d+$')
-            if not userId then
+            if not string.match(value, '^[+-]?%d+:[+-]?%d+:[+-]?%d+$') then
                 return ''
             end
-            redis.call('SET', KEYS[2], userId .. ':' .. ARGV[1], 'PX', ARGV[2])
+            redis.call('SET', KEYS[2], ARGV[1] .. ':' .. value, 'PX', ARGV[2])
             return value
             """, String.class);
+
+    private static final String ENDED_VALUE = "1";
 
     private final StringRedisTemplate redisTemplate;
 
@@ -93,17 +96,18 @@ public class RefreshTokenRepository {
         }
     }
 
-    /** 로테이션으로 폐기된 토큰의 소유 회원과 폐기 시각. 값({@code userId:rotatedAtEpochMilli})은 ROTATE_SCRIPT가 만든다 */
-    public record RotatedToken(Long userId, Instant rotatedAt) {
+    /** 로테이션으로 폐기된 토큰의 소유 정보와 폐기 시각. 값({@code rotatedAtEpochMilli:토큰 값})은 ROTATE_SCRIPT가 만든다 */
+    public record RotatedToken(RefreshTokenOwner owner, Instant rotatedAt) {
         private static final String SEPARATOR = ":";
 
         private static Optional<RotatedToken> parse(String value) {
-            String[] parts = value.split(SEPARATOR, -1);
+            String[] parts = value.split(SEPARATOR, 2);
             if (parts.length != 2) {
                 return Optional.empty();
             }
             try {
-                return Optional.of(new RotatedToken(Long.valueOf(parts[0]), Instant.ofEpochMilli(Long.parseLong(parts[1]))));
+                Instant rotatedAt = Instant.ofEpochMilli(Long.parseLong(parts[0]));
+                return RefreshTokenOwner.parse(parts[1]).map(owner -> new RotatedToken(owner, rotatedAt));
             } catch (NumberFormatException | DateTimeException e) {
                 return Optional.empty();
             }
@@ -149,8 +153,8 @@ public class RefreshTokenRepository {
 
     /**
      * 로테이션용 조회·삭제. {@link #deleteAndGetOwner}처럼 GETDEL로 한 요청만 값을 받고, 값이 있으면 같은 Lua 실행 안에서
-     * 폐기 표시({@code refresh:used:{토큰 해시}} → {@code "{userId}:{rotatedAt epoch밀리초}"}, TTL {@code usedTtl})를 남긴다.
-     * 같은 토큰이 다시 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다. TTL은 Refresh TTL과 같게 둔다
+     * 폐기 표시({@code refresh:used:{토큰 해시}} → {@code "{rotatedAt epoch밀리초}:{토큰 값}"}, TTL {@code usedTtl})를 남긴다.
+     * 같은 토큰이 grace 안에 다시 오면 재발급에, grace 뒤에 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다. TTL은 Refresh TTL과 같게 둔다
      * (그 뒤에는 원래 토큰도 만료됐을 시점이라 표시가 필요 없다).
      * 값의 형식이 맞지 않으면 표시를 남기지 않고 빈 값을 돌려준다(표시 없이 무효 처리하던 동작과 같게).
      * <p>
@@ -193,10 +197,28 @@ public class RefreshTokenRepository {
         redisTemplate.delete(usedKey(OneTimeTokens.sha256Hex(refreshToken)));
     }
 
-    /** 로테이션으로 폐기된 토큰이면 소유 회원과 폐기 시각. 표시가 없거나 형식이 맞지 않으면 빈 값 */
+    /** 로테이션으로 폐기된 토큰이면 소유 정보와 폐기 시각. 표시가 없거나 형식이 맞지 않으면 빈 값 */
     public Optional<RotatedToken> findRotated(String refreshToken) {
         return Optional.ofNullable(redisTemplate.opsForValue().get(usedKey(OneTimeTokens.sha256Hex(refreshToken))))
                 .flatMap(RotatedToken::parse);
+    }
+
+    /**
+     * 로그아웃: 토큰을 지우고, 그 세션을 {@code markTtl}(grace) 동안 끝난 세션으로 표시한다. 재사용 표시(refresh:used)는 남기지 않는다.
+     * 표시가 없으면 로그아웃 직전에 폐기된 토큰으로 grace 안에 다시 발급받을 수 있다.
+     * 갱신 응답을 못 받아 이미 폐기된 토큰으로 로그아웃해도 폐기 표시에서 세션을 찾아 같은 표시를 남긴다.
+     */
+    public void endSession(String refreshToken, Duration markTtl) {
+        Optional<RefreshTokenOwner> owner = deleteAndGetOwner(refreshToken)
+                .or(() -> findRotated(refreshToken).map(RotatedToken::owner));
+        if (markTtl.isPositive()) {
+            owner.ifPresent(o -> redisTemplate.opsForValue().set(endedKey(o), ENDED_VALUE, markTtl));
+        }
+    }
+
+    /** 로그아웃한 지 얼마 안 된({@link #endSession}의 {@code markTtl} 안) 세션인지 */
+    public boolean isSessionEnded(RefreshTokenOwner owner) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(endedKey(owner)));
     }
 
     //회원의 모든 Refresh Token 삭제 (비밀번호 변경, 회원 삭제, 비밀번호 변경 잠금, Refresh Token 재사용 탐지). DB 커밋 후(afterCommit)에 호출되며, 커밋과 삭제 사이에 발급된 토큰은 /refresh의 버전 비교로 막는다
@@ -240,6 +262,12 @@ public class RefreshTokenRepository {
 
     private String usedKey(String tokenHash) {
         return AuthConstants.REDIS_USED_REFRESH_TOKEN_PREFIX + tokenHash;
+    }
+
+    // 세션 시작은 로테이션해도 유지되므로 회원 + 세션 시작으로 세션을 구분한다. 같은 회원이 같은 초에 두 기기에서 로그인하면 겹치지만,
+    // 한쪽 로그아웃 뒤 grace 동안 다른 쪽의 재발급만 거부되고 정상 갱신은 영향이 없다
+    private String endedKey(RefreshTokenOwner owner) {
+        return AuthConstants.REDIS_ENDED_SESSION_PREFIX + owner.userId() + ":" + owner.sessionStartedAt().getEpochSecond();
     }
 
     private String userKey(Long userId) {
