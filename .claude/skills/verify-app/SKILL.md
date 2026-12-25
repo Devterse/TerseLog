@@ -35,6 +35,7 @@ $S/stack.sh down           # 정리(확인용 볼륨까지 삭제)
 
 - 종료 코드는 모두 통과 0, 실패 있음 1, 준비 단계에서 중단 2다. 실패 화면은 `$WORK/shots`, 결과는 `$WORK/features.json`·`break.json`에 남는다.
 - 다시 돌릴 때는 `up` 없이 같은 스크립트를 실행하면 된다. `up`은 데이터를 새로 만든다.
+- 직접 장애를 넣어 본 뒤에는 `up`으로 새로 만들고 `break.js`를 돌린다. 앞에서 남긴 오류 로그가 "처리 못 한 예외" 항목에 잡힌다.
 - 서버 안을 볼 때: `$S/stack.sh dc logs app`, `$S/stack.sh dc ps`. 받은 메일은 http://localhost:18025.
 - 클라우드 세션처럼 이미지 빌드가 외부에 못 나가면 jar로 대신 만들고 "주의"를 출력한다. 이때는 **운영 Dockerfile이 확인되지 않은 것**이므로 보고에 적는다. 이 방식은 JDK 25가 필요하다. **PC에서 이 주의가 나오면** 네트워크가 아니라 Dockerfile이 고장 난 것일 수 있으니 `$WORK/build.log`부터 본다.
 - 전체 확인이면 `./gradlew test --rerun`과 프론트 `npm test`도 돌린다(서로 자원을 뺏지 않게 위 스크립트와 겹치지 않는다).
