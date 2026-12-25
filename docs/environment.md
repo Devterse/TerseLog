@@ -26,7 +26,27 @@
 - `spring.datasource.hikari.connection-timeout=5000`·`validation-timeout=2000`(공통, 모든 프로필): DB 연결을 최대 5초 기다리고 500(`2000`)으로 답한다. 연결 확인 시간은 연결 대기보다 짧아야 한다(HikariCP 문서).
   - 이유: 기본값(30초)이면 DB가 꺼졌을 때 응답까지 30초가 걸려 프론트(15초)가 먼저 시간 초과로 끊고, 그동안 요청이 서버 스레드를 잡는다. 운영 compose로 확인한 최대 응답: DB 중지 30.0초 → 5.1초. DB를 다시 켜면 앱 재시작 없이 복구된다.
   - 대가: DB가 살아 있어도 풀(기본 10개)이 바빠 5초 넘게 차례를 기다린 요청은 500이 된다. 목록 200건 동시 요청에서는 실패 없이 최대 0.44초였다.
-  - 남는 한계: 이 값은 연결을 **얻는** 시간만 제한한다. DB가 응답 없이 멈추면(프로세스 정지, 네트워크 단절) 그 순간 이미 연결을 쓰던 요청은 드라이버의 읽기 제한(`socketTimeout`, 기본 없음) 때문에 계속 기다린다(컨테이너 일시 정지로 재현: 5건 중 1건이 60초 넘게 대기, 나머지는 약 5~6초).
+  - 이 값은 연결을 **얻는** 시간만 제한한다. 이미 연결을 쓰던 요청의 대기는 아래 `socketTimeout`이 제한한다. DB가 응답 없이 멈췄을 때(컨테이너 일시 정지) 새 요청은 5초가 아니라 약 6초(6.03~6.05초)에 500(`2000`)이 된다(연결 확인 2초 단위로 연결 대기를 넘긴다).
+- `spring.datasource.hikari.data-source-properties.socketTimeout=10000`(공통, 모든 프로필): MariaDB Connector/J(3.5.11)가 응답을 10초 넘게 기다리면 읽기를 끊는다(기본 0 = 무제한). prod는 URL을 환경변수로 받으므로 드라이버 속성으로 준다. Flyway도 같은 데이터소스를 쓰므로 마이그레이션 문장에도 적용된다.
+  - 이유: DB가 응답 없이 멈추면(프로세스 정지, 네트워크 단절) 그 순간 이미 연결을 쓰던 요청은 멈춘 시간 내내 기다리고, 그동안 요청 스레드와 DB 연결이 묶인다. 30초 일시 정지 재현에서 연결을 쓰던 요청이 32.3초 뒤에 응답했다(프론트는 15초만 기다린다). 이 설정에서는 10.1초(10.05~10.13초)에 500(`2000`, 공통 문구, 내부 정보 없음)으로 끝나고, Hikari가 그 연결을 버리며(`marked as broken because of SQLSTATE(08000)`), 정지가 풀리면 앱 재시작 없이 바로 복구된다. queryTimeout·`@Transactional(timeout)`은 서버 쪽 제한(`max_statement_time`)이라 서버가 멈추면 끊지 못한다(15초 정지 중 3초 제한이 16.8초에 끊김).
+  - 대가: 10초 넘게 걸리는 단일 문장은 실패한다. 측정한 최장 정상 문장은 게시글 10만 건에서 고아 이미지 정리의 본문 LIKE 전체 검색 0.92초(콜드), 마이그레이션은 `ALTER TABLE tb_post FORCE`(전체 재작성) 1.45초라 여유가 있다. 재작성 기준 약 70만 건부터 10초에 닿는다(선형 추정). MariaDB DDL은 트랜잭션이 아니므로 중간에 끊긴 마이그레이션은 Flyway 이력 정리(repair)가 필요할 수 있다.
+  - 고아 이미지 정리와 이미지 삭제 API의 사용 여부 확인(본문 LIKE 전체 검색)은 게시글 10만 건 0.92초라 약 110만 건부터 10초에 닿아 500이 된다(선형 추정).
+  - 10초 넘는 마이그레이션을 배포할 때만 그 기동에서 제한을 끈다. 운영 URL은 `compose.prod.yml`에 고정돼 있어 `.env.prod`로는 바꿀 수 없으므로 임시 override 파일을 쓴다("프록시와 실제 IP"의 확인 절차와 같은 방식, 서버의 `deploy/`에서 실행):
+    1. 임시 override 파일 `compose.long-migration.yml`을 만든다(저장소에 올리지 않는다). URL 옵션은 드라이버 속성보다 우선한다:
+       ```yaml
+       services:
+         app:
+           environment:
+             SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/${MARIADB_DATABASE:?}?socketTimeout=0
+       ```
+    2. "이미지 배포(CD)"대로 `TERSELOG_TAG`를 바꾸고 `pull app`한 뒤 `docker compose --env-file .env.prod -f compose.prod.yml -f compose.long-migration.yml up -d app`.
+    3. 마이그레이션이 끝나 app이 healthy가 되면 `docker compose --env-file .env.prod -f compose.prod.yml up -d app`(override 없이 다시 만들어 제한을 되돌린다)으로 되돌리고 `compose.long-migration.yml`을 지운다. override를 남겨 두지 않는다(남기면 평소 요청도 무제한 대기로 돌아간다).
+  - Flyway 잠금(`GET_LOCK(?,10)`)도 최대 10초라 다른 인스턴스가 잠금을 쥐고 있으면 기동이 실패할 수 있다. 운영은 앱 1개(옛 컨테이너를 멈춘 뒤 새로 띄움)라 경합이 없다.
+  - 남는 한계: 이 값은 클라이언트만 끊는다. 서버에서 10초 넘게 도는 SELECT는 끝까지 실행된다(행 락 대기는 아래 5초 제한으로 막는다).
+- `spring.datasource.hikari.data-source-properties.sessionVariables=innodb_lock_wait_timeout=5`(공통, 모든 프로필): 앱 연결의 행 락 대기를 5초로 둔다(서버 기본 50초). 연결을 만들 때 한 번만 SET하므로 요청당 DB 명령 수는 같다(게시판 목록 200건에서 `Com_set_option`·`Questions` 차이 동일).
+  - 이유: 락 대기는 `socketTimeout`보다 짧아야 한다(락 대기 5초 < `socketTimeout` 10초 < 프론트 15초). 기본 50초로 두면 10초 넘는 락 대기가 409(`1003`) 대신 연결 끊김 500(`2000`)이 되고(다른 세션이 행을 20초 쥐었을 때 10.05초에 500), 서버에는 버려진 문장이 `LOCK WAIT`으로 남는다. 5초면 같은 상황이 5.16초에 409(`1003`, `sqlErrorCode=1205`)로 끝나고 버려진 트랜잭션이 없다.
+  - 대가: 5초 넘는 락 경합은 409다(이전에는 50초까지 기다렸다). 평소 락 보유는 짧은 트랜잭션(밀리초)이라 5초 대기는 경합이 아니라 장애 신호다. 서버가 멈추면 락 타임아웃도 동작하지 않으므로 그때는 `socketTimeout`(약 10초, 500)이 끝낸다.
+  - 남는 한계: 줄인 것은 행 락(`innodb_lock_wait_timeout`)뿐이다. 메타데이터 락 대기(`lock_wait_timeout`, DDL과 겹친 문장)는 서버 기본값 그대로이므로 10초를 넘으면 `socketTimeout`의 500이 된다.
 
 ## Redis 접속 옵션
 - `spring.data.redis.timeout=1s`(읽기), `spring.data.redis.connect-timeout=1s`(연결, 기본은 Jedis 2s), `spring.data.redis.jedis.pool.max-active=32`·`max-idle=32`, `max-wait=200ms`(공통, 모든 프로필).
