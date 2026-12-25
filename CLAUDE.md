@@ -42,6 +42,7 @@ docker compose ps          # 서비스가 healthy인지 확인
 docker compose down        # 컨테이너 중지(데이터 유지). down -v는 DB·Redis 데이터까지 삭제
 docker build -t terselog:dev .   # 운영용 앱 이미지 빌드(테스트 제외, docs/environment.md "컨테이너 이미지")
 docker compose -p terselog-prodtest --env-file <임시 env> -f deploy/compose.prod.yml up -d   # 운영 compose 로컬 검증(docs/environment.md "운영 compose")
+.claude/skills/verify-app/scripts/stack.sh build && .claude/skills/verify-app/scripts/stack.sh up   # 확인용 서버(운영 compose + 프론트). 확인·망가뜨리기·정리까지는 /verify-app
 docker buildx build --platform linux/amd64,linux/arm64 -t terselog:multi .   # 운영과 같은 두 아키텍처 빌드 확인(CI image job이 하는 빌드, docs/environment.md "이미지 배포(CD)")
 ```
 
@@ -204,6 +205,7 @@ com.devterse.terselog
   - `@Valid` 검증 실패는 400 + `ValidationError` 목록으로 응답한다. 타입 변환 실패(`?page=abc`)는 내부 클래스명 대신 고정 메시지를 쓴다.
   - DB 제약 위반·낙관적 락 충돌(MariaDB 1020 포함)·데드락/락 획득 실패(`PessimisticLockingFailureException`)는 409(`1003`)로 응답한다. 1020 판별(`JpaSystemException`)은 `DataConflictLogs.isRecordChanged`를 `GlobalExceptionHandler`가 쓴다.
   - 업로드 크기 초과(`MaxUploadSizeExceededException`)는 413(`i012`, image의 `ImageExceptionHandler`), 로그인 실패(`BadCredentialsException`)는 401(`a001`, auth의 `AuthExceptionHandler`)이다. 두 핸들러는 `@Order(HIGHEST_PRECEDENCE)`로 전역 핸들러보다 먼저 선택된다(common이 도메인 코드를 모르게 하기 위함). multipart가 아닌 업로드 요청(`MultipartException`)은 400(`1000`)이다.
+  - 퍼센트 인코딩이 깨진 쿼리 문자열(`?keyValue=%zz`)은 400(`1000`)이다. Tomcat이 던지는 `InvalidParameterException`이라 MockMvc로는 재현되지 않고 실제 내장 서버로 확인한다(`MalformedQueryDbTest`).
   - multipart가 아닌 요청 본문(JSON 등)은 `app.request.max-body-size`(기본 1MB)로 제한한다. common의 `RequestBodySizeLimitFilter`(config의 `WebMvcConfig`가 등록)가 요청을 감싸 **본문을 읽을 때** 넘으면 `RequestBodyTooLargeException`을 던지고, `GlobalExceptionHandler`가 `HttpMessageNotReadableException`의 원인에서 찾아 413(`1006`)으로 응답한다(필터에서 바로 거부하지 않아 공통 응답 형식·CORS 헤더 유지). Content-Length가 넘으면 첫 읽기에서, chunked는 읽은 양이 넘는 순간 거부한다. multipart는 `spring.servlet.multipart.*`가 제한한다.
   - Spring MVC 4xx는 본문 status와 HTTP 상태를 맞춘다(404→`1002`, 405→`1004`, 415→`1005`, 그 외 4xx→400 `1000`). `Allow` 등 예외가 붙인 헤더는 유지한다.
   - 그 외 예외는 500으로 응답한다. 로그는 예외 메시지 대신 고정 문구 `[2000] 처리되지 않은 예외: {예외 클래스명}` + 예외 객체(스택)로 남긴다. 단, 필터 단계(JWT 필터 등)에서 전파된 예외는 `GlobalExceptionHandler`를 거치지 않는다. `TraceIdFilter`가 잡아 같은 고정 문구로 로그(traceId 포함)를 남기고 500을 보내며, 본문은 Boot 기본 오류 본문(상세 미노출, 헤더 `X-Trace-Id` 있음)이다(`SecurityConfig`가 ERROR 디스패치를 허용).
@@ -375,6 +377,7 @@ com.devterse.terselog
 
 - 흐름: `analyst → developer → (tester ∥ reviewer 병렬) → 수정 필요 시 developer로 돌아감(최대 2회)`
 - `/team-flow <요청>`으로 전체 흐름을 한 번에 실행한다(`.claude/skills/team-flow/SKILL.md`).
+- `/verify-app [기능 | 망가뜨리기]`로 백엔드와 프론트를 실제로 띄워 기능을 확인하고 일부러 망가뜨려 본다(`.claude/skills/verify-app/SKILL.md`). API·화면 이름·응답 코드·횟수 제한을 바꾸면 그 스크립트의 기대값도 같은 변경에서 고친다.
 - **판단 절차**: 원인 분석, "문제인가" 판단, 리뷰, 구조·의존 판단은 메인 세션과 모든 에이전트가 `.claude/analysis-procedure.md`를 따른다(규칙은 이 문서, 판단 방법은 그 문서). 결론(문제 있음/없음/조건부)을 먼저 말하고, "동작한다·흔하다·고치기 번거롭다"를 문제가 아니라는 근거로 쓰지 않는다.
 - **계획 전 전제 확인**: 작업 계획을 사용자에게 내거나 developer에게 넘기기 전에, 틀리면 계획이 바뀌는 전제(특히 라이브러리·프레임워크·DB가 실제로 어떻게 동작하는지)를 실행해서 확인하고 계획에 "전제와 확인 결과" 표를 넣는다. 계획을 바꾸는 전제가 미확인이면 계획을 내지 않는다(확인 불가·고비용만 이유와 대안을 적고 예외). 방법은 `.claude/analysis-procedure.md` P10, 3장 2.5단계.
 - **실수 기록**: 사용자가 실수를 지적하거나 스스로 실수를 발견하면, 같은 변경에서 `.claude/analysis-procedure.md` 6장 "실수 기록"에 한 줄(상황·원인·규칙·확인 방법)을 추가하고, 반복될 수 있는 유형이면 규칙으로 올린다. 계획·보고 전에는 그 표의 유형을 지금 작업에 대입해 본다.

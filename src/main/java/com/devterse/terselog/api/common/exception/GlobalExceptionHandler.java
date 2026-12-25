@@ -5,6 +5,7 @@ import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.common.dto.ValidationError;
 import com.devterse.terselog.api.common.web.RequestBodyTooLargeException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -76,6 +77,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<ResponseDto<Void>> handleMultipart(MultipartException ex) {
         log.warn("[{}] 업로드 요청을 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), ex.getMostSpecificCause().getClass().getSimpleName());
+        return toResponse(BAD_REQUEST);
+    }
+
+    //쿼리 문자열의 퍼센트 인코딩이 깨진 요청(?keyValue=%zz). Tomcat이 파라미터를 읽을 때 던지며 Spring 예외가 아니라 따로 받는다.
+    //예외 메시지에 입력값이 담기므로 고정 문구만 남긴다
+    @ExceptionHandler(InvalidParameterException.class)
+    public ResponseEntity<ResponseDto<Void>> handleInvalidParameter(InvalidParameterException ex) {
+        log.warn("[{}] 요청 파라미터를 읽을 수 없습니다: {}", BAD_REQUEST.getCode(), ex.getClass().getSimpleName());
         return toResponse(BAD_REQUEST);
     }
 

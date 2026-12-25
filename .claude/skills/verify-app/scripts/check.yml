@@ -1,0 +1,20 @@
+# 운영 compose 위에 겹치는 확인용 설정: 가짜 메일 서버와 프론트 화면만 더한다
+services:
+  app:
+    environment:
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_TRUST: mailpit   # 확인용 자체 서명 인증서
+  mailpit:
+    image: axllent/mailpit:v1.21
+    environment:
+      MP_SMTP_TLS_CERT: /certs/cert.pem
+      MP_SMTP_TLS_KEY: /certs/key.pem
+      MP_SMTP_REQUIRE_STARTTLS: "true"   # 운영 메일(587 STARTTLS + 인증)과 같은 조건
+      MP_SMTP_AUTH: "resend:${SPRING_MAIL_PASSWORD}"
+    volumes: ["${WORK}/mail:/certs:ro"]
+    ports: ["127.0.0.1:18025:8025"]
+  blog:
+    image: caddy:2
+    volumes:
+      - "${HERE}/Blogfile:/etc/caddy/Caddyfile:ro"
+      - "${WORK}/dist:/srv:ro"
+    ports: ["127.0.0.1:19443:443"]

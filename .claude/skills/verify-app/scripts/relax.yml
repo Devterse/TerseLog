@@ -1,0 +1,7 @@
+# 데이터를 많이 만드는 단계에서만 겹친다. 횟수 제한 자체는 break.js가 운영 기본값으로 되돌려 확인한다
+services:
+  app:
+    environment:
+      APP_USER_JOIN_RATE_LIMIT: 500
+      APP_POST_CREATE_RATE_LIMIT: 500
+      APP_COMMENT_CREATE_RATE_LIMIT: 500
