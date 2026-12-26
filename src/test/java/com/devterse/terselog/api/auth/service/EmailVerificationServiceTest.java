@@ -176,13 +176,14 @@ class EmailVerificationServiceTest {
     }
 
     @Test
-    @DisplayName("재발송 요청이 IP나 이메일 한도를 넘으면 a026(429)이고 회원을 조회하지 않는다")
+    @DisplayName("재발송 요청이 IP나 이메일 해시(앞뒤 공백 제거·소문자) 한도를 넘으면 a026(429)이고(이메일을 Redis 키에 평문으로 남기지 않는다) 회원을 조회하지 않는다")
     void resend_rateLimited() {
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(rateLimiter.tryAcquire(eq("emailverify:ip:" + IP), eq(10), any())).willReturn(true);
-        given(rateLimiter.tryAcquire(eq("emailverify:email:a@a.com"), eq(3), any())).willReturn(false);
+        // SHA-256("a@a.com")
+        given(rateLimiter.tryAcquire(eq("emailverify:email:7dcb0cd247aa94896e665c337696a7be18d387a78d6d55b4854b7ff7d5925042"), eq(3), any())).willReturn(false);
 
-        assertThatThrownBy(() -> service(true).resend("A@a.com", IP))
+        assertThatThrownBy(() -> service(true).resend(" A@a.com ", IP))
                 .isInstanceOfSatisfying(AuthException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.EMAIL_VERIFICATION_RATE_LIMITED));
         verifyNoInteractions(userRepository);

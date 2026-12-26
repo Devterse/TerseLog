@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
+import com.devterse.terselog.api.auth.repository.OneTimeTokens;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.user.entity.User;
@@ -19,7 +20,6 @@ import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Locale;
 import java.util.concurrent.Executor;
 
 /**
@@ -114,9 +114,8 @@ public class EmailVerificationService {
             throw AuthException.emailVerificationUnavailable();
         }
         String ip = ClientIp.normalize(clientIp);
-        String normalizedEmail = email.strip().toLowerCase(Locale.ROOT);
         if (!rateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
-                || !rateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_EMAIL_PREFIX + normalizedEmail,
+                || !rateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_EMAIL_PREFIX + OneTimeTokens.emailHash(email),
                 properties.emailRequestLimit(), properties.requestWindow())) {
             throw AuthException.emailVerificationRateLimited();
         }

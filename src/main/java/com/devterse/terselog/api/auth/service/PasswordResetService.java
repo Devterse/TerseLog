@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
+import com.devterse.terselog.api.auth.repository.OneTimeTokens;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
@@ -19,7 +20,6 @@ import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Locale;
 
 /**
  * 비밀번호 재설정(비밀번호를 잊은 회원). 자격 증명 관리라 auth에 둔다.
@@ -53,9 +53,8 @@ public class PasswordResetService {
             throw AuthException.passwordResetUnavailable();
         }
         String ip = ClientIp.normalize(clientIp);
-        String normalizedEmail = email.strip().toLowerCase(Locale.ROOT);
         if (!rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
-                || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + normalizedEmail,
+                || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + OneTimeTokens.emailHash(email),
                 properties.emailRequestLimit(), properties.requestWindow())) {
             throw AuthException.passwordResetRateLimited();
         }
