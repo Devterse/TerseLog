@@ -11,7 +11,7 @@ import org.springframework.http.HttpStatus;
 public enum AuthCode implements CodeData {
 
     LOGIN_SUCCESS("a000", HttpStatus.OK, "로그인이 성공적으로 완료되었습니다."),
-    LOGIN_FAILURE("a001", HttpStatus.UNAUTHORIZED, "로그인에 실패하였습니다. 사용자 정보를 확인하세요."),
+    LOGIN_FAILURE("a001", HttpStatus.UNAUTHORIZED, "로그인에 실패하였습니다. 이메일과 비밀번호를 확인하세요."),
     LOGOUT_SUCCESS("a002", HttpStatus.OK, "로그아웃이 성공적으로 완료되었습니다."),
     REFRESH_TOKEN_INVALID("a007", HttpStatus.UNAUTHORIZED, "Refresh Token이 유효하지 않습니다."),
     ACCESS_TOKEN_SUCCESS("a008", HttpStatus.OK, "Access Token 갱신 완료되었습니다."),

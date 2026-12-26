@@ -56,7 +56,7 @@ class PostRowLockDbTest {
     void setUp() {
         tx.executeWithoutResult(s -> {
             String u = UUID.randomUUID().toString().substring(0, 8);
-            User user = User.builder().username("l" + u).email(u + "@l.com").nickname("l" + u).password("pw").roles(Set.of(Role.USER)).build();
+            User user = User.builder().email(u + "@l.com").nickname("l" + u).password("pw").roles(Set.of(Role.USER)).build();
             em.persist(user);
             Board board = Board.builder().name("b").description("d").build();
             em.persist(board);

@@ -70,7 +70,7 @@ class CommentConcurrencyDbTest {
     void setUp() {
         tx.executeWithoutResult(s -> {
             String u = UUID.randomUUID().toString().substring(0, 8);
-            User user = User.builder().username("c" + u).email(u + "@c.com").nickname("c" + u).password("pw").roles(Set.of(Role.USER)).build();
+            User user = User.builder().email(u + "@c.com").nickname("c" + u).password("pw").roles(Set.of(Role.USER)).build();
             em.persist(user);
             Board board = Board.builder().name("b").description("d").build();
             em.persist(board);

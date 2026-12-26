@@ -28,10 +28,10 @@ public class JwtUtil {
     public record AccessTokenClaims(Long userId, int tokenVersion) {
     }
 
-    public String createAccessToken(Long userId, String username, Set<String> roles, int tokenVersion) {
+    public String createAccessToken(Long userId, Set<String> roles, int tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
-                .subject(username)
+                .subject(String.valueOf(userId))   // 이메일은 넣지 않는다(토큰은 누구나 디코드할 수 있다)
                 .claim(AuthConstants.USER_ID, userId)
                 .claim(AuthConstants.ROLES, roles)
                 .claim(AuthConstants.TOKEN_VERSION, tokenVersion)
@@ -42,7 +42,7 @@ public class JwtUtil {
     }
 
     /**
-     * 토큰을 검증하고 userId·tokenVersion 클레임을 반환한다. username은 변경될 수 있으므로 인증 식별자로 쓰지 않는다.
+     * 토큰을 검증하고 userId·tokenVersion 클레임을 반환한다. 이메일은 바뀔 수 있으므로 토큰에 넣지 않는다.
      * 서명 불일치, 만료, 형식 오류, exp·userId·tokenVersion 클레임 누락 시 JwtException 발생
      * (jjwt는 exp가 있을 때만 만료를 검사하므로, 서명키 유출 시 무기한 토큰이 통하지 않게 exp 누락도 거부한다)
      */

@@ -117,7 +117,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(anyString())).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(jwtUtil.createAccessToken(eq(1L), eq("alice"), eq(Set.of("USER")), eq(4))).willReturn("access");
+        given(jwtUtil.createAccessToken(eq(1L), eq(Set.of("USER")), eq(4))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -141,11 +141,11 @@ class AuthServiceTest {
         CustomUserDetails principal = user(0);
         String key = "login:fail:user:1:ip:" + IP;
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
+        given(userRepository.findIdByEmail("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(jwtUtil.createAccessToken(anyLong(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(anyLong(), any(), anyInt())).willReturn("access");
         stubIssue();
 
         authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse());
@@ -160,7 +160,7 @@ class AuthServiceTest {
         CustomUserDetails principal = unverifiedUser();
         String key = "login:fail:user:1:ip:" + IP;
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
+        given(userRepository.findIdByEmail("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
@@ -178,11 +178,11 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("회원이 없으면 정규화한 입력값+IP 키로 세고, 인증 실패 시 초기화·IP 되돌리기를 하지 않는다")
-    void login_unknownUser_usesNameKey() {
+    @DisplayName("회원이 없으면 입력한 이메일(공백 제거)의 해시+IP 키로 세고, 인증 실패 시 초기화·IP 되돌리기를 하지 않는다")
+    void login_unknownUser_usesEmailKey() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername(" Ghost ")).willReturn(Optional.empty());
-        given(loginAttemptRepository.tryAttempt("login:fail:name:ghost:ip:" + IP)).willReturn(true);
+        given(userRepository.findIdByEmail("Ghost")).willReturn(Optional.empty());
+        given(loginAttemptRepository.tryAttempt(AttemptLimitRepository.key(null, "ghost", IP))).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest(" Ghost ", "bad"), IP, new MockHttpServletResponse()))
@@ -197,7 +197,7 @@ class AuthServiceTest {
     @DisplayName("비밀번호가 틀리면 같은 예외를 그대로 던지고 초기화·IP 되돌리기를 하지 않는다")
     void login_badCredentials() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
+        given(userRepository.findIdByEmail("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(true);
         given(authenticationManager.authenticate(any())).willThrow(new BadCredentialsException("x"));
 
@@ -213,7 +213,7 @@ class AuthServiceTest {
     @DisplayName("회원 키가 잠겼으면 인증을 시도하지 않고 LOGIN_LOCKED(429)로 거부하며, 비교하지 않은 시도는 IP 합계에서 되돌린다")
     void login_userKeyLocked() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
+        given(userRepository.findIdByEmail("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt("login:fail:user:1:ip:" + IP)).willReturn(false);
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse()))
@@ -243,7 +243,7 @@ class AuthServiceTest {
         Instant start = secondsAgo(Duration.ofDays(1));
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 5, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
-        given(jwtUtil.createAccessToken(eq(1L), eq("alice"), eq(Set.of("USER")), eq(5))).willReturn("access");
+        given(jwtUtil.createAccessToken(eq(1L), eq(Set.of("USER")), eq(5))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -262,7 +262,7 @@ class AuthServiceTest {
         Instant start = secondsAgo(ABSOLUTE_MAX.minusHours(1));
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -287,7 +287,7 @@ class AuthServiceTest {
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
         InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -303,7 +303,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
                 InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -319,7 +319,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
                 InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -330,7 +330,7 @@ class AuthServiceTest {
     void refresh_success_keepsRotatedMark() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         stubIssue();
 
         authService.refreshAccessToken("old", new MockHttpServletResponse());
@@ -344,7 +344,7 @@ class AuthServiceTest {
     void refresh_saveFails_clearsMarkAndRethrows() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         RuntimeException redisDown = new RuntimeException("redis down");
         doThrow(redisDown).when(refreshTokenRepository).issue(any(), any());
 
@@ -391,7 +391,7 @@ class AuthServiceTest {
         AuthService service = new AuthService(jwtUtil, jwtProperties, customUserDetailsService, authenticationManager,
                 realRepository, loginAttemptRepository, userRepository, sessionRevocationService);
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         var result = service.refreshAccessToken("old", response);
@@ -425,7 +425,7 @@ class AuthServiceTest {
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(owner, Instant.now().minusSeconds(1))));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -526,7 +526,7 @@ class AuthServiceTest {
     void refresh_success_doesNotClearNewCookie() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), anyString(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -616,7 +616,7 @@ class AuthServiceTest {
     @DisplayName("Redis 장애로 회원 시도를 못 세면 로그인은 실패하고 비밀번호 검증·토큰 발급을 하지 않는다")
     void login_redisDown_userAttempt_failsClosed() {
         given(loginAttemptRepository.tryIpAttempt(IP)).willReturn(true);
-        given(userRepository.findIdByUsername("alice")).willReturn(Optional.of(idOnly(1L)));
+        given(userRepository.findIdByEmail("alice")).willReturn(Optional.of(idOnly(1L)));
         given(loginAttemptRepository.tryAttempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
         MockHttpServletResponse response = new MockHttpServletResponse();
 

@@ -38,7 +38,7 @@ class SessionRevocationServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = User.builder().username("alice").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        user = User.builder().email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
     }

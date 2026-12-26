@@ -61,20 +61,20 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 ## 로그인 잠금
 - `AttemptLimitRepository`(비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지).
 - 키는 클라이언트 IP를 포함한다.
-  - 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 아이디 변형을 한 키로 모음), 없는 회원 `login:fail:name:{strip+소문자 입력}:ip:{ip}`(한도 `app.login.max-failures`). 남의 아이디로 틀려도 공격자 IP에서만 잠긴다.
-  - 여러 아이디 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다.
+  - 있는 회원 `login:fail:user:{userId}:ip:{ip}`(DB collation이 같다고 보는 이메일 변형(대소문자 등)을 한 키로 모음), 없는 회원 `login:fail:email:{strip+소문자 이메일의 SHA-256}:ip:{ip}`(이메일을 Redis에 평문으로 남기지 않는다. 한도 `app.login.max-failures`). 남의 이메일로 틀려도 공격자 IP에서만 잠긴다.
+  - 여러 이메일 대입은 IP 전체 키 `login:fail:ip:{ip}`(한도 `app.login.ip-max-failures`)로 막는다.
 - 두 키 모두 비교 전에 세고(IP 먼저), 넘으면 429(`LOGIN_LOCKED`). 성공 시 회원 키는 초기화하고 IP 키는 이번 시도만 되돌린다(`undoIpAttempt`). 회원 키 잠금으로 비교 없이 거부한 시도도 IP 키에서 되돌린다.
 - IP는 컨트롤러가 `getRemoteAddr()`로 넘기고, 키에 넣을 때 `common.web.ClientIp.normalize`로 정규화한다(앞뒤 공백 제거, 비면 `unknown`. 가입·재설정·인증 메일 재발송 횟수 제한도 같은 도구를 쓴다).
-- 로그인 한 번의 회원 조회: 잠금 키용 id(`UserRepository.findIdByUsername`, id만) → 비밀번호 비교용 회원(`CustomUserDetailsService.loadUserByUsername`, roles 포함). 미인증 확인은 두 번째 결과를 쓴다. 한계(응답 시간): 없는 회원은 roles 조회가 없어 있는 회원만 쿼리가 한 번 더 나간다(1ms 미만 차이로 추정, 응답 시간은 bcrypt 비교가 지배적이고 두 경우 모두 비교한다).
+- 로그인 한 번의 회원 조회: 잠금 키용 id(`UserRepository.findIdByEmail`, id만) → 비밀번호 비교용 회원(`CustomUserDetailsService.loadUserByUsername`, roles 포함). 미인증 확인은 두 번째 결과를 쓴다. 한계(응답 시간): 없는 회원은 roles 조회가 없어 있는 회원만 쿼리가 한 번 더 나간다(1ms 미만 차이로 추정, 응답 시간은 bcrypt 비교가 지배적이고 두 경우 모두 비교한다).
 - TTL(`app.login.lock-duration`)은 회원 키는 허용된 시도마다 다시 걸고(잠긴 뒤 시도는 늘리지 않음), IP 키는 **고정 창**(키가 처음 생길 때 또는 TTL이 없을 때만)이다. IP 키를 시도마다 연장하면 NAT 뒤 사용자들의 시도가 이어지는 동안 합계가 만료되지 않아 그 IP 전체가 잠긴다.
-- 로그인 요청(`LoginRequest`)은 길이 상한만 검증한다.
+- 로그인은 이메일로 한다(별도 아이디 없음, 2026-12-26). 대소문자는 구분하지 않는다(DB collation). 로그인 요청(`LoginRequest`)은 이메일 앞뒤 공백을 지우고 길이 상한만 검증한다(형식이 틀려도 없는 회원과 같은 401).
 - Redis 장애 시 로그인은 실패한다(fail-closed, `CLAUDE.md` "Redis 장애 정책").
 - 한계: 여러 IP(IPv6 대역·봇넷)로 나눠 시도하는 분산 대입은 막지 못한다.
 
 ## 비밀번호 변경·계정 변경·탈퇴
-- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인 아이디·이메일, 본인 또는 ADMIN), 탈퇴(`DELETE /api/v1/users/{id}`, 본문 `currentPassword`, 본인 또는 ADMIN)는 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u006·u008·u009·u010·u013 유지). 탈퇴는 비밀번호 확인 뒤 user의 `UserService.deleteUser`(락·마지막 관리자·이벤트)를 트랜잭션 밖에서 부른다(`docs/user.md` "탈퇴").
-- 셋 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗거나 계정을 영구 익명화하지 못하게. 관리자가 타인의 계정을 바꾸거나 탈퇴시킬 때는 관리자 자신의 비밀번호).
-- 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다).
+- 비밀번호 변경(`PATCH /api/v1/users/{id}/password`, 본인만)과 계정 변경(`PATCH /api/v1/users/{id}/account`, 로그인에 쓰는 이메일, 본인 또는 ADMIN), 탈퇴(`DELETE /api/v1/users/{id}`, 본문 `currentPassword`, 본인 또는 ADMIN)는 auth의 `CredentialController`·`CredentialService`가 맡는다(자격 증명 관리, 응답 코드는 u004·u006·u008·u009·u010·u013 유지). 탈퇴는 비밀번호 확인 뒤 user의 `UserService.deleteUser`(락·마지막 관리자·이벤트)를 트랜잭션 밖에서 부른다(`docs/user.md` "탈퇴").
+- 셋 다 **요청한 사람(호출자)의 현재 비밀번호**를 확인한다(탈취한 Access Token만으로 이메일을 바꿔 계정을 빼앗거나 계정을 영구 익명화하지 못하게. 관리자가 타인의 계정을 바꾸거나 탈퇴시킬 때는 관리자 자신의 비밀번호).
+- 닉네임은 공개 프로필이라 user의 `PUT /api/v1/users/{id}`(`UserEdit`)에서 확인 없이 바꾼다. 계정 변경은 세션을 끊지 않는다(인증은 userId로 한다). 바꾼 뒤에는 새 이메일로만 로그인되고 인증 전에는 403(`a022`)이므로, 잘못 적었으면 로그인된 화면에서 다시 바꿔야 한다(로그아웃했으면 관리자가 같은 API로 바꿔 줘야 한다).
 - 비밀번호 변경·계정 변경도 탈퇴와 같이 **현재 비밀번호 확인(시도 기록 Redis, bcrypt 비교)을 트랜잭션 밖에서** 끝내고 변경만 트랜잭션(`TransactionOperations`)에서 한다(Redis 장애·bcrypt 동안 DB 연결을 쥐지 않게). 새 비밀번호 bcrypt 해시도 밖에서 만든다. 트랜잭션 안에서 회원을 다시 읽어, 확인에 쓴 회원과 `@Version`이 다르면(그 사이 다른 변경이 있었으면) 409(`1003`)로 거부한다(확인한 비밀번호가 이미 바뀌었을 수 있다). 다시 읽을 때 탈퇴했으면 404(`u003`).
   - 확인 순서: 권한(403 `a013`) → 호출자 활성(404 `u003`) → 현재 비밀번호(429 `u013` / 400 `u009`) → (트랜잭션) 호출자 재확인(404 `u003` / 409 `1003`) → 계정 변경은 대상 활성(404 `u003`) → 중복(409 `u008`).
 - 현재 비밀번호 확인은 로그인 잠금과 같은 Lua 방식·같은 한도로 센다(`pwchange:fail:user:{호출자 id}`, 비밀번호 변경·계정 변경·탈퇴 공용, 초과 시 429 `u013`).

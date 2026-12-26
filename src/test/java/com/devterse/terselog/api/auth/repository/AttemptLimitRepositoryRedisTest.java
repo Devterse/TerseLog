@@ -39,7 +39,7 @@ class AttemptLimitRepositoryRedisTest {
     @BeforeEach
     void setUp() {
         repository = new AttemptLimitRepository(template, MAX, Duration.ofMinutes(15), IP_MAX);
-        key = "login:fail:name:test-" + UUID.randomUUID();
+        key = "login:fail:email:test-" + UUID.randomUUID();
         ip = "test-ip-" + UUID.randomUUID();
     }
 

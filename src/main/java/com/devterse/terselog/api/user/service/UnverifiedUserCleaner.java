@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * 가입하고 이메일을 인증하지 않은 채 app.user.unverified-retention이 지난 회원을 지운다.
- * 남의 이메일·없는 이메일로 가입해 그 이메일·아이디·닉네임을 계속 선점하는 것을 막는다(가입 이메일 인증의 한계 보완).
+ * 남의 이메일·없는 이메일로 가입해 그 이메일·닉네임을 계속 선점하는 것을 막는다(가입 이메일 인증의 한계 보완).
  * <p>
  * 대상은 가입 뒤 한 번도 바뀌지 않은 미인증 회원뿐이다(조건은 UserRepositoryImpl.findAbandonedUnverifiedIds).
  * 미인증 회원은 로그인할 수 없어 글·댓글·이미지·Refresh Token이 없으므로 탈퇴(익명화) 대신 행을 지운다.

@@ -54,7 +54,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        user = User.builder().email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
     }
@@ -91,7 +91,7 @@ class UserServiceTest {
 
         // then
         assertThat(user.isDeleted()).isTrue();
-        assertThat(user.getUsername()).isEqualTo("deleted-1");
+        assertThat(user.getEmail()).isEqualTo("deleted-1");
         assertThat(user.getEmail()).isEqualTo("deleted-1");
         assertThat(user.getNickname()).isEqualTo("deleted-1");
         assertThat(user.getPassword()).isEmpty();
@@ -118,7 +118,7 @@ class UserServiceTest {
     }
 
     private User adminActor(long id) {
-        User actor = User.builder().username("admin" + id).email("a" + id + "@a.com").nickname("adm" + id).password("enc")
+        User actor = User.builder().email("a" + id + "@a.com").nickname("adm" + id).password("enc")
                 .roles(Set.of(Role.ADMIN)).build();
         ReflectionTestUtils.setField(actor, "id", id);
         return actor;
@@ -247,7 +247,7 @@ class UserServiceTest {
         // given
         given(passwordEncoder.encode("password1")).willReturn("enc");
         com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
-                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+                .email("n@a.com").nickname("nick").password("password1").build();
         org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
 
         // when
@@ -267,7 +267,7 @@ class UserServiceTest {
         // given
         org.mockito.BDDMockito.willThrow(UserException.joinRateLimited()).given(joinRateLimiter).check("203.0.113.1");
         com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
-                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+                .email("n@a.com").nickname("nick").password("password1").build();
 
         // when, then
         assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
@@ -282,7 +282,7 @@ class UserServiceTest {
         // given
         given(userRepository.existsByNickname("nick")).willReturn(true);
         com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
-                .username("newuser").email("n@a.com").nickname("nick").password("password1").build();
+                .email("n@a.com").nickname("nick").password("password1").build();
 
         // when, then
         assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
@@ -291,7 +291,7 @@ class UserServiceTest {
     }
 
     @Test
-    @DisplayName("본인은 닉네임을 수정할 수 있고 아이디·이메일은 바뀌지 않는다")
+    @DisplayName("본인은 닉네임을 수정할 수 있고 이메일은 바뀌지 않는다")
     void editUser_self() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         TestAuth.login(1L, Role.USER);
@@ -299,7 +299,7 @@ class UserServiceTest {
         userService.editUser(1L, edit());
 
         assertThat(user.getNickname()).isEqualTo("newnick");
-        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
         assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 

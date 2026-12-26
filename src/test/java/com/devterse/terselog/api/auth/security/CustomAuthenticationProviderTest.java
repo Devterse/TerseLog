@@ -40,7 +40,7 @@ class CustomAuthenticationProviderTest {
     }
 
     private CustomUserDetails details() {
-        return CustomUserDetails.builder().userId(1L).username("alice").password("REAL_HASH")
+        return CustomUserDetails.builder().userId(1L).email("alice").password("REAL_HASH")
                 .authorities(List.of(new SimpleGrantedAuthority("ROLE_USER"))).build();
     }
 

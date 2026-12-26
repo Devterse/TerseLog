@@ -14,7 +14,7 @@
 
 ## 프로필
 - 기본 = 로컬 개발(p6spy).
-- `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`, 선택 `ADMIN_USERNAME/EMAIL/NICKNAME/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`).
+- `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`, 선택 `ADMIN_EMAIL/NICKNAME/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`).
 - prod는 `app.admin.fail-on-invalid=true`라 관리자 설정이 잘못됐으면 기동하지 않는다.
 - Redis 비밀번호는 비밀번호 없는 Redis를 고려해 선택 값이다. 운영 compose는 `REDIS_PASSWORD`를 필수로 받는다("운영 compose").
 - 메일 관련 prod 환경변수는 `docs/auth.md`(비밀번호 재설정·가입 이메일 인증), 이미지 공개 주소·업로드 폴더는 `docs/image.md`에 있다.

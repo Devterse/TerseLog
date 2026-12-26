@@ -11,7 +11,7 @@ public class CustomUserDetails implements UserDetails {
 
     @Getter
     private final Long userId;
-    private final String username;
+    private final String email;
     private final String password;
     private final Collection<? extends GrantedAuthority> authorities;
     @Getter
@@ -24,19 +24,20 @@ public class CustomUserDetails implements UserDetails {
     private final boolean emailVerified;
 
     @Builder
-    public CustomUserDetails(Long userId, String username, String password, Collection<? extends GrantedAuthority> authorities,
+    public CustomUserDetails(Long userId, String email, String password, Collection<? extends GrantedAuthority> authorities,
                              int tokenVersion, boolean emailVerified) {
         this.userId = userId;
-        this.username = username;
+        this.email = email;
         this.password = password;
         this.authorities = authorities;
         this.tokenVersion = tokenVersion;
         this.emailVerified = emailVerified;
     }
 
+    /** Spring Security가 부르는 로그인 이름. 이 프로젝트에서는 이메일이다 */
     @Override
     public String getUsername() {
-        return username;
+        return email;
     }
 
     @Override

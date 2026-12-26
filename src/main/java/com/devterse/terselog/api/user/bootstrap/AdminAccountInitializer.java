@@ -25,10 +25,10 @@ import java.util.Set;
  * <ul>
  *   <li>활성 관리자가 있으면 만들지 않는다(ADMIN_* 값이 있으면 무시하고 제거를 권한다).</li>
  *   <li>관리자가 없고 값도 모두 없으면 경고만 남기고 기동한다.</li>
- *   <li>값 일부 누락·형식 오류(회원가입 규칙 UserJoin)·같은 아이디·이메일·닉네임 회원 존재는 {@code app.admin.fail-on-invalid}가
- *       true면 기동 실패, false면 경고 후 관리자 없이 기동한다. 같은 아이디의 기존 회원을 관리자로 올리지 않는다.</li>
+ *   <li>값 일부 누락·형식 오류(회원가입 규칙 UserJoin)·같은 이메일·닉네임 회원 존재는 {@code app.admin.fail-on-invalid}가
+ *       true면 기동 실패, false면 경고 후 관리자 없이 기동한다. 같은 이메일의 기존 회원을 관리자로 올리지 않는다.</li>
  * </ul>
- * 로그·예외에는 값(아이디·이메일·비밀번호)을 넣지 않고 환경변수 이름과 새 관리자 id만 남긴다.
+ * 로그·예외에는 값(이메일·닉네임·비밀번호)을 넣지 않고 환경변수 이름과 새 관리자 id만 남긴다.
  * 여러 인스턴스가 동시에 기동하면 한쪽의 저장이 유니크 제약으로 실패하므로, 트랜잭션 밖에서 잡아 관리자가 생겼는지 다시 확인한다.
  */
 @Slf4j
@@ -37,7 +37,6 @@ public class AdminAccountInitializer implements ApplicationRunner {
 
     // UserJoin 필드 이름 → 환경변수 이름(검증 실패를 값 없이 알리기 위해)
     private static final Map<String, String> ENV_BY_FIELD = Map.of(
-            "username", AdminAccountProperties.USERNAME_ENV,
             "email", AdminAccountProperties.EMAIL_ENV,
             "nickname", AdminAccountProperties.NICKNAME_ENV,
             "password", AdminAccountProperties.PASSWORD_ENV);
@@ -67,7 +66,7 @@ public class AdminAccountInitializer implements ApplicationRunner {
             return;
         }
         if (!properties.hasAnyValue()) {
-            log.warn("활성 관리자가 없습니다. 첫 관리자를 만들려면 ADMIN_USERNAME, ADMIN_EMAIL, ADMIN_NICKNAME, ADMIN_PASSWORD를 설정하고 다시 기동하세요");
+            log.warn("활성 관리자가 없습니다. 첫 관리자를 만들려면 ADMIN_EMAIL, ADMIN_NICKNAME, ADMIN_PASSWORD를 설정하고 다시 기동하세요");
             return;
         }
         if (!properties.hasAllValues()) {
@@ -75,7 +74,6 @@ public class AdminAccountInitializer implements ApplicationRunner {
             return;
         }
         UserJoin request = UserJoin.builder()
-                .username(properties.getUsername())
                 .email(properties.getEmail())
                 .nickname(properties.getNickname())
                 .password(properties.getPassword())
@@ -98,7 +96,7 @@ public class AdminAccountInitializer implements ApplicationRunner {
                 log.info("다른 인스턴스가 관리자를 먼저 만들어 관리자 생성을 건너뜁니다");
                 return;
             }
-            reject("관리자 저장이 기존 회원과 충돌했습니다(아이디·이메일·닉네임 중복)");
+            reject("관리자 저장이 기존 회원과 충돌했습니다(이메일·닉네임 중복)");
             return;
         }
         if (result.conflicts() != null) {
@@ -115,9 +113,6 @@ public class AdminAccountInitializer implements ApplicationRunner {
             return new CreateResult(null, null);
         }
         List<String> conflicts = new ArrayList<>();
-        if (userRepository.existsByUsername(request.getUsername())) {
-            conflicts.add(AdminAccountProperties.USERNAME_ENV);
-        }
         if (userRepository.existsByEmail(request.getEmail())) {
             conflicts.add(AdminAccountProperties.EMAIL_ENV);
         }
@@ -128,7 +123,6 @@ public class AdminAccountInitializer implements ApplicationRunner {
             return new CreateResult(null, conflicts);
         }
         User admin = User.builder()
-                .username(request.getUsername())
                 .email(request.getEmail())
                 .nickname(request.getNickname())
                 .password(passwordEncoder.encode(request.getPassword()))

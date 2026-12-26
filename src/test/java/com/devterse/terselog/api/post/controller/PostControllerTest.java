@@ -147,7 +147,7 @@ class PostControllerTest {
     @Test
     @DisplayName("게시글 조회는 요청의 remoteAddr을 서비스에 넘기고 응답에 viewCnt·commentCnt가 있으며 likeCnt·liked는 없다")
     void get_passesRemoteAddr_andHasViewCnt() throws Exception {
-        com.devterse.terselog.api.user.entity.User author = com.devterse.terselog.api.user.entity.User.builder().username("a").email("a@a.com").nickname("nn").password("pw")
+        com.devterse.terselog.api.user.entity.User author = com.devterse.terselog.api.user.entity.User.builder().email("a@a.com").nickname("nn").password("pw")
                 .roles(java.util.Set.of(com.devterse.terselog.api.user.constants.Role.USER)).build();
         com.devterse.terselog.api.board.entity.Board board = com.devterse.terselog.api.board.entity.Board.builder().name("b").description("d").build();
         com.devterse.terselog.api.post.entity.Post entity = com.devterse.terselog.api.post.entity.Post.builder().title("t").content("c").board(board).user(author).build();

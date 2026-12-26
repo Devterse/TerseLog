@@ -35,7 +35,7 @@ class AuthorExposureTest {
     }
 
     private User newUser() {
-        User u = User.builder().username("writer").email("secret@a.com").nickname("작가").password("pw").roles(Set.of(Role.ADMIN)).build();
+        User u = User.builder().email("secret@a.com").nickname("작가").password("pw").roles(Set.of(Role.ADMIN)).build();
         ReflectionTestUtils.setField(u, "id", 7L);
         return u;
     }
@@ -43,7 +43,7 @@ class AuthorExposureTest {
     private void assertOnlyIdAndNickname(JsonNode user) {
         assertThat(user.get("id").asLong()).isEqualTo(7L);
         assertThat(user.get("nickname").asString()).isEqualTo("작가");
-        assertThat(user.has("username")).isFalse();   // 로그인 아이디는 공개하지 않는다
+        assertThat(user.has("username")).isFalse();   // 로그인 아이디는 없앴다
         assertThat(user.has("email")).isFalse();
         assertThat(user.has("roles")).isFalse();
         assertThat(user.has("password")).isFalse();
@@ -51,7 +51,7 @@ class AuthorExposureTest {
     }
 
     @Test
-    @DisplayName("PostResponse JSON의 user에는 id와 닉네임만 있고 로그인 아이디·이메일은 없다")
+    @DisplayName("PostResponse JSON의 user에는 id와 닉네임만 있고 이메일은 없다")
     void postResponse_user() throws Exception {
         // given
         PostResponse response = PostResponse.of(newPost(newUser()));
@@ -65,7 +65,7 @@ class AuthorExposureTest {
     }
 
     @Test
-    @DisplayName("CommentResponse JSON의 user에는 id와 닉네임만 있고 로그인 아이디·이메일은 없다")
+    @DisplayName("CommentResponse JSON의 user에는 id와 닉네임만 있고 이메일은 없다")
     void commentResponse_user() throws Exception {
         // given
         User user = newUser();

@@ -59,7 +59,7 @@ abstract class PostListPagingDbTest {
     @BeforeEach
     void setUp() {
         String u = UUID.randomUUID().toString().substring(0, 8);
-        user = em.merge(User.builder().username("t" + u).email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
+        user = em.merge(User.builder().email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
         board = newBoard("a" + u);
     }
 

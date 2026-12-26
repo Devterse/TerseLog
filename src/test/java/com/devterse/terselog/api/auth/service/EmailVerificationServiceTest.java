@@ -48,7 +48,7 @@ class EmailVerificationServiceTest {
     }
 
     private static User user(Long id, String email, boolean verified) {
-        User user = User.builder().username("u" + id).email(email).nickname("n" + id).password("pw").emailVerified(verified).build();
+        User user = User.builder().email(email).nickname("n" + id).password("pw").emailVerified(verified).build();
         ReflectionTestUtils.setField(user, "id", id);
         return user;
     }

@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostPreviewColumnTest {
 
     private final Board board = Board.builder().name("b").description("d").build();
-    private final User user = User.builder().username("user").email("a@t.com").nickname("닉네임").password("pw").build();
+    private final User user = User.builder().email("a@t.com").nickname("닉네임").password("pw").build();
 
     @Test
     @DisplayName("생성하면 본문에서 계산한 미리보기가 들어간다")

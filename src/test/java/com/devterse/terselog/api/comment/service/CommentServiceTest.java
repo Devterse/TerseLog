@@ -61,7 +61,7 @@ class CommentServiceTest {
 
     @BeforeEach
     void setUp() {
-        User author = User.builder().username("a").email("a@a.com").password("pw").roles(Set.of(Role.USER)).build();
+        User author = User.builder().email("a@a.com").password("pw").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(author, "id", 1L);
         Board board = Board.builder().name("b").description("d").build();
         post = Post.builder().title("t").content("c").board(board).user(author).build();
@@ -359,7 +359,7 @@ class CommentServiceTest {
     }
 
     private User newOtherUser() {
-        User other = User.builder().username("o").email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
+        User other = User.builder().email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(other, "id", 3L);
         return other;
     }
@@ -397,7 +397,7 @@ class CommentServiceTest {
     void getReplies_success() {
         // given
         Pageable pageable = PageRequest.of(0, 10);
-        User other = User.builder().username("o").email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
+        User other = User.builder().email("o@o.com").password("pw").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(other, "id", 3L);
         Comment reply = newComment(comment, 1001L, other);
         given(commentRepository.existsByIdAndPostId(1000L, 100L)).willReturn(true);

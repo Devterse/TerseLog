@@ -55,7 +55,7 @@ class PasswordResetFlowDbTest {
 
     private User saveUser() {
         String s = UUID.randomUUID().toString().substring(0, 8);
-        return userRepository.saveAndFlush(User.builder().username("r" + s).email(s + "@reset.test").nickname("r" + s)
+        return userRepository.saveAndFlush(User.builder().email(s + "@reset.test").nickname("r" + s)
                 .password(passwordEncoder.encode("oldpassword1")).roles(Set.of(Role.USER)).build());
     }
 
@@ -71,7 +71,7 @@ class PasswordResetFlowDbTest {
     @DisplayName("가입된 이메일로 요청하면 링크 메일이 가고, 링크의 토큰으로 비밀번호를 바꾸면 이전 토큰은 무효·같은 링크는 재사용 불가다")
     void fullFlow() throws Exception {
         User user = saveUser();
-        String oldAccessToken = "Bearer " + jwtUtil.createAccessToken(user.getId(), user.getUsername(), Set.of("USER"), user.getTokenVersion());
+        String oldAccessToken = "Bearer " + jwtUtil.createAccessToken(user.getId(), Set.of("USER"), user.getTokenVersion());
 
         mockMvc.perform(fromRandomIp(post("/api/v1/auth/password-reset")).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + user.getEmail() + "\"}"))
@@ -112,7 +112,7 @@ class PasswordResetFlowDbTest {
         assertThat(matcher.find()).isTrue();
         String token = matcher.group(1);
 
-        user.changeAccount(user.getUsername(), "changed-" + user.getEmail());   // 계정 변경은 tokenVersion을 올리지 않는다
+        user.changeAccount("changed-" + user.getEmail());   // 계정 변경은 tokenVersion을 올리지 않는다
         userRepository.saveAndFlush(user);
         int versionBefore = user.getTokenVersion();
 
@@ -152,7 +152,7 @@ class PasswordResetFlowDbTest {
     @DisplayName("프로필 수정(PUT /users/{id})은 nickname 하나만 담은 JSON을 받는다")
     void editNickname_json() throws Exception {
         User user = saveUser();
-        String token = "Bearer " + jwtUtil.createAccessToken(user.getId(), user.getUsername(), Set.of("USER"), user.getTokenVersion());
+        String token = "Bearer " + jwtUtil.createAccessToken(user.getId(), Set.of("USER"), user.getTokenVersion());
 
         mockMvc.perform(put("/api/v1/users/" + user.getId()).header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"nickname\":\"새닉네임" + user.getId() % 1000 + "\"}"))

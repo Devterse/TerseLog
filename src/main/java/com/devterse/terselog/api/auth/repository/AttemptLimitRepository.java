@@ -10,19 +10,19 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * 로그인·비밀번호 변경의 비밀번호 확인 시도 횟수(무작위 대입 방지용).
  * <ul>
  *   <li>{@code login:fail:user:{userId}:ip:{ip}} → 있는 회원에 대한 그 IP의 시도 횟수(한도 {@code app.login.max-failures})</li>
- *   <li>{@code login:fail:name:{정규화한 입력}:ip:{ip}} → 없는 회원에 대한 그 IP의 시도 횟수(앞뒤 공백 제거 + 소문자, 같은 한도)</li>
- *   <li>{@code login:fail:ip:{ip}} → 그 IP의 모든 아이디 실패 합계(한도 {@code app.login.ip-max-failures})</li>
+ *   <li>{@code login:fail:email:{입력 해시}:ip:{ip}} → 없는 회원에 대한 그 IP의 시도 횟수(앞뒤 공백 제거 + 소문자의 SHA-256, 같은 한도.
+ *       입력한 이메일을 Redis에 평문으로 남기지 않는다)</li>
+ *   <li>{@code login:fail:ip:{ip}} → 그 IP의 모든 계정 실패 합계(한도 {@code app.login.ip-max-failures})</li>
  * </ul>
- * 회원 키에 IP를 넣어, 남의 아이디로 일부러 틀려도 공격자의 IP에서만 잠기고 본인은 다른 IP에서 로그인할 수 있게 한다.
- * IP를 넣으면 여러 아이디를 돌아가며 대입하는 공격은 회원 키로 막을 수 없으므로 IP 전체 한도를 함께 건다.
+ * 회원 키에 IP를 넣어, 남의 이메일로 일부러 틀려도 공격자의 IP에서만 잠기고 본인은 다른 IP에서 로그인할 수 있게 한다.
+ * IP를 넣으면 여러 이메일을 돌아가며 대입하는 공격은 회원 키로 막을 수 없으므로 IP 전체 한도를 함께 건다.
  * IP 키는 비교 전에 세고({@link #tryIpAttempt}), 로그인에 성공하거나 회원 키 잠금으로 비교 없이 거부하면 그 시도만 되돌린다({@link #undoIpAttempt}).
- * 성공해도 초기화하지 않아, 자기 계정 로그인 성공으로 다른 아이디의 실패 합계를 지울 수 없다.
+ * 성공해도 초기화하지 않아, 자기 계정 로그인 성공으로 다른 계정의 실패 합계를 지울 수 없다.
  * IP 키의 TTL은 고정 창이다(키가 처음 생길 때만 건다). 시도마다 TTL을 다시 걸면 NAT 뒤 여러 사용자의 성공·실패가
  * 이어지는 동안 실패 합계가 만료되지 않아 그 IP 전체가 잠긴다. 회원 키는 마지막 실패 기준(시도마다 다시 건다)이다.
  * 한계: 여러 IP(봇넷, IPv6 대역)를 쓰는 분산 대입은 막지 못한다.
@@ -31,7 +31,7 @@ import java.util.Locale;
  * 입력값으로 세면 같은 회원에 대해 키를 무한히 바꿔 제한을 우회할 수 있다.
  * 없는 회원도 같은 제한을 걸어, 같은 입력을 반복할 때 응답(429 여부)으로 계정 존재 여부가 드러나지 않게 한다.
  * 한계: 악센트 등 변형 입력을 바꿔 가며 보내면 있는 회원만 한 키로 모여 존재 여부를 추측할 수 있다
- * (회원가입의 아이디 중복 응답으로도 이미 알 수 있는 정보라 허용한다).
+ * (회원가입의 이메일 중복 응답으로도 이미 알 수 있는 정보라 허용한다).
  * 비밀번호 비교 전에 시도를 먼저 세고({@link #tryAttempt}), 로그인에 성공하면 초기화한다.
  * <p>
  * 비밀번호 변경·계정 변경·탈퇴의 현재 비밀번호 확인도 같은 방식·같은 한도로 센다({@link #passwordChangeKey},
@@ -88,15 +88,15 @@ public class AttemptLimitRepository {
         this.ipMaxFailures = ipMaxFailures;
     }
 
-    /** 회원을 찾았으면 id, 없으면 정규화한 입력에 클라이언트 IP를 붙여 잠금 키를 만든다 */
-    public static String key(Long userId, String username, String clientIp) {
+    /** 회원을 찾았으면 id, 없으면 입력한 이메일의 해시에 클라이언트 IP를 붙여 잠금 키를 만든다 */
+    public static String key(Long userId, String email, String clientIp) {
         String account = userId != null
                 ? AuthConstants.REDIS_LOGIN_FAILURE_USER_PREFIX + userId
-                : AuthConstants.REDIS_LOGIN_FAILURE_NAME_PREFIX + username.strip().toLowerCase(Locale.ROOT);
+                : AuthConstants.REDIS_LOGIN_FAILURE_EMAIL_PREFIX + OneTimeTokens.emailHash(email);
         return account + AuthConstants.REDIS_LOGIN_FAILURE_IP_SEGMENT + ClientIp.normalize(clientIp);
     }
 
-    /** 같은 IP의 모든 아이디 시도를 합쳐 세는 키 */
+    /** 같은 IP의 모든 계정 시도를 합쳐 세는 키 */
     public static String ipKey(String clientIp) {
         return AuthConstants.REDIS_LOGIN_FAILURE_IP_PREFIX + ClientIp.normalize(clientIp);
     }

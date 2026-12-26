@@ -12,7 +12,7 @@ const SHOTS = path.join(WORK, 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 const BLOG = 'https://blog.terselog.localhost:19443';
 const API_HOST = 'api.terselog.localhost';
-const ADMIN = { username: 'check_admin', password: 'Check-admin-1' };
+const ADMIN = { email: 'check-admin@example.com', password: 'Check-admin-1' };
 const PW = 'Check-user-1';
 const RUN = Date.now().toString(36).slice(-5);
 
@@ -77,16 +77,15 @@ async function mailLink(to, nth = 0) {
   }
   throw new Error('메일이 오지 않음');
 }
-const login = async (username, password = PW) => call('POST', '/auth/login', null, { username, password });
+const login = async (email, password = PW) => call('POST', '/auth/login', null, { email, password });
 // 가입 → 메일 인증 → 로그인까지 마친 회원
 async function makeUser(prefix, { verify = true } = {}) {
-  const username = `${prefix}_${RUN}`;
   const nickname = `${prefix}${RUN}`;
   const email = `${prefix}-${RUN}@example.com`;
-  const id = await ok('POST', '/users', null, { username, password: PW, email, nickname });
-  if (!verify) return { id, username, nickname, email };
+  const id = await ok('POST', '/users', null, { email, nickname, password: PW });
+  if (!verify) return { id, nickname, email };
   await ok('POST', '/auth/email-verification/confirm', null, { token: (await mailLink(email)).split('token=')[1] });
-  return { id, username, nickname, email, token: (await login(username)).j.data.accessToken };
+  return { id, nickname, email, token: (await login(email)).j.data.accessToken };
 }
 
 const crc = (b) => { let c = ~0 >>> 0; for (const v of b) { c ^= v; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; } return ~c >>> 0; };
@@ -150,9 +149,9 @@ async function browser() {
 }
 const btn = (p, name) => p.getByRole('button', { name, exact: true });
 const see = (p, text, o) => p.getByText(text).first().waitFor(o);
-async function uiLogin(p, username, password = PW) {
+async function uiLogin(p, email, password = PW) {
   await p.goto(BLOG + '/login');
-  await p.fill('#login-username', username);
+  await p.fill('#login-email', email);
   await p.fill('#login-password', password);
   await p.locator('form button[type=submit]').click();
   await btn(p, '로그아웃').waitFor();

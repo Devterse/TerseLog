@@ -96,7 +96,7 @@ class PostViewCountFlusherDbTest {
         flusher = new PostViewCountFlusher(viewRepository, postRepository, transactionManager, 100);
         tx.executeWithoutResult(s -> {
             String u = UUID.randomUUID().toString().substring(0, 8);
-            User user = User.builder().username("f" + u).email(u + "@f.com").nickname("f" + u).password("pw").roles(Set.of(Role.USER)).build();
+            User user = User.builder().email(u + "@f.com").nickname("f" + u).password("pw").roles(Set.of(Role.USER)).build();
             em.persist(user);
             Board board = Board.builder().name("b").description("d").build();
             em.persist(board);

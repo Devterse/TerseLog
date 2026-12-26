@@ -4,7 +4,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
 (async () => {
   must(hasFront(), '프론트 빌드가 없음. FRONT_DIR을 지정해 stack.sh build부터 다시 한다');
   await stack(['up', '-d', '--wait'], { RELAX: '1' });
-  const admin = (await login(ADMIN.username, ADMIN.password)).j.data.accessToken;
+  const admin = (await login(ADMIN.email, ADMIN.password)).j.data.accessToken;
   const board = await ok('POST', '/boards', admin, { name: '일반' + RUN, description: '확인용', writePermission: 'USER' });
   const notice = await ok('POST', '/boards', admin, { name: '공지' + RUN, description: '관리자만', writePermission: 'ADMIN' });
   const [a, b, c] = await Promise.all(['fa', 'fb', 'fc'].map((n) => makeUser(n)));
@@ -15,21 +15,22 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
 
   const account = async () => {
     const p = await br.page();
-    const u = 'new_' + RUN; const mail = `new-${RUN}@example.com`;
+    const mail = `new-${RUN}@example.com`;
     await step('가입 → 메일 인증 → 로그인 → 새로고침 유지', async () => {
       await p.goto(BLOG + '/signup');
       const f = p.locator('form input');
       const types = await f.evaluateAll((e) => e.map((x) => x.id + ':' + x.type));
-      for (const [i, t] of types.entries()) await f.nth(i).fill(/password$/.test(t) ? PW : /email/.test(t) ? mail : /nick/i.test(t) ? '새회원' + RUN : u);
+      must(types.length === 4, '가입 칸이 이메일·닉네임·비밀번호·비밀번호 확인이 아님: ' + types);
+      for (const [i, t] of types.entries()) await f.nth(i).fill(/password$/.test(t) ? PW : /email/.test(t) ? mail : '새회원' + RUN);
       await p.locator('form button[type=submit]').click();
       const link = await mailLink(mail);
-      must((await login(u)).code === 'a022', '인증 전인데 로그인됨');
+      must((await login(mail)).code === 'a022', '인증 전인데 로그인됨');
       await p.goto(link);
       await wait(800);
       const confirm = p.locator('main').getByRole('button', { name: /인증/ });
       if (await confirm.count()) await confirm.first().click();
       await see(p, /완료/);
-      await uiLogin(p, u);
+      await uiLogin(p, mail);
       await p.reload();
       await btn(p, '로그아웃').waitFor();
     }, p);
@@ -44,12 +45,12 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       for (let i = 0; i < await f.count(); i++) await f.nth(i).fill('Changed-pass-2');
       await q.locator('form button[type=submit]').click();
       await q.waitForURL(/\/login/);
-      must((await login(u, 'Changed-pass-2')).s === 200, '새 비밀번호로 로그인 안 됨');
-      must((await login(u, PW)).s === 401, '옛 비밀번호로 로그인됨');
+      must((await login(mail, 'Changed-pass-2')).s === 200, '새 비밀번호로 로그인 안 됨');
+      must((await login(mail, PW)).s === 401, '옛 비밀번호로 로그인됨');
     });
-    await step('설정: 닉네임·아이디 변경, 중복·틀린 비밀번호 안내', async () => {
+    await step('설정: 닉네임·이메일 변경, 중복·틀린 비밀번호 안내, 새 이메일은 인증해야 로그인', async () => {
       const q = await br.page();
-      await uiLogin(q, c.username);
+      await uiLogin(q, c.email);
       await q.goto(BLOG + '/settings');
       await q.fill('#set-nickname', b.nickname);
       await q.locator('#set-nickname').press('Enter');
@@ -57,21 +58,29 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       await q.fill('#set-nickname', '바뀐' + RUN);
       await q.locator('#set-nickname').press('Enter');
       await see(q, /변경|수정|저장/);
-      await q.fill('#set-username', 'renamed_' + RUN);
+      const changed = `renamed-${RUN}@example.com`;
+      await q.fill('#set-email', b.email);
+      await q.fill('#set-account-pw', PW);
+      await btn(q, '이메일 변경').click();
+      await see(q, /이미 가입된 이메일/);
+      await q.fill('#set-email', changed);
       await q.fill('#set-account-pw', 'wrong-pass-1');
-      await btn(q, '계정 정보 변경').click();
+      await btn(q, '이메일 변경').click();
       await see(q, /비밀번호가 올바르지/);
       await q.fill('#set-account-pw', PW);
-      await btn(q, '계정 정보 변경').click();
-      await see(q, /계정 정보가 변경되었습니다/);
-      must((await login('renamed_' + RUN)).s === 200, '새 아이디로 로그인 안 됨');
+      await btn(q, '이메일 변경').click();
+      await see(q, /이메일이 변경되었습니다/);
+      must((await login(changed)).code === 'a022', '새 이메일을 인증하지 않았는데 로그인됨');
+      await ok('POST', '/auth/email-verification/confirm', null, { token: (await mailLink(changed)).split('token=')[1] });
+      must((await login(changed.toUpperCase())).s === 200, '새 이메일로 로그인 안 됨(대소문자 무관)');
+      must((await login(c.email)).s === 401, '옛 이메일로 로그인됨');
     });
     await step('로그인하면 보던 화면으로, 외부 주소로 보내는 링크는 무시', async () => {
       const id = await post(a, '돌아오기');
       for (const [to, want] of [[`/posts/${id}`, `/posts/${id}`], ['https://example.com', null], ['//example.com', null], ['/\\example.com', null]]) {
         const q = await br.page();
         await q.goto(BLOG + '/login?redirect=' + encodeURIComponent(to));
-        await q.fill('#login-username', a.username);
+        await q.fill('#login-email', a.email);
         await q.fill('#login-password', PW);
         await q.locator('form button[type=submit]').click();
         await btn(q, '로그아웃').waitFor();
@@ -82,7 +91,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
     });
     await step('탭 3개를 동시에 새로고침해도 로그인 유지', async () => {
       const q = await br.page();
-      await uiLogin(q, a.username);
+      await uiLogin(q, a.email);
       const tabs = await Promise.all([1, 2].map(() => q.context().newPage()));
       await Promise.all([q, ...tabs].map((t) => t.goto(BLOG + '/')));
       for (const t of [q, ...tabs]) await btn(t, '로그아웃').waitFor();
@@ -91,7 +100,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
 
   const posts = async () => {
     const p = await br.page();
-    await uiLogin(p, a.username);
+    await uiLogin(p, a.email);
     let id;
     await step('글쓰기: 빈칸 안내, 서식 버튼, 이미지, 등록 연타해도 1개', async () => {
       await p.goto(`${BLOG}/boards/${board}/write`);
@@ -181,7 +190,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
 
   const comments = async () => {
     const p = await br.page();
-    await uiLogin(p, b.username);
+    await uiLogin(p, b.email);
     const count = (n) => p.waitForFunction((x) => document.querySelector('#comments-heading span')?.innerText === x, String(n));
     await step('댓글·답글: 등록(더블클릭), 수정, 삭제, 개수', async () => {
       await p.goto(`${BLOG}/posts/${await post(a, '댓글글')}`);
@@ -230,12 +239,12 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
 
   const adminUi = async () => {
     const p = await br.page();
-    await uiLogin(p, ADMIN.username, ADMIN.password);
+    await uiLogin(p, ADMIN.email, ADMIN.password);
     await step('관리자: 회원 권한 주기·빼기, 자기 자신은 못 바꿈', async () => {
       const t = await makeUser('ft');
       await p.goto(BLOG + '/admin');
       await p.getByRole('tab', { name: /회원/ }).click();
-      const row = (u) => p.locator('section[aria-label="회원 목록"] tbody tr').filter({ hasText: '@' + u });
+      const row = (u) => p.locator('section[aria-label="회원 목록"] tbody tr').filter({ hasText: u });
       await p.locator('section[aria-label="회원 목록"] tbody tr').first().waitFor();
       const list = p.locator('section[aria-label="회원 목록"]');
       const find = async (u) => {   // 회원이 많으면 다른 페이지에 있다
@@ -248,15 +257,15 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
           }
         }
       };
-      await find(t.username);
-      await row(t.username).getByRole('button', { name: 'ADMIN 부여' }).click();
-      await row(t.username).getByRole('button', { name: 'USER로 변경' }).waitFor();
+      await find(t.email);
+      await row(t.email).getByRole('button', { name: 'ADMIN 부여' }).click();
+      await row(t.email).getByRole('button', { name: 'USER로 변경' }).waitFor();
       must((await call('GET', '/users', t.token)).s === 200, '권한이 안 들어감');
-      await row(t.username).getByRole('button', { name: 'USER로 변경' }).click();
-      await row(t.username).getByRole('button', { name: 'ADMIN 부여' }).waitFor();
+      await row(t.email).getByRole('button', { name: 'USER로 변경' }).click();
+      await row(t.email).getByRole('button', { name: 'ADMIN 부여' }).waitFor();
       must((await call('GET', '/users', t.token)).s === 401, '권한을 뺐는데 옛 토큰이 통함');
-      await find(ADMIN.username);
-      must(await row(ADMIN.username).getByRole('button', { name: '탈퇴', exact: true }).isDisabled(), '자기 탈퇴 버튼이 열림');
+      await find(ADMIN.email);
+      must(await row(ADMIN.email).getByRole('button', { name: '탈퇴', exact: true }).isDisabled(), '자기 탈퇴 버튼이 열림');
     }, p);
     await step('관리자: 글 있는 게시판은 삭제 안 됨, 빈 게시판은 됨', async () => {
       await post(a, '게시판삭제확인');
@@ -266,7 +275,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
     });
     await step('회원 화면: 관리자 메뉴 없음, 주소로 들어가도 막힘', async () => {
       const q = await br.page();
-      await uiLogin(q, a.username);
+      await uiLogin(q, a.email);
       must(await q.getByRole('link', { name: '관리자' }).count() === 0, '관리자 메뉴가 보임');
       await q.goto(BLOG + '/admin');
       await wait(600);
@@ -276,7 +285,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       const w = await makeUser('fw');
       const x = await post(w, '탈퇴할 사람 글');
       await ok('DELETE', '/users/' + w.id, w.token, { currentPassword: PW });
-      must((await login(w.username)).s === 401, '탈퇴했는데 로그인됨');
+      must((await login(w.email)).s === 401, '탈퇴했는데 로그인됨');
       const q = await br.page();
       await q.goto(`${BLOG}/posts/${x}`);
       await see(q, '탈퇴한 회원');

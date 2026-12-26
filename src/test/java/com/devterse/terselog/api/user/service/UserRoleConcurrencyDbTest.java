@@ -80,7 +80,7 @@ class UserRoleConcurrencyDbTest {
     private Long newUser(Role role) {
         String u = UUID.randomUUID().toString().substring(0, 10);
         Long id = tx.execute(s -> {
-            User user = User.builder().username("r" + u).email(u + "@r.com").nickname("r" + u).password("pw")
+            User user = User.builder().email(u + "@r.com").nickname("r" + u).password("pw")
                     .roles(Set.of(role)).build();
             em.persist(user);
             return user.getId();

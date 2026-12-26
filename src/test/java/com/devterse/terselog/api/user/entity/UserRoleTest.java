@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class UserRoleTest {
 
     private User user(Set<Role> roles) {
-        return User.builder().username("user1").email("u@t.com").nickname("nick").password("enc").roles(roles).build();
+        return User.builder().email("u@t.com").nickname("nick").password("enc").roles(roles).build();
     }
 
     @Test

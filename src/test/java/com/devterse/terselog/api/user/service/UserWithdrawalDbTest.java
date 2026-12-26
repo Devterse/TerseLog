@@ -58,7 +58,7 @@ class UserWithdrawalDbTest {
     @BeforeEach
     void setUp() {
         suffix = UUID.randomUUID().toString().substring(0, 8);
-        user = em.merge(User.builder().username("w" + suffix).email(suffix + "@t.com").nickname("n" + suffix)
+        user = em.merge(User.builder().email(suffix + "@t.com").nickname("n" + suffix)
                 .password("enc").roles(Set.of(Role.USER)).build());
         Board board = Board.builder().name("b").description("d").build();
         em.persist(board);
@@ -84,7 +84,6 @@ class UserWithdrawalDbTest {
         // then
         User withdrawn = em.find(User.class, user.getId());
         assertThat(withdrawn.isDeleted()).isTrue();
-        assertThat(withdrawn.getUsername()).isEqualTo("deleted-" + user.getId());
         assertThat(withdrawn.getEmail()).doesNotContain(suffix);
         assertThat(withdrawn.getNickname()).doesNotContain(suffix);
 
@@ -122,10 +121,9 @@ class UserWithdrawalDbTest {
     }
 
     @Test
-    @DisplayName("탈퇴한 회원의 아이디·이메일·닉네임으로 다시 가입할 수 있다(유니크 제약 충돌 없음)")
+    @DisplayName("탈퇴한 회원의 이메일·닉네임으로 다시 가입할 수 있다(유니크 제약 충돌 없음)")
     void rejoin_withSameIdentity() {
         // given
-        String username = user.getUsername();
         String email = user.getEmail();
         String nickname = user.getNickname();
         TestAuth.login(user.getId(), Role.USER);
@@ -134,7 +132,7 @@ class UserWithdrawalDbTest {
         given(passwordEncoder.encode("password1")).willReturn("enc");
 
         // when
-        Long joinedId = userService.join(UserJoin.builder().username(username).email(email).nickname(nickname).password("password1").build(), "203.0.113.1");
+        Long joinedId = userService.join(UserJoin.builder().email(email).nickname(nickname).password("password1").build(), "203.0.113.1");
         em.flush();
 
         // then

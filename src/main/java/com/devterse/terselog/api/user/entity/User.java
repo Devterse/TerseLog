@@ -20,14 +20,11 @@ import java.util.Set;
         uniqueConstraints = @UniqueConstraint(name = "uk_user_nickname", columnNames = "nickname"))
 public class User extends BaseEntity {
 
-    public static final int USERNAME_MAX_LENGTH = 255;   // 컬럼 길이. 가입·수정 규칙은 USERNAME_PATTERN
-    // 로그인 아이디: 영문 소문자·숫자·밑줄 4~20자. DB 정렬 규칙이 대소문자를 구분하지 않으므로 소문자만 허용해 혼동을 막는다
-    public static final String USERNAME_PATTERN = "^[a-z0-9_]{4,20}$";
-    // 공개 이름(작성자 표시): 한글·영문·숫자 2~20자. 로그인 아이디는 공개 응답에 내보내지 않는다
+    // 공개 이름(작성자 표시): 한글·영문·숫자 2~20자. 로그인에 쓰는 이메일은 공개 응답에 내보내지 않는다
     public static final int NICKNAME_MAX_LENGTH = 20;
     public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
-    // 탈퇴 회원 표시 이름과 익명화 값(아이디·이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
-    // '-'는 아이디·닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
+    // 탈퇴 회원 표시 이름과 익명화 값(이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
+    // '-'는 닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
     public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
     private static final String WITHDRAWN_PREFIX = "deleted-";
     public static final int EMAIL_MAX_LENGTH = 255;
@@ -42,9 +39,7 @@ public class User extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = USERNAME_MAX_LENGTH)
-    private String username;
-
+    // 로그인에 쓰는 값. 대소문자는 구분하지 않는다(DB 정렬 규칙 utf8mb4_unicode_ci)
     @Column(nullable = false, unique = true, length = EMAIL_MAX_LENGTH)
     private String email;
 
@@ -85,8 +80,7 @@ public class User extends BaseEntity {
     private Long version;
 
     @Builder
-    public User(String username, String email, String nickname, String password, Set<Role> roles, boolean emailVerified) {
-        this.username = username;
+    public User(String email, String nickname, String password, Set<Role> roles, boolean emailVerified) {
         this.email = email;
         this.nickname = nickname;
         this.password = password;
@@ -101,14 +95,13 @@ public class User extends BaseEntity {
     }
 
     /**
-     * 로그인 아이디·이메일은 계정 식별 정보라 현재 비밀번호를 확인한 뒤에만 바꾼다(auth CredentialService.changeAccount).
+     * 이메일은 로그인에 쓰는 계정 식별 정보라 현재 비밀번호를 확인한 뒤에만 바꾼다(auth CredentialService.changeAccount).
      * 이메일이 바뀌면(대소문자만 다른 경우 제외) 새 주소는 확인하지 않았으므로 인증을 다시 받게 한다.
      *
      * @return 이메일이 바뀌어 다시 인증해야 하면 true
      */
-    public boolean changeAccount(String username, String email) {
+    public boolean changeAccount(String email) {
         boolean emailChanged = !email.equalsIgnoreCase(this.email);
-        this.username = username;
         this.email = email;
         if (emailChanged) {
             this.emailVerified = false;
@@ -130,11 +123,10 @@ public class User extends BaseEntity {
     }
 
     /**
-     * 회원 탈퇴. 작성한 글·댓글을 남기기 위해 행은 지우지 않고, 아이디·이메일·닉네임·비밀번호를 익명화한다.
-     * 아이디·이메일·닉네임은 다시 가입할 수 있도록 비우고, 토큰 버전을 올려 발급된 Access Token을 무효화한다.
+     * 회원 탈퇴. 작성한 글·댓글을 남기기 위해 행은 지우지 않고, 이메일·닉네임·비밀번호를 익명화한다.
+     * 이메일·닉네임은 다시 가입할 수 있도록 비우고, 토큰 버전을 올려 발급된 Access Token을 무효화한다.
      */
     public void withdraw() {
-        this.username = WITHDRAWN_PREFIX + id;
         this.email = WITHDRAWN_PREFIX + id;
         this.nickname = WITHDRAWN_PREFIX + id;
         this.password = "";

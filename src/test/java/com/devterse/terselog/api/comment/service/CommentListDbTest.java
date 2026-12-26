@@ -67,7 +67,7 @@ class CommentListDbTest {
 
     private User newUser() {
         String u = UUID.randomUUID().toString().substring(0, 8);
-        return em.merge(User.builder().username("t" + u).email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
+        return em.merge(User.builder().email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
     }
 
     private Long add(User writer, Long parentId) {

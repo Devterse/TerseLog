@@ -22,15 +22,15 @@ public class CustomUserDetailsService implements UserDetailsService {
     private final UserRepository userRepository;
 
     /**
-     * 로그인(AuthenticationProvider)용. username으로 회원을 조회한다.
+     * 로그인(AuthenticationProvider)용. Spring Security의 username 자리에 이메일을 받아 회원을 조회한다.
      */
     @Override
-    public UserDetails loadUserByUsername(String username) {
-        return toUserDetails(userRepository.findByUsername(username).orElseThrow(UserException::notFound));
+    public UserDetails loadUserByUsername(String email) {
+        return toUserDetails(userRepository.findByEmail(email).orElseThrow(UserException::notFound));
     }
 
     /**
-     * Refresh 갱신(AuthService)용. username은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
+     * Refresh 갱신(AuthService)용. 이메일은 바뀔 수 있으므로 변하지 않는 userId로 조회한다.
      */
     public CustomUserDetails loadUserById(Long userId) {
         return toUserDetails(userRepository.findById(userId).orElseThrow(UserException::notFound));
@@ -55,7 +55,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
         return CustomUserDetails.builder()
                 .userId(user.getId())
-                .username(user.getUsername())
+                .email(user.getEmail())
                 .password(user.getPassword())
                 .tokenVersion(user.getTokenVersion())
                 .emailVerified(user.isEmailVerified())

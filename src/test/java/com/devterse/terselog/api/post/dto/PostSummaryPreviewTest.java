@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PostSummaryPreviewTest {
 
     private String preview(String content) {
-        User user = User.builder().username("user").email("a@t.com").nickname("닉네임").password("pw").build();
+        User user = User.builder().email("a@t.com").nickname("닉네임").password("pw").build();
         Board board = Board.builder().name("b").description("d").build();
         return PostSummaryResponse.of(Post.builder().title("t").content(content).board(board).user(user).build()).getPreview();
     }

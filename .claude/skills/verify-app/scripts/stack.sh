@@ -63,7 +63,7 @@ write_env() {
       "JWT_SECRET=$(openssl rand -base64 48)" "APP_CORS_ALLOWED_ORIGIN_PATTERNS=$BLOG" "APP_IMAGE_PUBLIC_BASE_URL=$API" \
       SPRING_MAIL_HOST=mailpit SPRING_MAIL_PORT=1025 "SPRING_MAIL_PASSWORD=$mail" \
       "APP_PASSWORD_RESET_LINK_BASE=$BLOG/password-reset" "APP_EMAIL_VERIFICATION_LINK_BASE=$BLOG/verify-email" \
-      ADMIN_USERNAME=check_admin ADMIN_EMAIL=check-admin@example.com ADMIN_NICKNAME=확인관리자 ADMIN_PASSWORD=Check-admin-1
+      ADMIN_EMAIL=check-admin@example.com ADMIN_NICKNAME=확인관리자 ADMIN_PASSWORD=Check-admin-1
   } > "$WORK/env")
   mkdir -p "$WORK/mail"
   openssl req -x509 -newkey rsa:2048 -nodes -days 3 -subj /CN=mailpit -addext subjectAltName=DNS:mailpit \
