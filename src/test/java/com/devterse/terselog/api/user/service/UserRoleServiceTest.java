@@ -56,7 +56,7 @@ class UserRoleServiceTest {
     }
 
     private User user(long id, Role role) {
-        User u = User.builder().username("user" + id).email("u" + id + "@t.com").nickname("nick" + id).password("enc")
+        User u = User.builder().email("u" + id + "@t.com").nickname("nick" + id).password("enc")
                 .roles(Set.of(role)).build();
         ReflectionTestUtils.setField(u, "id", id);
         return u;

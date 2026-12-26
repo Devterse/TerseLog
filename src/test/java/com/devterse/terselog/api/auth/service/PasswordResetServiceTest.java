@@ -62,7 +62,7 @@ class PasswordResetServiceTest {
     void setUp() {
         service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter,
                 sessionRevocationService, attemptLimitRepository, TransactionOperations.withoutTransaction());
-        user = User.builder().username("user1").email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        user = User.builder().email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         TransactionSynchronizationManager.initSynchronization();
         lenient().when(mailer.isPasswordResetAvailable()).thenReturn(true);
@@ -229,7 +229,7 @@ class PasswordResetServiceTest {
     @DisplayName("발급 뒤 이메일이 바뀌었으면(tokenVersion은 그대로) 400(a018)이고 비밀번호·인증 상태·세션·시도 기록을 건드리지 않는다")
     void confirm_emailChanged() {
         given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
-        user.changeAccount("user1", "new@example.com");   // 계정 변경은 tokenVersion을 올리지 않는다
+        user.changeAccount("new@example.com");   // 계정 변경은 tokenVersion을 올리지 않는다
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
 
         assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
@@ -244,7 +244,7 @@ class PasswordResetServiceTest {
     @DisplayName("이메일이 대소문자만 바뀌었으면 같은 이메일로 보고 성공하며 부수 효과가 모두 일어난다")
     void confirm_emailCaseOnlyChanged() {
         given(tokenRepository.consume("tok")).willReturn(Optional.of(ownerFor("user@example.com")));
-        user.changeAccount("user1", "USER@Example.com");
+        user.changeAccount("USER@Example.com");
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.encode("newpassword1")).willReturn("enc2");
 

@@ -14,7 +14,7 @@ public enum UserCode implements CodeData {
     USER_NOT_FOUND("u003", HttpStatus.NOT_FOUND, "등록된 계정이 없습니다."),
     USER_UPDATED("u004", HttpStatus.OK, "계정이 수정되었습니다."),
     USER_DELETED("u006", HttpStatus.OK, "계정이 삭제되었습니다."),
-    USER_NAME_DUPLICATE("u008", HttpStatus.CONFLICT, "중복된 계정 입니다."),
+    USER_NAME_DUPLICATE("u008", HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     USER_PW_INCORRECT("u009", HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     USER_PW_UPDATED("u010",HttpStatus.OK,"비밀번호를 변경하였습니다."),
     USER_NICKNAME_DUPLICATE("u012", HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),

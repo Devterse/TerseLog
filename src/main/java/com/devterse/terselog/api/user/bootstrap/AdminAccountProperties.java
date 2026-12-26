@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 첫 관리자 계정 설정({@code app.admin.*}, 환경변수 ADMIN_USERNAME·ADMIN_EMAIL·ADMIN_NICKNAME·ADMIN_PASSWORD).
+ * 첫 관리자 계정 설정({@code app.admin.*}, 환경변수 ADMIN_EMAIL·ADMIN_NICKNAME·ADMIN_PASSWORD).
  * 활성 관리자가 없을 때만 {@link AdminAccountInitializer}가 이 값으로 관리자를 만든다. 빈 문자열은 값이 없는 것으로 본다.
  * <p>
  * 값 형식은 여기서 검증하지 않는다({@code @Validated} 금지: Boot가 검증 실패 시 입력값(rejected value)을 그대로 출력한다).
@@ -20,20 +20,17 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "app.admin")
 public class AdminAccountProperties {
 
-    static final String USERNAME_ENV = "ADMIN_USERNAME";
     static final String EMAIL_ENV = "ADMIN_EMAIL";
     static final String NICKNAME_ENV = "ADMIN_NICKNAME";
     static final String PASSWORD_ENV = "ADMIN_PASSWORD";
 
-    private final String username;
     private final String email;
     private final String nickname;
     private final String password;
     // true면 값 일부 누락·검증 실패·기존 회원과 충돌 시 기동을 실패시킨다(prod). false면 경고만 남기고 관리자 없이 기동한다
     private final boolean failOnInvalid;
 
-    public AdminAccountProperties(String username, String email, String nickname, String password, boolean failOnInvalid) {
-        this.username = emptyToNull(username);
+    public AdminAccountProperties(String email, String nickname, String password, boolean failOnInvalid) {
         this.email = emptyToNull(email);
         this.nickname = emptyToNull(nickname);
         this.password = emptyToNull(password);
@@ -41,7 +38,7 @@ public class AdminAccountProperties {
     }
 
     public boolean hasAnyValue() {
-        return username != null || email != null || nickname != null || password != null;
+        return email != null || nickname != null || password != null;
     }
 
     public boolean hasAllValues() {
@@ -51,7 +48,6 @@ public class AdminAccountProperties {
     /** 비어 있는 값의 환경변수 이름 */
     List<String> missingEnvNames() {
         Map<String, String> valuesByEnv = new LinkedHashMap<>();
-        valuesByEnv.put(USERNAME_ENV, username);
         valuesByEnv.put(EMAIL_ENV, email);
         valuesByEnv.put(NICKNAME_ENV, nickname);
         valuesByEnv.put(PASSWORD_ENV, password);

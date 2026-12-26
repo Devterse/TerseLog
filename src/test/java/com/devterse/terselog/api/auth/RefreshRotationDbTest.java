@@ -52,7 +52,7 @@ class RefreshRotationDbTest {
     @BeforeEach
     void setUp() {
         String s = UUID.randomUUID().toString().substring(0, 8);
-        user = userRepository.saveAndFlush(User.builder().username("r" + s).email(s + "@t.com").nickname("r" + s)
+        user = userRepository.saveAndFlush(User.builder().email(s + "@t.com").nickname("r" + s)
                 .password("enc").roles(Set.of(Role.USER)).build());
     }
 

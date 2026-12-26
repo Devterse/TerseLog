@@ -102,14 +102,14 @@ class RedisOutsideTransactionDbTest {
     String email;
     Long boardId;
     Long postId;
-    String joinedUsername;
+    String joinedEmail;
 
     @BeforeEach
     void setUp() {
         String u = suffix();
         email = "rt" + u + "@t.com";
         tx.executeWithoutResult(s -> {
-            User member = User.builder().username("rt_" + u).email(email).nickname("rt" + u)
+            User member = User.builder().email(email).nickname("rt" + u)
                     .password(passwordEncoder.encode(PASSWORD)).roles(Set.of(Role.USER)).emailVerified(false).build();
             em.persist(member);
             Board b = Board.builder().name("rt" + u).description("d").build();
@@ -141,8 +141,8 @@ class RedisOutsideTransactionDbTest {
             query.delete(post).where(post.board.id.eq(boardId)).execute();
             query.delete(board).where(board.id.eq(boardId)).execute();
             em.remove(em.find(User.class, userId));
-            if (joinedUsername != null) {
-                query.selectFrom(user).where(user.username.eq(joinedUsername)).fetch().forEach(em::remove);
+            if (joinedEmail != null) {
+                query.selectFrom(user).where(user.email.eq(joinedEmail)).fetch().forEach(em::remove);
             }
         });
     }
@@ -164,8 +164,8 @@ class RedisOutsideTransactionDbTest {
     @DisplayName("가입의 횟수 제한은 트랜잭션 밖이다")
     void join_callsRateLimiterOutsideTransaction() {
         String u = suffix();
-        joinedUsername = "rj_" + u;
-        userService.join(UserJoin.builder().username(joinedUsername).email("rj" + u + "@t.com").nickname("rj" + u)
+        joinedEmail = "rj" + u + "@t.com";
+        userService.join(UserJoin.builder().email(joinedEmail).nickname("rj" + u)
                 .password(PASSWORD).build(), randomIp());
 
         // 커밋 후 토큰 발급은 실행기 스레드에서 늦게 일어난다. 다음 테스트의 스파이 초기화와 겹치지 않게 호출될 때까지 기다린다

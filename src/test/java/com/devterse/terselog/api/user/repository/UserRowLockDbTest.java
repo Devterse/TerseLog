@@ -48,7 +48,7 @@ class UserRowLockDbTest {
 
     private Long persistUser() {
         String u = UUID.randomUUID().toString().substring(0, 8);
-        User user = User.builder().username("l" + u).email(u + "@l.com").nickname("l" + u).password("pw").roles(Set.of(Role.USER)).build();
+        User user = User.builder().email(u + "@l.com").nickname("l" + u).password("pw").roles(Set.of(Role.USER)).build();
         em.persist(user);
         return user.getId();
     }

@@ -40,7 +40,7 @@ public class TestContainersContextCustomizerFactory implements ContextCustomizer
                     "spring.data.redis.port=" + TestContainers.redisPort(),
                     "app.jwt.secret=" + JWT_SECRET,
                     // 첫 관리자를 만들지 않는다('마지막 관리자' 테스트는 활성 관리자가 없는 DB에서 시작해야 한다)
-                    "app.admin.username=", "app.admin.email=", "app.admin.nickname=", "app.admin.password="
+                    "app.admin.email=", "app.admin.nickname=", "app.admin.password="
             ).applyTo(context);
         }
     }

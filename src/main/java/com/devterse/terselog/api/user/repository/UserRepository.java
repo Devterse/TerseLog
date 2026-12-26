@@ -10,16 +10,13 @@ import java.util.List;
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long>, UserRepositoryCustom {
-    Optional<User> findByUsername(String username);
+    // 로그인용. 탈퇴 회원(이메일 deleted-{id})도 찾으므로 부르는 쪽이 거른다(CustomUserDetailsService)
+    Optional<User> findByEmail(String email);
 
     // 로그인 잠금 키용 id만 읽는다(엔티티를 올리면 비밀번호 해시까지 읽고 roles 조회가 한 번 더 나간다)
-    Optional<UserIdOnly> findIdByUsername(String username);
-
-    boolean existsByUsername(String username);
+    Optional<UserIdOnly> findIdByEmail(String email);
 
     boolean existsByEmail(String email);
-
-    boolean existsByUsernameAndIdNot(String username, Long id);
 
     boolean existsByEmailAndIdNot(String email, Long id);
 

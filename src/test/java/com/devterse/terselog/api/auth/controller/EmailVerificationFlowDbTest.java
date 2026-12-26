@@ -47,11 +47,11 @@ class EmailVerificationFlowDbTest {
     @Autowired UserRepository userRepository;
     @MockitoBean JavaMailSender mailSender;
 
-    private final List<String> createdUsernames = new ArrayList<>();
+    private final List<String> createdEmails = new ArrayList<>();
 
     @AfterEach
     void cleanUp() {
-        createdUsernames.forEach(name -> userRepository.findByUsername(name).ifPresent(userRepository::delete));
+        createdEmails.forEach(email -> userRepository.findByEmail(email).ifPresent(userRepository::delete));
     }
 
     private static MockHttpServletRequestBuilder fromRandomIp(MockHttpServletRequestBuilder builder) {
@@ -64,13 +64,13 @@ class EmailVerificationFlowDbTest {
 
     private String join() throws Exception {
         String s = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        String username = "v" + s;
-        createdUsernames.add(username);
+        String email = s + "@verify.test";
+        createdEmails.add(email);
         mockMvc.perform(fromRandomIp(post("/api/v1/users")).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"" + username + "\",\"email\":\"" + s + "@verify.test\",\"nickname\":\"v" + s
+                        .content("{\"email\":\"" + email + "\",\"nickname\":\"v" + s
                                 + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isCreated());
-        return username;
+        return email;
     }
 
     private String tokenFromMail(String expectedTo) {
@@ -83,9 +83,9 @@ class EmailVerificationFlowDbTest {
         return matcher.group(1);
     }
 
-    private org.springframework.test.web.servlet.ResultActions login(String username) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions login(String email) throws Exception {
         return mockMvc.perform(fromRandomIp(post("/api/v1/auth/login")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + PASSWORD + "\"}"));
+                .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}"));
     }
 
     private org.springframework.test.web.servlet.ResultActions confirm(String token) throws Exception {
@@ -96,16 +96,18 @@ class EmailVerificationFlowDbTest {
     @Test
     @DisplayName("가입하면 인증 메일이 가고, 인증 전 로그인은 403(a022), 링크로 인증하면 로그인되며 같은 링크는 다시 쓸 수 없다")
     void fullFlow() throws Exception {
-        String username = join();
-        User user = userRepository.findByUsername(username).orElseThrow();
+        String email = join();
+        User user = userRepository.findByEmail(email).orElseThrow();
         assertThat(user.isEmailVerified()).isFalse();
         String token = tokenFromMail(user.getEmail());
 
-        login(username).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a022"));
+        login(email).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("a022"));
 
         confirm(token).andExpect(status().isOk()).andExpect(jsonPath("$.code").value("a024"));
-        assertThat(userRepository.findByUsername(username).orElseThrow().isEmailVerified()).isTrue();
-        login(username).andExpect(status().isOk()).andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+        assertThat(userRepository.findByEmail(email).orElseThrow().isEmailVerified()).isTrue();
+        login(email).andExpect(status().isOk()).andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+        // 가입 때와 대소문자가 달라도 같은 계정이다
+        login(email.toUpperCase()).andExpect(status().isOk());
 
         confirm(token).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("a025"));
     }
@@ -113,8 +115,7 @@ class EmailVerificationFlowDbTest {
     @Test
     @DisplayName("재발송은 인증이 필요한 계정에 새 링크를 보내고, 없는 이메일도 같은 200(a023)이다")
     void resend() throws Exception {
-        String username = join();
-        String email = userRepository.findByUsername(username).orElseThrow().getEmail();
+        String email = join();
         tokenFromMail(email);   // 가입 메일
 
         mockMvc.perform(fromRandomIp(post("/api/v1/auth/email-verification")).contentType(MediaType.APPLICATION_JSON)

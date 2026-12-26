@@ -43,12 +43,12 @@ class JwtAuthenticationFilterTest {
         SecurityContextHolder.clearContext();
     }
 
-    private User user(Long id, String username) {
-        return user(id, username, 0);
+    private User user(Long id, String name) {
+        return user(id, name, 0);
     }
 
-    private User user(Long id, String username, int tokenVersion) {
-        User u = User.builder().username(username).email(username + "@t.com").password("enc")
+    private User user(Long id, String name, int tokenVersion) {
+        User u = User.builder().email(name + "@t.com").password("enc")
                 .roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(u, "id", id);
         ReflectionTestUtils.setField(u, "tokenVersion", tokenVersion);
@@ -77,31 +77,31 @@ class JwtAuthenticationFilterTest {
     @DisplayName("토큰의 userId로 사용자를 조회해 인증한다")
     void authenticatesByUserId() throws Exception {
         given(userRepository.findById(1L)).willReturn(Optional.of(user(1L, "alice")));
-        String token = jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), 0);
+        String token = jwtUtil.createAccessToken(1L, Set.of("USER"), 0);
 
         Authentication auth = run(token);
 
         assertThat(auth).isNotNull();
         CustomUserDetails principal = (CustomUserDetails) auth.getPrincipal();
         assertThat(principal.getUserId()).isEqualTo(1L);
-        verify(userRepository, never()).findByUsername(anyString());
+        verify(userRepository, never()).findByEmail(anyString());
     }
 
     @Test
-    @DisplayName("회귀: username이 바뀌어도 기존 토큰은 같은 userId로 인증되고, 같은 이름을 가진 다른 사용자로 인증되지 않는다")
-    void usernameChanged_tokenStillMapsToSameUser() throws Exception {
-        // 토큰 발급 시점: 1번 사용자 이름 "old". 이후 1번은 "renamed"로 변경, 2번이 "old"를 새로 획득
-        String token = jwtUtil.createAccessToken(1L, "old", Set.of("USER"), 0);
+    @DisplayName("회귀: 이메일이 바뀌어도 기존 토큰은 같은 userId로 인증되고, 같은 이메일을 가진 다른 사용자로 인증되지 않는다")
+    void emailChanged_tokenStillMapsToSameUser() throws Exception {
+        // 토큰 발급 시점: 1번 사용자 이메일 "old@t.com". 이후 1번은 "renamed@t.com"으로 변경, 2번이 "old@t.com"을 새로 획득
+        String token = jwtUtil.createAccessToken(1L, Set.of("USER"), 0);
         given(userRepository.findById(1L)).willReturn(Optional.of(user(1L, "renamed")));
-        org.mockito.Mockito.lenient().when(userRepository.findByUsername("old")).thenReturn(Optional.of(user(2L, "old")));
+        org.mockito.Mockito.lenient().when(userRepository.findByEmail("old@t.com")).thenReturn(Optional.of(user(2L, "old")));
 
         Authentication auth = run(token);
 
         assertThat(auth).isNotNull();
         CustomUserDetails principal = (CustomUserDetails) auth.getPrincipal();
         assertThat(principal.getUserId()).isEqualTo(1L);
-        assertThat(principal.getUsername()).isEqualTo("renamed");
-        verify(userRepository, never()).findByUsername(anyString());
+        assertThat(principal.getUsername()).isEqualTo("renamed@t.com");
+        verify(userRepository, never()).findByEmail(anyString());
     }
 
     @Test
@@ -116,7 +116,7 @@ class JwtAuthenticationFilterTest {
     @Test
     @DisplayName("만료·위조 토큰은 인증되지 않고 체인은 계속 진행된다")
     void invalidToken_notAuthenticated() throws Exception {
-        assertThat(run(JwtTestSupport.expiredToken(1L, "a"))).isNull();
+        assertThat(run(JwtTestSupport.expiredToken(1L))).isNull();
     }
 
     @Test
@@ -131,7 +131,7 @@ class JwtAuthenticationFilterTest {
     void deletedUser_notAuthenticated() throws Exception {
         given(userRepository.findById(1L)).willReturn(Optional.empty());
 
-        assertThat(run(jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), 0))).isNull();
+        assertThat(run(jwtUtil.createAccessToken(1L, Set.of("USER"), 0))).isNull();
     }
 
     @Test
@@ -139,7 +139,7 @@ class JwtAuthenticationFilterTest {
     void sameVersion_authenticated() throws Exception {
         given(userRepository.findById(1L)).willReturn(Optional.of(user(1L, "alice", 2)));
 
-        Authentication auth = run(jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), 2));
+        Authentication auth = run(jwtUtil.createAccessToken(1L, Set.of("USER"), 2));
 
         assertThat(auth).isNotNull();
         assertThat(((CustomUserDetails) auth.getPrincipal()).getTokenVersion()).isEqualTo(2);
@@ -150,14 +150,14 @@ class JwtAuthenticationFilterTest {
     void versionMismatch_notAuthenticated() throws Exception {
         given(userRepository.findById(1L)).willReturn(Optional.of(user(1L, "alice", 1)));
 
-        assertThat(run(jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), 0))).isNull();
+        assertThat(run(jwtUtil.createAccessToken(1L, Set.of("USER"), 0))).isNull();
     }
 
     @Test
     @DisplayName("회귀: 비밀번호 변경으로 버전이 오르면 변경 전에 발급된 토큰은 거부되고 새 토큰은 허용된다")
     void afterPasswordChange_oldTokenRejected() throws Exception {
         User u = user(1L, "alice", 0);
-        String oldToken = jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), u.getTokenVersion());
+        String oldToken = jwtUtil.createAccessToken(1L, Set.of("USER"), u.getTokenVersion());
         given(userRepository.findById(1L)).willReturn(Optional.of(u));
         assertThat(run(oldToken)).isNotNull();
         SecurityContextHolder.clearContext();
@@ -166,13 +166,13 @@ class JwtAuthenticationFilterTest {
 
         assertThat(filterRun(oldToken)).isNull();
         SecurityContextHolder.clearContext();
-        assertThat(filterRun(jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), u.getTokenVersion()))).isNotNull();
+        assertThat(filterRun(jwtUtil.createAccessToken(1L, Set.of("USER"), u.getTokenVersion()))).isNotNull();
     }
 
     @Test
     @DisplayName("tokenVersion 클레임이 없는 토큰은 인증되지 않고 조회도 하지 않는다")
     void noVersionClaim_notAuthenticated() throws Exception {
-        assertThat(run(JwtTestSupport.tokenWithoutVersion(1L, "alice"))).isNull();
+        assertThat(run(JwtTestSupport.tokenWithoutVersion(1L))).isNull();
         org.mockito.Mockito.verifyNoInteractions(userRepository);
     }
 
@@ -180,7 +180,7 @@ class JwtAuthenticationFilterTest {
     @DisplayName("DB 장애(DataAccessException)는 삼키지 않고 전파하며 체인은 호출되지 않는다")
     void dataAccessException_propagates() {
         given(userRepository.findById(1L)).willThrow(new org.springframework.dao.QueryTimeoutException("db down"));
-        String token = jwtUtil.createAccessToken(1L, "alice", Set.of("USER"), 0);
+        String token = jwtUtil.createAccessToken(1L, Set.of("USER"), 0);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> filter().doFilter(requestWith(token), new MockHttpServletResponse(), chain))
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);

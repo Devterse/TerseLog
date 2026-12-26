@@ -38,7 +38,7 @@ class PostListKeywordTrimDbTest {
     @BeforeEach
     void setUp() {
         String u = UUID.randomUUID().toString().substring(0, 8);
-        User user = em.merge(User.builder().username("t" + u).email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
+        User user = em.merge(User.builder().email(u + "@t.com").nickname("n" + u).password("pw").roles(Set.of(Role.USER)).build());
         board = Board.builder().name("b" + u).description("d").build();
         em.persist(board);
         for (String title : List.of("apple pie", "banana", "cherry")) {

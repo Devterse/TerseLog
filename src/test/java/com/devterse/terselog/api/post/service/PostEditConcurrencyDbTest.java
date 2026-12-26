@@ -78,7 +78,7 @@ class PostEditConcurrencyDbTest {
         tx.executeWithoutResult(s -> {
             for (int i = 0; i < LIKERS + 1; i++) {
                 String u = UUID.randomUUID().toString().substring(0, 8);
-                User user = User.builder().username("e" + u).email(u + "@e.com").nickname("e" + u).password("pw").roles(Set.of(Role.USER)).build();
+                User user = User.builder().email(u + "@e.com").nickname("e" + u).password("pw").roles(Set.of(Role.USER)).build();
                 em.persist(user);
                 userIds.add(user.getId());
             }

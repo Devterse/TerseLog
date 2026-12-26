@@ -35,9 +35,9 @@ public final class AuthConstants {
     public static final String REDIS_ENDED_SESSION_PREFIX = "refresh:ended:";   // refresh:ended:{userId}:{세션 시작 epoch초} -> "1" (로그아웃한 세션, TTL = app.jwt.refresh-reuse-grace)
     public static final String REDIS_USER_REFRESH_TOKENS_PREFIX = "refresh:user:"; // refresh:user:{userId} -> Set<SHA-256(token) hex>
     public static final String REDIS_LOGIN_FAILURE_USER_PREFIX = "login:fail:user:"; // login:fail:user:{userId}:ip:{ip} -> 로그인 시도 횟수
-    public static final String REDIS_LOGIN_FAILURE_NAME_PREFIX = "login:fail:name:"; // login:fail:name:{정규화한 username}:ip:{ip} -> 없는 회원의 시도 횟수
+    public static final String REDIS_LOGIN_FAILURE_EMAIL_PREFIX = "login:fail:email:"; // login:fail:email:{이메일(앞뒤 공백 제거·소문자) SHA-256}:ip:{ip} -> 없는 회원의 시도 횟수
     public static final String REDIS_LOGIN_FAILURE_IP_SEGMENT = ":ip:";
-    public static final String REDIS_LOGIN_FAILURE_IP_PREFIX = "login:fail:ip:"; // login:fail:ip:{ip} -> 같은 IP의 모든 아이디 로그인 실패 합계
+    public static final String REDIS_LOGIN_FAILURE_IP_PREFIX = "login:fail:ip:"; // login:fail:ip:{ip} -> 같은 IP의 모든 계정 로그인 실패 합계
     public static final String REDIS_PASSWORD_RESET_TOKEN_PREFIX = "pwreset:token:"; // pwreset:token:{SHA-256(token) hex} -> "{userId}:{tokenVersion}:{이메일(앞뒤 공백 제거·소문자) SHA-256}" (TTL = app.password-reset.token-ttl)
     // 비밀번호 재설정 메일 요청 횟수 제한 키(common RateLimiter의 rate: 뒤에 붙는다)
     public static final String RATE_PASSWORD_RESET_IP_PREFIX = "pwreset:ip:";

@@ -64,7 +64,7 @@ class PasswordResetRedisFailureDbTest {
     void redisDown_sameResponseForExistingAndUnknownEmail() throws Exception {
         // given
         String s = UUID.randomUUID().toString().substring(0, 8);
-        User user = userRepository.saveAndFlush(User.builder().username("f" + s).email(s + "@fail.test").nickname("f" + s)
+        User user = userRepository.saveAndFlush(User.builder().email(s + "@fail.test").nickname("f" + s)
                 .password(passwordEncoder.encode("oldpassword1")).roles(Set.of(Role.USER)).build());
         given(tokenRepository.issue(anyLong(), anyInt(), anyString(), any(Duration.class))).willThrow(new RedisConnectionFailureException("down"));
 

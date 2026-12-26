@@ -37,7 +37,7 @@ class PostDetailProjectionDbTest {
     void detail_sameAsEntityConversion_singleQuery() {
         // given
         String u = UUID.randomUUID().toString().substring(0, 8);
-        User user = em.merge(User.builder().username("t" + u).email(u + "@t.com").nickname("n" + u)
+        User user = em.merge(User.builder().email(u + "@t.com").nickname("n" + u)
                 .password("pw").roles(Set.of(Role.USER)).build());
         Board board = Board.builder().name("board" + u).description("desc")
                 .writePermission(BoardWritePermission.ADMIN).build();

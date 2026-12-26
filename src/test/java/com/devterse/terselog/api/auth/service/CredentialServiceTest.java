@@ -59,7 +59,7 @@ class CredentialServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        user = User.builder().email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
         // 시도 한도 안(기본)으로 둔다. 잠금 시나리오는 각 테스트에서 다시 stub한다
         org.mockito.Mockito.lenient().when(loginAttemptRepository.attempt(anyString())).thenReturn(AttemptResult.ALLOWED);
@@ -279,14 +279,14 @@ class CredentialServiceTest {
         verifyNoInteractions(loginAttemptRepository);
     }
 
-    // ===== 계정(아이디·이메일) 변경 =====
+    // ===== 계정(이메일) 변경 =====
 
     private static AccountChange account(String currentPassword) {
-        return AccountChange.builder().currentPassword(currentPassword).username("new").email("new@a.com").build();
+        return AccountChange.builder().currentPassword(currentPassword).email("new@a.com").build();
     }
 
     @Test
-    @DisplayName("본인은 현재 비밀번호를 확인한 뒤 아이디·이메일을 바꾸고, 시도 기록을 초기화하며 세션은 끊지 않는다")
+    @DisplayName("본인은 현재 비밀번호를 확인한 뒤 이메일을 바꾸고, 시도 기록을 초기화하며 세션은 끊지 않는다")
     void changeAccount_self() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
@@ -294,7 +294,6 @@ class CredentialServiceTest {
 
         credentialService.changeAccount(1L, account("old"));
 
-        assertThat(user.getUsername()).isEqualTo("new");
         assertThat(user.getEmail()).isEqualTo("new@a.com");
         assertThat(user.getNickname()).isEqualTo("nick");
         assertThat(user.getTokenVersion()).isZero();
@@ -304,21 +303,21 @@ class CredentialServiceTest {
     }
 
     @Test
-    @DisplayName("이메일을 그대로 두고(대소문자만 달라도) 아이디만 바꾸면 다시 인증하지 않는다")
+    @DisplayName("이메일의 대소문자만 바꾸면 저장하되 다시 인증하지 않는다")
     void changeAccount_sameEmail_noReverification() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         TestAuth.login(1L, Role.USER);
 
-        credentialService.changeAccount(1L, AccountChange.builder().currentPassword("old").username("new")
+        credentialService.changeAccount(1L, AccountChange.builder().currentPassword("old")
                 .email(user.getEmail().toUpperCase()).build());
 
-        assertThat(user.getUsername()).isEqualTo("new");
+        assertThat(user.getEmail()).isEqualTo("A@A.COM");
         verifyNoInteractions(emailVerificationService);
     }
 
     @Test
-    @DisplayName("현재 비밀번호가 틀리면 u009이고 아이디·이메일은 바뀌지 않는다")
+    @DisplayName("현재 비밀번호가 틀리면 u009이고 이메일은 바뀌지 않는다")
     void changeAccount_wrongPassword() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
@@ -327,7 +326,6 @@ class CredentialServiceTest {
         assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad")))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
-        assertThat(user.getUsername()).isEqualTo("a");
         assertThat(user.getEmail()).isEqualTo("a@a.com");
         verify(loginAttemptRepository, never()).reset(any());
     }
@@ -335,7 +333,7 @@ class CredentialServiceTest {
     @Test
     @DisplayName("관리자가 타인의 계정을 바꿀 때는 관리자 자신의 비밀번호를 확인하고 관리자 키로 시도를 센다")
     void changeAccount_adminOther_checksActorPassword() {
-        User admin = User.builder().username("admin").email("ad@a.com").nickname("admin").password("adminEnc").roles(Set.of(Role.ADMIN)).build();
+        User admin = User.builder().email("ad@a.com").nickname("admin").password("adminEnc").roles(Set.of(Role.ADMIN)).build();
         ReflectionTestUtils.setField(admin, "id", 99L);
         given(userRepository.findByIdAndDeletedFalse(99L)).willReturn(Optional.of(admin));
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
@@ -344,24 +342,23 @@ class CredentialServiceTest {
 
         credentialService.changeAccount(1L, account("adminpw"));
 
-        assertThat(user.getUsername()).isEqualTo("new");
-        assertThat(admin.getUsername()).isEqualTo("admin");
+        assertThat(user.getEmail()).isEqualTo("new@a.com");
+        assertThat(admin.getEmail()).isEqualTo("ad@a.com");
         verify(loginAttemptRepository).attempt(AttemptLimitRepository.passwordChangeKey(99L));
     }
 
     @Test
-    @DisplayName("다른 회원이 쓰는 아이디·이메일이면 u008이고 자기 id는 제외하고 검사한다")
+    @DisplayName("다른 회원이 쓰는 이메일이면 u008이고 자기 id는 제외하고 검사한다")
     void changeAccount_duplicate() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
-        given(userRepository.existsByUsernameAndIdNot("new", 1L)).willReturn(false);
         given(userRepository.existsByEmailAndIdNot("new@a.com", 1L)).willReturn(true);
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NAME_DUPLICATE));
-        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 
     @Test
@@ -376,7 +373,7 @@ class CredentialServiceTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
         verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
         verifyNoInteractions(passwordEncoder);
-        assertThat(user.getUsername()).isEqualTo("a");
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 
     @Test
@@ -409,7 +406,7 @@ class CredentialServiceTest {
     }
 
     @Test
-    @DisplayName("Redis 장애로 시도 횟수를 못 세면 계정 변경은 실패하고 아이디·이메일이 그대로다")
+    @DisplayName("Redis 장애로 시도 횟수를 못 세면 계정 변경은 실패하고 이메일이 그대로다")
     void changeAccount_redisDown_failsClosed() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(loginAttemptRepository.attempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
@@ -418,7 +415,6 @@ class CredentialServiceTest {
         assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
                 .isInstanceOf(RedisConnectionFailureException.class);
 
-        assertThat(user.getUsername()).isEqualTo("a");
         assertThat(user.getEmail()).isEqualTo("a@a.com");
         verifyNoInteractions(passwordEncoder, emailVerificationService);
     }
@@ -430,7 +426,7 @@ class CredentialServiceTest {
     }
 
     private User admin99() {
-        User admin = User.builder().username("admin").email("ad@a.com").nickname("admin").password("adminEnc").roles(Set.of(Role.ADMIN)).build();
+        User admin = User.builder().email("ad@a.com").nickname("admin").password("adminEnc").roles(Set.of(Role.ADMIN)).build();
         ReflectionTestUtils.setField(admin, "id", 99L);
         return admin;
     }
@@ -601,7 +597,7 @@ class CredentialServiceTest {
     @Test
     @DisplayName("비밀번호 확인 뒤 트랜잭션 안에서 다시 읽은 회원의 버전이 다르면 409(1003)이고 비밀번호·tokenVersion은 그대로다")
     void changePassword_versionChangedAfterCheck_conflict() {
-        User changed = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        User changed = User.builder().email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(changed, "id", 1L);
         ReflectionTestUtils.setField(changed, "version", 1L);   // 확인(스냅샷, version null) 뒤 다른 변경이 반영된 상태
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user), Optional.of(changed));
@@ -633,9 +629,9 @@ class CredentialServiceTest {
     }
 
     @Test
-    @DisplayName("계정 변경도 확인 뒤 호출자의 버전이 바뀌었으면 409(1003)이고 아이디·이메일은 그대로다")
+    @DisplayName("계정 변경도 확인 뒤 호출자의 버전이 바뀌었으면 409(1003)이고 이메일은 그대로다")
     void changeAccount_versionChangedAfterCheck_conflict() {
-        User changed = User.builder().username("a").email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
+        User changed = User.builder().email("a@a.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(changed, "id", 1L);
         ReflectionTestUtils.setField(changed, "version", 1L);
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user), Optional.of(changed));
@@ -643,10 +639,10 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changeAccount(1L,
-                AccountChange.builder().username("newname").email("new@a.com").currentPassword("old").build()))
+                AccountChange.builder().email("new@a.com").currentPassword("old").build()))
                 .isInstanceOfSatisfying(com.devterse.terselog.api.common.exception.CustomException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.common.constant.ResponseCode.DATA_CONFLICT));
-        assertThat(changed.getUsername()).isEqualTo("a");
+        assertThat(changed.getEmail()).isEqualTo("a@a.com");
         verify(emailVerificationService, never()).onEmailChanged(any());
     }
 }

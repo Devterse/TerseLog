@@ -33,7 +33,6 @@ import static org.mockito.Mockito.when;
 @ExtendWith(OutputCaptureExtension.class)
 class AdminAccountInitializerTest {
 
-    static final String USERNAME = "bossadmin";
     static final String EMAIL = "boss-secret@example.com";
     static final String NICKNAME = "BossNick";
     static final String PASSWORD = "Sup3r-secret-pw!";
@@ -70,18 +69,18 @@ class AdminAccountInitializerTest {
         });
     }
 
-    private AdminAccountInitializer initializer(String username, String email, String nickname, String password, boolean fail) {
-        return new AdminAccountInitializer(new AdminAccountProperties(username, email, nickname, password, fail),
+    private AdminAccountInitializer initializer(String email, String nickname, String password, boolean fail) {
+        return new AdminAccountInitializer(new AdminAccountProperties(email, nickname, password, fail),
                 userRepository, passwordEncoder, validator, txManager);
     }
 
     private AdminAccountInitializer full(boolean fail) {
-        return initializer(USERNAME, EMAIL, NICKNAME, PASSWORD, fail);
+        return initializer(EMAIL, NICKNAME, PASSWORD, fail);
     }
 
     private void assertNoSecrets(CapturedOutput output, Throwable e) {
         String all = output.getAll() + (e == null ? "" : e.getMessage());
-        assertThat(all).doesNotContain(USERNAME).doesNotContain(EMAIL).doesNotContain(NICKNAME).doesNotContain(PASSWORD);
+        assertThat(all).doesNotContain(EMAIL).doesNotContain(NICKNAME).doesNotContain(PASSWORD);
     }
 
     @Test
@@ -101,7 +100,7 @@ class AdminAccountInitializerTest {
     void adminExists_noValues_silent(CapturedOutput output) {
         when(userRepository.existsByRolesContainingAndDeletedFalse(Role.ADMIN)).thenReturn(true);
 
-        initializer(null, null, null, null, true).run(null);
+        initializer(null, null, null, true).run(null);
 
         verify(userRepository, never()).saveAndFlush(any());
         assertThat(output.getAll()).doesNotContain("무시합니다");
@@ -110,7 +109,7 @@ class AdminAccountInitializerTest {
     @Test
     @DisplayName("관리자도 값도 없으면 경고만 남기고 fail-on-invalid=true여도 기동한다")
     void noAdmin_noValues_warns(CapturedOutput output) {
-        assertThatCode(() -> initializer("", "", "", "", true).run(null)).doesNotThrowAnyException();
+        assertThatCode(() -> initializer("", "", "", true).run(null)).doesNotThrowAnyException();
 
         verify(userRepository, never()).saveAndFlush(any());
         assertThat(output.getAll()).contains("활성 관리자가 없습니다");
@@ -125,7 +124,6 @@ class AdminAccountInitializerTest {
         verify(userRepository).saveAndFlush(captor.capture());
         User saved = captor.getValue();
         assertThat(saved.getRoles()).containsExactly(Role.ADMIN);
-        assertThat(saved.getUsername()).isEqualTo(USERNAME);
         assertThat(saved.getEmail()).isEqualTo(EMAIL);
         assertThat(saved.getNickname()).isEqualTo(NICKNAME);
         assertThat(saved.getPassword()).isEqualTo("ENCODED").isNotEqualTo(PASSWORD);
@@ -137,11 +135,11 @@ class AdminAccountInitializerTest {
     @Test
     @DisplayName("일부 값만 있으면 fail-on-invalid=true는 누락된 환경변수 이름만 담아 실패한다")
     void partial_failTrue(CapturedOutput output) {
-        AdminAccountInitializer init = initializer(USERNAME, EMAIL, null, PASSWORD, true);
+        AdminAccountInitializer init = initializer(EMAIL, null, PASSWORD, true);
 
         assertThatThrownBy(() -> init.run(null)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ADMIN_NICKNAME")
-                .hasMessageNotContaining("ADMIN_USERNAME")
+                .hasMessageNotContaining("ADMIN_EMAIL")
                 .satisfies(e -> assertNoSecrets(output, e));
         verify(userRepository, never()).saveAndFlush(any());
     }
@@ -149,22 +147,22 @@ class AdminAccountInitializerTest {
     @Test
     @DisplayName("일부 값만 있으면 fail-on-invalid=false는 경고 후 만들지 않고 기동한다")
     void partial_failFalse(CapturedOutput output) {
-        assertThatCode(() -> initializer(USERNAME, null, null, null, false).run(null)).doesNotThrowAnyException();
+        assertThatCode(() -> initializer(null, NICKNAME, null, false).run(null)).doesNotThrowAnyException();
 
         verify(userRepository, never()).saveAndFlush(any());
-        assertThat(output.getAll()).contains("ADMIN_EMAIL").contains("ADMIN_NICKNAME").contains("ADMIN_PASSWORD");
+        assertThat(output.getAll()).contains("ADMIN_EMAIL").contains("ADMIN_PASSWORD").doesNotContain("ADMIN_NICKNAME");
         assertNoSecrets(output, null);
     }
 
     @Test
-    @DisplayName("회원가입 규칙을 어기면(아이디 대문자·짧은 비밀번호) fail-on-invalid=true는 환경변수 이름만 담아 실패한다")
+    @DisplayName("회원가입 규칙을 어기면(닉네임 특수문자·짧은 비밀번호) fail-on-invalid=true는 환경변수 이름만 담아 실패한다")
     void invalid_failTrue(CapturedOutput output) {
-        AdminAccountInitializer init = initializer("BAD", EMAIL, NICKNAME, "short", true);
+        AdminAccountInitializer init = initializer(EMAIL, "BAD!", "short", true);
 
         assertThatThrownBy(() -> init.run(null)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ADMIN_USERNAME").hasMessageContaining("ADMIN_PASSWORD")
-                .hasMessageNotContaining("ADMIN_EMAIL").hasMessageNotContaining("ADMIN_NICKNAME")
-                .hasMessageNotContaining("BAD").hasMessageNotContaining("short")
+                .hasMessageContaining("ADMIN_NICKNAME").hasMessageContaining("ADMIN_PASSWORD")
+                .hasMessageNotContaining("ADMIN_EMAIL")
+                .hasMessageNotContaining("BAD!").hasMessageNotContaining("short")
                 .satisfies(e -> assertNoSecrets(output, e));
         verify(userRepository, never()).saveAndFlush(any());
     }
@@ -173,7 +171,7 @@ class AdminAccountInitializerTest {
     @DisplayName("회원가입 규칙을 어기면 fail-on-invalid=false는 경고만 남기고 만들지 않는다. 형식이 잘못된 이메일 값도 로그에 없다")
     void invalid_failFalse(CapturedOutput output) {
         String badEmail = "not-an-email-value";
-        assertThatCode(() -> initializer(USERNAME, badEmail, NICKNAME, PASSWORD, false).run(null)).doesNotThrowAnyException();
+        assertThatCode(() -> initializer(badEmail, NICKNAME, PASSWORD, false).run(null)).doesNotThrowAnyException();
 
         verify(userRepository, never()).saveAndFlush(any());
         assertThat(output.getAll()).contains("ADMIN_EMAIL").doesNotContain(badEmail);
@@ -184,18 +182,18 @@ class AdminAccountInitializerTest {
     @DisplayName("bcrypt 72바이트를 넘는 비밀번호는 규칙 위반이다(UserJoin 검증 재사용)")
     void invalid_passwordBytes() {
         String longKorean = "가".repeat(30);   // 30자(길이 OK) = 90바이트
-        AdminAccountInitializer init = initializer(USERNAME, EMAIL, NICKNAME, longKorean, true);
+        AdminAccountInitializer init = initializer(EMAIL, NICKNAME, longKorean, true);
 
         assertThatThrownBy(() -> init.run(null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("ADMIN_PASSWORD");
     }
 
     @Test
-    @DisplayName("같은 아이디 회원이 있으면 승격하지 않고(true는 실패, 환경변수 이름만)")
-    void usernameConflict_failTrue(CapturedOutput output) {
-        when(userRepository.existsByUsername(USERNAME)).thenReturn(true);
+    @DisplayName("같은 이메일 회원이 있으면 승격하지 않고(true는 실패, 환경변수 이름만)")
+    void emailConflict_failTrue(CapturedOutput output) {
+        when(userRepository.existsByEmail(EMAIL)).thenReturn(true);
 
         assertThatThrownBy(() -> full(true).run(null)).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ADMIN_USERNAME").hasMessageNotContaining("ADMIN_EMAIL")
+                .hasMessageContaining("ADMIN_EMAIL").hasMessageNotContaining("ADMIN_NICKNAME")
                 .satisfies(e -> assertNoSecrets(output, e));
         verify(userRepository, never()).saveAndFlush(any());
         verify(userRepository, never()).save(any());
@@ -210,7 +208,7 @@ class AdminAccountInitializerTest {
         assertThatCode(() -> full(false).run(null)).doesNotThrowAnyException();
 
         verify(userRepository, never()).saveAndFlush(any());
-        assertThat(output.getAll()).contains("ADMIN_EMAIL").contains("ADMIN_NICKNAME").doesNotContain("ADMIN_USERNAME");
+        assertThat(output.getAll()).contains("ADMIN_EMAIL").contains("ADMIN_NICKNAME").doesNotContain("ADMIN_PASSWORD");
         assertNoSecrets(output, null);
     }
 

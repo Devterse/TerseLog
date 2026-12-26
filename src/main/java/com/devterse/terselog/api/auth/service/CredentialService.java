@@ -22,7 +22,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.util.Objects;
 
 /**
- * 자격 증명 관리: 비밀번호 변경, 계정(로그인 아이디·이메일) 변경, 탈퇴. 모두 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
+ * 자격 증명 관리: 비밀번호 변경, 계정(로그인에 쓰는 이메일) 변경, 탈퇴. 모두 현재 비밀번호를 확인하고, 그 확인에 시도 제한·세션 무효화를 쓰므로 auth에 둔다
  * (CLAUDE.md 패키지 구조 규칙: A의 흐름이 B의 정책·저장소를 쓰면 B로 옮긴다). URL은 회원 아래 그대로다.
  * 응답 코드(u004·u006·u008·u009·u010·u013 등)는 API 계약이라 바꾸지 않고 user의 코드를 쓴다(auth → user는 허용 방향).
  */
@@ -69,10 +69,10 @@ public class CredentialService {
         });
     }
 
-    //계정(로그인 아이디·이메일) 변경 (본인 또는 관리자)
-    //탈취한 Access Token만으로 아이디·이메일을 바꿔 계정을 빼앗지 못하게, 요청한 사람(호출자)의 현재 비밀번호를 확인한다.
+    //계정(로그인에 쓰는 이메일) 변경 (본인 또는 관리자)
+    //탈취한 Access Token만으로 이메일을 바꿔 계정을 빼앗지 못하게, 요청한 사람(호출자)의 현재 비밀번호를 확인한다.
     //관리자가 타인의 계정을 바꿀 때는 대상의 비밀번호를 모르므로 관리자 자신의 비밀번호를 확인한다.
-    //세션은 끊지 않는다: 인증은 userId로 하므로(username은 인증 조회에 쓰지 않음) 기존 토큰이 계속 유효해도 문제가 없다.
+    //세션은 끊지 않는다: 인증은 userId로 하므로(이메일은 인증 조회에 쓰지 않음) 기존 토큰이 계속 유효해도 문제가 없다.
     public void changeAccount(Long id, AccountChange request) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
             throw AuthException.accessDenied();
@@ -84,11 +84,10 @@ public class CredentialService {
         transaction.executeWithoutResult(status -> {
             User actor = findUnchanged(actorSnapshot);
             User user = actorId.equals(id) ? actor : userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
-            if (userRepository.existsByUsernameAndIdNot(request.getUsername(), id)
-                    || userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
+            if (userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
                 throw UserException.duplicate();
             }
-            if (user.changeAccount(request.getUsername(), request.getEmail())) {
+            if (user.changeAccount(request.getEmail())) {
                 // 새 이메일은 확인하지 않았으므로 다시 인증받게 한다(현재 세션은 유지, 다음 로그인부터 인증 필요)
                 emailVerificationService.onEmailChanged(user);
             }

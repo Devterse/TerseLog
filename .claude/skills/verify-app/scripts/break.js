@@ -10,7 +10,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
 
 (async () => {
   await stack(['up', '-d', '--wait'], { RELAX: '1' });   // 다시 돌릴 때도 완화된 제한에서 시작한다
-  const admin = (await login(ADMIN.username, ADMIN.password)).j.data.accessToken;
+  const admin = (await login(ADMIN.email, ADMIN.password)).j.data.accessToken;
   const board = await ok('POST', '/boards', admin, { name: '파괴' + RUN, description: 'x', writePermission: 'USER' });
   const users = await Promise.all(['ba', 'bb', 'bc', 'bd', 'be'].map((n) => makeUser(n)));
   const [a, b, victim, m1, m2] = users;
@@ -19,7 +19,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
 
   console.log('\n# 1. 이상한 입력');
   await step('깨진 JSON·엉뚱한 타입: 모두 4xx', async () => {
-    const bodies = ['', '{', 'null', '[]', '"x"', '123', '{"title":{}}', '{"title":["a"],"content":["b"]}', '{"title":null,"content":null}', '['.repeat(20000), '{"a":'.repeat(5000), '\u0000', '{"title":"a","content":"b"', '{"username":1e999}'];
+    const bodies = ['', '{', 'null', '[]', '"x"', '123', '{"title":{}}', '{"title":["a"],"content":["b"]}', '{"title":null,"content":null}', '['.repeat(20000), '{"a":'.repeat(5000), '\u0000', '{"title":"a","content":"b"', '{"email":1e999}'];
     const urls = [['POST', '/auth/login'], ['POST', '/users'], ['POST', `/boards/${board}/posts`], ['PUT', '/posts/' + pid], ['POST', `/posts/${pid}/comments`], ['PATCH', `/users/${a.id}/password`], ['POST', '/auth/password-reset'], ['POST', '/auth/email-verification/confirm']];
     const rs = [];
     for (const [m, u] of urls) rs.push(...await Promise.all(bodies.map(async (x) => ({ label: `${m} ${u} ${x.slice(0, 20)}`, ...await call(m, u, a.token, x) }))));
@@ -36,7 +36,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
       rs.push({ label: '글 ' + l, ...await call('POST', `/boards/${board}/posts`, a.token, { title: x, content: x }) });
       rs.push({ label: '댓글 ' + l, ...await call('POST', `/posts/${pid}/comments`, a.token, { content: x }) });
       rs.push({ label: '닉네임 ' + l, ...await call('PUT', '/users/' + a.id, a.token, { nickname: x }) });
-      rs.push({ label: '로그인 ' + l, ...await call('POST', '/auth/login', null, { username: x, password: x }) });
+      rs.push({ label: '로그인 ' + l, ...await call('POST', '/auth/login', null, { email: x, password: x }) });
       rs.push({ label: '검색 ' + l, ...await call('GET', `/boards/${board}/posts?keyValue=${encodeURIComponent(x.replace(/\ud800/, '%'))}`) });
     }
     no5xx(rs);
@@ -74,7 +74,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     return tally(rs);
   });
   await step('요청에 권한을 끼워 넣어도 무시', async () => {
-    const id = (await call('POST', '/users', null, { username: 'evil_' + RUN, password: PW, email: `evil-${RUN}@example.com`, nickname: '침입' + RUN, roles: ['ADMIN'], role: 'ADMIN', emailVerified: true, id: 1 })).j.data;
+    const id = (await call('POST', '/users', null, { password: PW, email: `evil-${RUN}@example.com`, nickname: '침입' + RUN, roles: ['ADMIN'], role: 'ADMIN', emailVerified: true, id: 1 })).j.data;
     await call('PUT', '/users/' + b.id, b.token, { nickname: b.nickname, roles: ['ADMIN'], role: 'ADMIN' });
     const l = (await ok('GET', '/users?size=100', admin)).content.filter((u) => [id, b.id].includes(u.id));
     must(l.length >= 1 && l.every((u) => !u.roles.includes('ADMIN')), '관리자가 됨');
@@ -102,13 +102,13 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
   await step('다른 사이트에서 부르기(CORS)·계정 존재 숨기기', async () => {
     const r = await raw('POST', '/api/v1/auth/refresh', { headers: { Origin: 'https://evil.example.com' } });
     must(r.s === 403 && !r.h['access-control-allow-origin'], '다른 사이트 허용 ' + r.s);
-    const x = await login('no_such_user', 'Wrong-pass-1'); const y = await login(b.username, 'Wrong-pass-1');
+    const x = await login('nobody@example.com', 'Wrong-pass-1'); const y = await login(b.email, 'Wrong-pass-1');
     must(x.s === y.s && x.code === y.code && x.j.message === y.j.message, '로그인 응답으로 가입 여부가 드러남');
     const [r1, r2] = [await call('POST', '/auth/password-reset', null, { email: b.email }), await call('POST', '/auth/password-reset', null, { email: 'nobody@example.com' })];
     must(r1.s === r2.s && r1.code === r2.code, '재설정 응답으로 가입 여부가 드러남');
   });
   await step('같은 쿠키로 동시 갱신 10번: 세션이 안 끊기고, 훔친 옛 쿠키는 전부 끊음', async () => {
-    const l = await login(victim.username); const old = cookieOf(l);
+    const l = await login(victim.email); const old = cookieOf(l);
     const refresh = (ck) => raw('POST', '/api/v1/auth/refresh', { headers: { Cookie: ck } });
     const rs = await times(10, () => refresh(old)); no5xx(rs);
     const win = rs.filter((r) => r.s === 200); must(win.length === 10, `성공 ${win.length}번(재사용 유예 안이라 모두 새 쿠키를 받아야 함)`);
@@ -121,7 +121,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
 
   await step('로그아웃한 직후 옛 쿠키로 갱신: 로그아웃한 세션이 살아나지 않음', async () => {
     const send = (path, ck) => raw('POST', '/api/v1/auth' + path, { headers: { Cookie: ck } });
-    const old = cookieOf(await login(victim.username)); const r = await send('/refresh', old); must(r.s === 200, '갱신 실패 ' + r.code);
+    const old = cookieOf(await login(victim.email)); const r = await send('/refresh', old); must(r.s === 200, '갱신 실패 ' + r.code);
     must((await send('/logout', cookieOf(r))).s === 200, '로그아웃 실패');
     const x = await send('/refresh', old); must(x.s === 401 && x.code === 'a007', '로그아웃한 세션이 살아남 ' + x.s + ' ' + x.code);
   });
@@ -136,8 +136,8 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     must(p.commentCnt === l.totalElements, `표시 ${p.commentCnt} 실제 ${l.totalElements}`);
     return `등록 ${tally(made)}, 삭제 ${tally(del)}, 남은 ${l.totalElements}`;
   });
-  await step('같은 아이디로 동시 가입 10번: 1명만', async () => {
-    const rs = await times(10, () => call('POST', '/users', null, { username: 'race_' + RUN, password: PW, email: `race-${RUN}@example.com`, nickname: '경주' + RUN })); no5xx(rs);
+  await step('같은 이메일로 동시 가입 10번: 1명만', async () => {
+    const rs = await times(10, () => call('POST', '/users', null, { password: PW, email: `race-${RUN}@example.com`, nickname: '경주' + RUN })); no5xx(rs);
     must(rs.filter((r) => r.s === 201).length === 1, tally(rs)); return tally(rs);
   });
   await step('글을 지우는 동시에 댓글 달기: 멈추거나 남는 댓글 없음', async () => {
@@ -155,20 +155,20 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     for (const u of [m1, m2]) await ok('PATCH', `/users/${u.id}/role`, admin, { role: 'ADMIN' });
     const me = (await ok('GET', '/users/me', admin)).id;
     const rs = await Promise.all([call('PATCH', `/users/${m1.id}/role`, admin, { role: 'USER' }), call('PATCH', `/users/${m2.id}/role`, m1.token, { role: 'USER' }), call('PATCH', `/users/${me}/role`, m2.token, { role: 'USER' })]); no5xx(rs);
-    const alive = []; for (const [n, w] of [[ADMIN.username, ADMIN.password], [m1.username, PW], [m2.username, PW]]) { const t = (await login(n, w)).j.data.accessToken; if ((await call('GET', '/users', t)).s === 200) alive.push(t); }
+    const alive = []; for (const [n, w] of [[ADMIN.email, ADMIN.password], [m1.email, PW], [m2.email, PW]]) { const t = (await login(n, w)).j.data.accessToken; if ((await call('GET', '/users', t)).s === 200) alive.push(t); }
     must(alive.length >= 1, '관리자가 아무도 없음'); await call('PATCH', `/users/${me}/role`, alive[0], { role: 'ADMIN' }); return `${tally(rs)}, 남은 관리자 ${alive.length}명`;
   });
   await step('여기까지 서버 로그에 처리 못 한 예외가 없음', async () => { const n = (await stack(['logs', 'app'], { RELAX: '1' })).split('\n').filter((l) => / ERROR /.test(l)); must(!n.length, `${n.length}건: ${n.slice(0, 2).join(' ').slice(0, 300)}`); });
 
   console.log('\n# 4. 고장 내기');
   await step('메일 서버 꺼짐: 가입은 되고, 켠 뒤 다시 받기로 인증', async () => {
-    await stack(['stop', 'mailpit']); const email = `nomail-${RUN}@example.com`; const r = await call('POST', '/users', null, { username: 'nomail_' + RUN, password: PW, email, nickname: '무메일' + RUN }); await wait(1000); await stack(['up', '-d', '--wait', 'mailpit']);
+    await stack(['stop', 'mailpit']); const email = `nomail-${RUN}@example.com`; const r = await call('POST', '/users', null, { password: PW, email, nickname: '무메일' + RUN }); await wait(1000); await stack(['up', '-d', '--wait', 'mailpit']);
     must(r.s === 201 && r.ms < 5000, `가입 ${r.s} ${r.ms}ms`); must((await call('POST', '/auth/email-verification', null, { email })).s === 200, '다시 받기 실패');
     must((await call('POST', '/auth/email-verification/confirm', null, { token: (await mailLink(email)).split('token=')[1] })).s === 200, '인증 실패');
   });
   // 준비 단계의 완화된 제한(RELAX)을 여기서 운영 기본값으로 되돌린다. 컨테이너가 새로 만들어지므로 재배포와 같다
-  const session = await login(b.username); const img = (await upload(a.token, 'k.png', 'image/png', png(8, 8))).j.data.url;
-  const alive = async (label, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { const r = await Promise.all([call('GET', '/boards'), login(b.username)]); if (r.every((x) => x.s === 200)) return Date.now() - t; await wait(500); } throw new Error(label + ': 스스로 돌아오지 않음'); };
+  const session = await login(b.email); const img = (await upload(a.token, 'k.png', 'image/png', png(8, 8))).j.data.url;
+  const alive = async (label, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { const r = await Promise.all([call('GET', '/boards'), login(b.email)]); if (r.every((x) => x.s === 200)) return Date.now() - t; await wait(500); } throw new Error(label + ': 스스로 돌아오지 않음'); };
   await step('사용 중 재배포: 실패한 요청 없음, 로그인 유지', async () => {
     let stop = false; const rs = []; const load = (async () => { while (!stop) { rs.push(await call('GET', '/boards')); await wait(150); } })();
     await stack(['up', '-d', '--wait', '--force-recreate', '--no-deps', 'app']); await wait(1000); stop = true; await load; no5xx(rs);
@@ -177,12 +177,12 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
   });
   await step('Redis 꺼짐: 읽기·댓글은 되고 로그인은 바로 실패, 켜면 복구', async () => {
     await stack(['stop', 'redis']);
-    const [r, c, l] = await Promise.all([call('GET', '/posts/' + pid), call('POST', `/posts/${pid}/comments`, a.token, { content: 'redis 없음' }), login(b.username)]);
+    const [r, c, l] = await Promise.all([call('GET', '/posts/' + pid), call('POST', `/posts/${pid}/comments`, a.token, { content: 'redis 없음' }), login(b.email)]);
     await stack(['up', '-d', '--wait', 'redis']);
     must(r.s === 200 && c.s === 201, `읽기 ${r.s}, 댓글 ${c.s}`); must(l.s >= 500 && l.ms < 5000, `로그인 ${l.s} ${l.ms}ms`); return `로그인 ${l.s} ${l.ms}ms, 복구 ${await alive('Redis')}ms`;
   });
   await step('Redis 멈춤(응답 없음): 읽기가 같이 멈추지 않음', async () => {
-    await stack(['pause', 'redis']); let rs; try { rs = await Promise.all([...Array.from({ length: 40 }, () => call('GET', '/posts/' + pid)), ...Array.from({ length: 40 }, () => call('GET', '/boards')), ...Array.from({ length: 10 }, () => login(b.username))]); } finally { await stack(['unpause', 'redis']); }
+    await stack(['pause', 'redis']); let rs; try { rs = await Promise.all([...Array.from({ length: 40 }, () => call('GET', '/posts/' + pid)), ...Array.from({ length: 40 }, () => call('GET', '/boards')), ...Array.from({ length: 10 }, () => login(b.email))]); } finally { await stack(['unpause', 'redis']); }
     const read = rs.slice(0, 80); no5xx(read); const max = Math.max(...read.map((r) => r.ms)); must(max < 10000, `읽기 ${max}ms`); return `읽기 80건 가장 늦은 응답 ${max}ms, 복구 ${await alive('Redis')}ms`;
   });
   await step('DB 꺼짐: 내부 정보 없는 오류로 답하고, 켜면 재시작 없이 복구', async () => {
@@ -212,7 +212,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
     return `DB를 쓰던 수정 ${using.s} ${using.ms}ms, 새 요청 ${tally(fresh)} 최대 ${freshMax}ms, 복구 ${await alive('DB')}ms`;
   });
   if (hasFront()) await step('화면: 서버가 죽었을 때 안내, 살아나면 다시 시도로 복구', async () => {
-    const br = await browser(); const p = await br.page(); await uiLogin(p, a.username);
+    const br = await browser(); const p = await br.page(); await uiLogin(p, a.email);
     await stack(['kill', 'app']);   // 정상 종료가 아니라 강제 종료
     await p.goto(BLOG + '/', { waitUntil: 'commit' }); await wait(2500); const blank = !(await p.locator('main').innerText()).trim();
     await btn(p, '다시 시도').waitFor({ timeout: 45000 }); await p.screenshot({ path: SHOTS + '/서버꺼짐.png' });
@@ -227,8 +227,8 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
 
   console.log('\n# 5. 횟수 제한(운영 기본값)');
   await step('댓글 도배: 10개 뒤 429', async () => { const rs = []; for (let i = 0; i < 12; i++) rs.push(await call('POST', `/posts/${pid}/comments`, b.token, { content: '도배' + i })); must(rs.filter((r) => r.s === 201).length === 10 && rs.at(-1).s === 429, tally(rs)); });
-  await step('비밀번호 대입: 5번 뒤 잠금, 가짜 IP로도 우회 못 함', async () => { const rs = []; for (let i = 0; i < 6; i++) rs.push(await call('POST', '/auth/login', null, { username: m1.username, password: 'Guess-pass-' + i }, { 'X-Forwarded-For': '9.9.9.' + i, 'X-Real-IP': '8.8.8.' + i, Forwarded: 'for=7.7.7.' + i })); must(rs.slice(0, 5).every((r) => r.s === 401) && rs[5].s === 429, rs.map((r) => r.s).join()); must((await login(m1.username)).s === 429, '맞는 비밀번호로 잠금이 풀림'); });
-  await step('가입 도배: 5번 뒤 429', async () => { await stack(['exec', '-T', 'redis', 'sh', '-c', "redis-cli --scan --pattern 'rate:user:join:*' | xargs -r redis-cli del"]); const rs = []; for (let i = 0; i < 7; i++) rs.push(await call('POST', '/users', null, { username: `spam${i}_${RUN}`, password: PW, email: `spam${i}-${RUN}@example.com`, nickname: `스팸${i}${RUN}` })); must(rs.filter((r) => r.s === 201).length === 5 && rs.at(-1).s === 429, tally(rs)); });
+  await step('비밀번호 대입: 5번 뒤 잠금, 가짜 IP로도 우회 못 함', async () => { const rs = []; for (let i = 0; i < 6; i++) rs.push(await call('POST', '/auth/login', null, { email: m1.email, password: 'Guess-pass-' + i }, { 'X-Forwarded-For': '9.9.9.' + i, 'X-Real-IP': '8.8.8.' + i, Forwarded: 'for=7.7.7.' + i })); must(rs.slice(0, 5).every((r) => r.s === 401) && rs[5].s === 429, rs.map((r) => r.s).join()); must((await login(m1.email)).s === 429, '맞는 비밀번호로 잠금이 풀림'); });
+  await step('가입 도배: 5번 뒤 429', async () => { await stack(['exec', '-T', 'redis', 'sh', '-c', "redis-cli --scan --pattern 'rate:user:join:*' | xargs -r redis-cli del"]); const rs = []; for (let i = 0; i < 7; i++) rs.push(await call('POST', '/users', null, { password: PW, email: `spam${i}-${RUN}@example.com`, nickname: `스팸${i}${RUN}` })); must(rs.filter((r) => r.s === 201).length === 5 && rs.at(-1).s === 429, tally(rs)); });
   await step('서버 로그에 비밀번호·메일 주소·토큰이 없음', async () => { const log = await stack(['logs', 'app']); const leak = Object.entries({ 비밀번호: PW, 관리자비밀번호: ADMIN.password, 메일: `${RUN}@example.com`, 접근토큰: a.token.split('.')[2], 쿠키: cookieOf(session).split('=')[1] }).filter(([, v]) => log.includes(v)).map(([k]) => k); must(!leak.length, '로그에 남음: ' + leak); });
   finish('break.json');
 })().catch((e) => { console.error('중단:', e.stack); process.exit(2); });

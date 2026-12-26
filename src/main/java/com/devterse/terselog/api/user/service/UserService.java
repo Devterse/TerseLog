@@ -43,14 +43,14 @@ public class UserService {
     private final TransactionOperations transaction;
 
     //사용자 가입
-    //횟수 제한(Redis)은 트랜잭션 밖에서 DB 조회 전에 센다(중복 확인으로 아이디·이메일을 대량 조회하지 못하게, Redis 장애 때 DB 연결을 쥔 채 기다리지 않게).
+    //횟수 제한(Redis)은 트랜잭션 밖에서 DB 조회 전에 센다(중복 확인으로 이메일을 대량 조회하지 못하게, Redis 장애 때 DB 연결을 쥔 채 기다리지 않게).
     //bcrypt 해시도 트랜잭션 밖에서 만든다(연결을 쥐는 시간을 줄인다). 중복 확인·저장·이벤트 발행만 트랜잭션으로 감싼다
     //(UserJoinedEvent 리스너는 이 트랜잭션 안에서 실행돼야 한다, MANDATORY)
     public Long join(UserJoin request, String clientIp) {
         joinRateLimiter.check(clientIp);
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         return transaction.execute(status -> {
-            if (userRepository.existsByUsername(request.getUsername()) || userRepository.existsByEmail(request.getEmail())) {
+            if (userRepository.existsByEmail(request.getEmail())) {
                 throw UserException.duplicate();
             }
             if (userRepository.existsByNickname(request.getNickname())) {
@@ -58,7 +58,6 @@ public class UserService {
             }
 
             User user = User.builder()
-                    .username(request.getUsername())
                     .email(request.getEmail())
                     .nickname(request.getNickname())
                     .password(encodedPassword)
@@ -113,7 +112,7 @@ public class UserService {
         eventPublisher.publishEvent(new UserWithdrawnEvent(id));
     }
 
-    //프로필(닉네임) 수정 (본인 또는 관리자). 아이디·이메일은 현재 비밀번호 확인이 필요해 auth(CredentialService)가 바꾼다
+    //프로필(닉네임) 수정 (본인 또는 관리자). 이메일은 현재 비밀번호 확인이 필요해 auth(CredentialService)가 바꾼다
     @Transactional
     public void editUser(Long id, UserEdit request) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
@@ -156,7 +155,7 @@ public class UserService {
         if (before == Role.ADMIN) {
             eventPublisher.publishEvent(new UserAdminRevokedEvent(id));
         }
-        // 감사 로그는 DB 반영(충돌 시 여기서 예외)이 끝난 뒤 남긴다. 아이디·이메일은 남기지 않는다
+        // 감사 로그는 DB 반영(충돌 시 여기서 예외)이 끝난 뒤 남긴다. 이메일은 남기지 않는다
         userRepository.flush();
         log.info("회원 권한 변경: actorId={}, targetId={}, {} -> {}", actorId, id, before, role);
     }

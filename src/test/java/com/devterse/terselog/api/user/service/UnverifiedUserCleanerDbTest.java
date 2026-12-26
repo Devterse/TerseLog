@@ -83,7 +83,7 @@ class UnverifiedUserCleanerDbTest {
         transaction.executeWithoutResult(s -> userRepository.findById(id).orElseThrow().verifyEmail());
         transaction.executeWithoutResult(s -> {
             User user = userRepository.findById(id).orElseThrow();
-            user.changeAccount(user.getUsername(), "changed-" + user.getEmail());
+            user.changeAccount("changed-" + user.getEmail());
         });
         assertThat(userRepository.findById(id).orElseThrow().isEmailVerified()).isFalse();
 
@@ -106,7 +106,7 @@ class UnverifiedUserCleanerDbTest {
 
     private Long saveUser(boolean verified, int daysAgo) {
         String u = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        Long id = userRepository.save(User.builder().username("c" + u).email(u + "@t.com").nickname("n" + u)
+        Long id = userRepository.save(User.builder().email(u + "@t.com").nickname("n" + u)
                 .password("pw").roles(Set.of(Role.USER)).emailVerified(verified).build()).getId();
         created.add(id);
         jdbcTemplate.update("UPDATE tb_user SET create_at = ? WHERE id = ?",

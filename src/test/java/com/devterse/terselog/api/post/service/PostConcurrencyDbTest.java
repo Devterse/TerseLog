@@ -80,7 +80,7 @@ class PostConcurrencyDbTest {
         tx.executeWithoutResult(s -> {
             for (int i = 0; i < THREADS; i++) {
                 String u = UUID.randomUUID().toString().substring(0, 8);
-                User user = User.builder().username("c" + u).email(u + "@c.com").nickname("c" + u).password("pw").roles(Set.of(Role.USER)).build();
+                User user = User.builder().email(u + "@c.com").nickname("c" + u).password("pw").roles(Set.of(Role.USER)).build();
                 em.persist(user);
                 userIds.add(user.getId());
             }

@@ -68,7 +68,7 @@ class PostServiceTest {
 
     @BeforeEach
     void setUp() {
-        User author = User.builder().username("a").email("a@a.com").password("pw").roles(Set.of(Role.USER)).build();
+        User author = User.builder().email("a@a.com").password("pw").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(author, "id", 1L);
         board = Board.builder().name("b").description("d").build();
         ReflectionTestUtils.setField(board, "id", 10L);

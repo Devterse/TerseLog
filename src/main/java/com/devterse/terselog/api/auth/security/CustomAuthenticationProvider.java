@@ -29,10 +29,10 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
 
     @Override
     public Authentication authenticate(Authentication authentication) throws AuthenticationException {
-        String username = authentication.getName();
+        String email = authentication.getName();
         String password = authentication.getCredentials().toString();
 
-        UserDetails userDetails = findUser(username);
+        UserDetails userDetails = findUser(email);
 
         // 계정이 없어도 더미 해시로 비교해 응답 시간과 응답 내용으로 계정 존재 여부가 드러나지 않게 한다
         String encodedPassword = userDetails == null ? dummyPasswordHash : userDetails.getPassword();
@@ -49,9 +49,9 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
         return UsernamePasswordAuthenticationToken.class.isAssignableFrom(authentication);
     }
 
-    private UserDetails findUser(String username) {
+    private UserDetails findUser(String email) {
         try {
-            return customUserDetailsService.loadUserByUsername(username);
+            return customUserDetailsService.loadUserByUsername(email);
         } catch (UserException e) {
             return null;
         }

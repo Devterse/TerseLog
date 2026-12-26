@@ -155,7 +155,7 @@ class EndpointAccessDbTest {
     }
 
     private static CustomUserDetails loginUser(Role role) {
-        return CustomUserDetails.builder().userId(Long.valueOf(MISSING_ID)).username("access").password("pw")
+        return CustomUserDetails.builder().userId(Long.valueOf(MISSING_ID)).email("access@t.com").password("pw")
                 .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + role.name()))).build();
     }
 }

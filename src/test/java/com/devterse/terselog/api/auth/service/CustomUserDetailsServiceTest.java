@@ -29,7 +29,7 @@ class CustomUserDetailsServiceTest {
     @InjectMocks CustomUserDetailsService service;
 
     private User user(int tokenVersion) {
-        User u = User.builder().username("alice").email("a@t.com").password("enc").roles(Set.of(Role.USER)).build();
+        User u = User.builder().email("a@t.com").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(u, "id", 1L);
         ReflectionTestUtils.setField(u, "tokenVersion", tokenVersion);
         return u;
@@ -51,8 +51,8 @@ class CustomUserDetailsServiceTest {
     void loadUserByUsername_emailVerified() {
         User verified = user(0);
         ReflectionTestUtils.setField(verified, "emailVerified", true);
-        given(userRepository.findByUsername("alice")).willReturn(Optional.of(verified));
-        given(userRepository.findByUsername("bob")).willReturn(Optional.of(user(0)));
+        given(userRepository.findByEmail("alice")).willReturn(Optional.of(verified));
+        given(userRepository.findByEmail("bob")).willReturn(Optional.of(user(0)));
 
         assertThat(((CustomUserDetails) service.loadUserByUsername("alice")).isEmailVerified()).isTrue();
         assertThat(((CustomUserDetails) service.loadUserByUsername("bob")).isEmailVerified()).isFalse();

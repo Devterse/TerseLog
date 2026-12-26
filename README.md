@@ -18,8 +18,8 @@
 
 ## 주요 기능
 
-- **인증**: 로그인, 토큰 갱신(Refresh Token 로테이션), 로그아웃. 비밀번호를 바꾸면 `tokenVersion`이 올라가 기존 Access/Refresh Token이 모두 무효화됩니다. 같은 IP에서 같은 아이디로 5번 연속 실패하면 15분 동안 그 IP의 그 아이디 로그인을 막고, 같은 IP의 전체 실패가 첫 시도부터 15분 안에 50번을 넘으면 그 IP의 로그인을 막습니다(429). 남이 내 아이디로 일부러 틀려도 공격자 IP에서만 잠깁니다. 폐기된 Refresh Token이 다시 쓰이면 탈취로 보고 그 회원의 모든 세션(Access Token 포함)을 끊습니다.
-- **회원**: 가입, 조회, 수정, 탈퇴, 비밀번호 변경, 권한 변경(ADMIN). 활성 관리자가 없으면 기동 시 `ADMIN_*` 설정으로 첫 관리자를 만들고, 마지막 관리자는 탈퇴할 수 없습니다. 아이디는 영문 소문자·숫자·밑줄 4~20자, 닉네임은 한글·영문·숫자 2~20자입니다. 글·댓글 작성자로는 로그인 아이디 대신 닉네임이 보입니다. 탈퇴하면 글·댓글은 남고 작성자는 "탈퇴한 회원"으로 보이며, 같은 아이디·이메일·닉네임으로 다시 가입할 수 있습니다.
+- **인증**: 이메일·비밀번호 로그인, 토큰 갱신(Refresh Token 로테이션), 로그아웃. 비밀번호를 바꾸면 `tokenVersion`이 올라가 기존 Access/Refresh Token이 모두 무효화됩니다. 같은 IP에서 같은 이메일로 5번 연속 실패하면 15분 동안 그 IP의 그 계정 로그인을 막고, 같은 IP의 전체 실패가 첫 시도부터 15분 안에 50번을 넘으면 그 IP의 로그인을 막습니다(429). 남이 내 이메일로 일부러 틀려도 공격자 IP에서만 잠깁니다. 폐기된 Refresh Token이 다시 쓰이면 탈취로 보고 그 회원의 모든 세션(Access Token 포함)을 끊습니다.
+- **회원**: 가입, 조회, 수정, 탈퇴, 비밀번호 변경, 권한 변경(ADMIN). 활성 관리자가 없으면 기동 시 `ADMIN_*` 설정으로 첫 관리자를 만들고, 마지막 관리자는 탈퇴할 수 없습니다. 별도 아이디 없이 이메일로 로그인하고, 닉네임은 한글·영문·숫자 2~20자입니다. 글·댓글 작성자로는 이메일 대신 닉네임이 보입니다. 탈퇴하면 글·댓글은 남고 작성자는 "탈퇴한 회원"으로 보이며, 같은 이메일·닉네임으로 다시 가입할 수 있습니다.
 - **게시판**: 조회는 공개, 등록·수정·삭제는 ADMIN만 가능합니다. 게시판마다 글쓰기 권한(`writePermission`, 글쓰기 최소 역할: `USER` 로그인 회원 누구나, `ADMIN` 관리자만)을 정할 수 있습니다(등록 때 생략하면 `USER`, 수정 때는 필수).
 - **게시글**: CRUD, 제목/내용 검색, 정렬(최신·댓글·조회순), 페이징. 같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않습니다.
 - **이미지 업로드**: 게시글 본문에 넣을 이미지를 올립니다(JPEG·PNG만, 최대 5MB·4096×4096 픽셀). 파일 형식은 확장자가 아니라 파일 내용으로 판별하고, 다시 인코딩해 EXIF(GPS 등) 메타데이터를 지웁니다. 회원별로 하루 업로드 개수·용량 한도가 있고, 서버 메모리를 지키기 위해 동시에 처리하는 이미지 수를 제한합니다(초과 시 503).
@@ -37,7 +37,7 @@
 ### 인증 `/api/v1/auth`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/login` | 로그인 (Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
+| POST | `/login` | 이메일로 로그인 (`{"email","password"}`. Access Token 반환, Refresh Token 쿠키 발급, 연속 실패 시 잠금) | 공개 |
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
 | POST | `/password-reset` | 비밀번호 재설정 메일 요청 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
@@ -46,17 +46,17 @@
 | POST | `/email-verification/confirm` | 이메일 인증 (`{"token"}`, 메일 링크의 토큰. 24시간·1회용) | 공개 |
 | POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |
 
-가입하면 이메일로 인증 링크를 보내고, **인증하기 전에는 로그인할 수 없습니다**(비밀번호가 맞으면 403 `a022`). 아이디·이메일 변경에서 이메일을 바꾸면 새 주소로 다시 인증해야 합니다(현재 로그인은 유지). 인증 메일을 보낼 수 없는 환경은 `app.email-verification.required=false`로 끕니다.
+가입하면 이메일로 인증 링크를 보내고, **인증하기 전에는 로그인할 수 없습니다**(비밀번호가 맞으면 403 `a022`). 이메일을 바꾸면 새 주소로 다시 인증해야 합니다(현재 로그인은 유지). 인증 메일을 보낼 수 없는 환경은 `app.email-verification.required=false`로 끕니다.
 
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/` | 회원가입 (`data`는 새 회원 id, 인증 메일 발송. 같은 IP 1시간 5번을 넘으면 429 `u017`) | 공개 |
+| POST | `/` | 회원가입 (`{"email","nickname","password"}`. `data`는 새 회원 id, 인증 메일 발송. 같은 IP 1시간 5번을 넘으면 429 `u017`) | 공개 |
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |
 | PUT | `/{id}` | 프로필(닉네임) 수정 | 본인·ADMIN |
-| PATCH | `/{id}/account` | 아이디·이메일 변경 (요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 바꿀 때는 관리자 자신의 비밀번호) | 본인·ADMIN |
+| PATCH | `/{id}/account` | 이메일 변경 (`{"email","currentPassword"}`. 요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 바꿀 때는 관리자 자신의 비밀번호) | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
 | DELETE | `/{id}` | 회원 탈퇴 (본문에 요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 탈퇴시킬 때는 관리자 자신의 비밀번호. 익명화, 글·댓글 유지. 마지막 관리자면 409 `u016`) | 본인·ADMIN |
 | PATCH | `/{id}/role` | 권한 변경 (`{"role":"USER"}` 또는 `"ADMIN"`. 자신의 권한은 403 `u015`, 같은 역할이면 변경 없이 200, 관리자 권한을 회수하면 대상의 기존 토큰 무효화) | ADMIN |
@@ -136,7 +136,7 @@ docker compose ps
 
 IntelliJ에서는 `TerselogApplication`을 그대로 실행하면 됩니다. 작업 디렉터리가 프로젝트 루트여야 `.env`를 읽습니다(기본값).
 
-`.env`의 `ADMIN_USERNAME`·`ADMIN_EMAIL`·`ADMIN_NICKNAME`·`ADMIN_PASSWORD`는 첫 관리자 계정입니다. 활성 관리자가 없을 때 기동하면 이 값으로 관리자를 만들고(이미 있으면 무시), 모두 비우면 경고만 남기고 기동합니다. 값이 일부만 있거나 회원가입 규칙에 맞지 않거나 같은 아이디·이메일·닉네임 회원이 있으면 로컬은 경고 후 관리자 없이, 운영(prod)은 기동을 실패합니다. 기존 회원을 관리자로 올리지 않습니다.
+`.env`의 `ADMIN_EMAIL`·`ADMIN_NICKNAME`·`ADMIN_PASSWORD`는 첫 관리자 계정입니다. 활성 관리자가 없을 때 기동하면 이 값으로 관리자를 만들고(이미 있으면 무시), 모두 비우면 경고만 남기고 기동합니다. 값이 일부만 있거나 회원가입 규칙에 맞지 않거나 같은 이메일·닉네임 회원이 있으면 로컬은 경고 후 관리자 없이, 운영(prod)은 기동을 실패합니다. 기존 회원을 관리자로 올리지 않습니다.
 
 `.env`의 DB 이름·계정은 컨테이너를 처음 만들 때 적용됩니다. 값을 바꿨다면 `docker compose down -v`로 데이터를 지운 뒤 다시 띄웁니다. `JWT_SECRET`이 없으면 기동 시 `Could not resolve placeholder 'JWT_SECRET'` 오류로 실패합니다.
 
@@ -180,7 +180,7 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_EMAIL_VERIFICATION_LINK_BASE` | 이메일 인증을 쓰면 O (프론트 인증 페이지 주소(https), 메일 링크는 `{주소}?token=...`) |
 | `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
 | `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
-| `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
+| `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
 | `MANAGEMENT_SERVER_PORT`, `MANAGEMENT_SERVER_ADDRESS` | X (Actuator 관리 포트, 기본 `8081`·`127.0.0.1`. 컨테이너는 주소를 `0.0.0.0`으로 바꾸고 호스트 `127.0.0.1`에만 publish. 앱 포트와 같으면 기동 실패, `docs/environment.md` "Actuator(관리 포트)") |
 
 ```bash

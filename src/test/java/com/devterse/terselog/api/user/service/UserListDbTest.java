@@ -40,7 +40,7 @@ class UserListDbTest {
 
     private User newUser() {
         String s = UUID.randomUUID().toString().substring(0, 8);
-        User u = em.merge(User.builder().username("l" + s).email(s + "@t.com").nickname("n" + s).password("enc").roles(Set.of(Role.USER)).build());
+        User u = em.merge(User.builder().email(s + "@t.com").nickname("n" + s).password("enc").roles(Set.of(Role.USER)).build());
         em.flush();
         return u;
     }

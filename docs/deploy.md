@@ -181,8 +181,7 @@ sed -i "s|^JWT_SECRET=$|JWT_SECRET=$(openssl rand -base64 48)|" .env.prod
 |---|---|
 | `TERSELOG_TAG` | 배포할 버전. [Actions](https://github.com/Devterse/TerseLog/actions/workflows/ci.yml?query=branch%3Amain)에서 성공한 가장 위의 main 실행을 열면 아래쪽 요약에 `TERSELOG_TAG=sha-…`가 있습니다. `sha-`부터 넣습니다 |
 | `SPRING_MAIL_PASSWORD` | 1단계의 Resend 키(`re_…`) |
-| `ADMIN_USERNAME` | 관리자 아이디. 영문 소문자·숫자·밑줄 4~20자 |
-| `ADMIN_EMAIL` | 관리자 이메일 |
+| `ADMIN_EMAIL` | 관리자 이메일. 로그인할 때 씁니다 |
 | `ADMIN_NICKNAME` | 화면에 보일 이름. 한글·영문·숫자 2~20자 |
 | `ADMIN_PASSWORD` | 관리자 비밀번호. 8~64자, `$`·따옴표·공백은 쓰지 않기 |
 
@@ -216,7 +215,7 @@ curl -i https://api.terselog.com/api/v1/boards
 
 ### 관리자 비밀번호 지우기
 
-관리자는 첫 실행 때 만들어졌습니다. `nano .env.prod`로 `ADMIN_` 네 줄의 `=` 뒤를 지우고 다시 실행합니다. 계정은 그대로 남습니다.
+관리자는 첫 실행 때 만들어졌습니다. `nano .env.prod`로 `ADMIN_` 세 줄의 `=` 뒤를 지우고 다시 실행합니다. 계정은 그대로 남습니다.
 
 ```bash
 dc up -d --wait
@@ -230,7 +229,7 @@ dc up -d --wait
 
 `https://blog.terselog.com`에서 순서대로 해 봅니다.
 
-- [ ] 관리자로 로그인하고 게시판을 하나 만든다
+- [ ] 관리자 이메일로 로그인하고 게시판을 하나 만든다
 - [ ] 다른 이메일로 가입하고, 온 메일의 링크를 눌러 인증한다(스팸함도 확인)
 - [ ] 새 계정으로 로그인하고 새로고침해도 로그인이 유지된다
 - [ ] 이미지를 넣은 글을 쓰고 댓글을 단다

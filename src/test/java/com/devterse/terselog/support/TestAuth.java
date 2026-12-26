@@ -17,7 +17,7 @@ public final class TestAuth {
     public static void login(Long userId, Role role) {
         CustomUserDetails details = CustomUserDetails.builder()
                 .userId(userId)
-                .username("user" + userId)
+                .email("user" + userId + "@t.com")
                 .password("pw")
                 .authorities(List.of(new SimpleGrantedAuthority("ROLE_" + role.name())))
                 .build();

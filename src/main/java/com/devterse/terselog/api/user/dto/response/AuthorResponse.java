@@ -8,7 +8,7 @@ import lombok.Getter;
 public class AuthorResponse {
 
     private final Long id;
-    private final String nickname;   // 로그인 아이디는 공개하지 않는다. 탈퇴 회원은 "탈퇴한 회원"
+    private final String nickname;   // 이메일은 공개하지 않는다. 탈퇴 회원은 "탈퇴한 회원"
 
     private AuthorResponse(User user) {
         this.id = user.getId();

@@ -53,7 +53,7 @@ class SessionRevocationDbTest {
     private User saveUser() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         User saved = new TransactionTemplate(transactionManager).execute(status -> userRepository.save(
-                User.builder().username("s" + suffix).email(suffix + "@t.com").nickname("n" + suffix)
+                User.builder().email(suffix + "@t.com").nickname("n" + suffix)
                         .password("enc").roles(Set.of(Role.USER)).build()));
         userId = saved.getId();
         return saved;

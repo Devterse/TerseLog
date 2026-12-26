@@ -51,19 +51,19 @@ public class AuthService {
      * 비밀번호 비교에 쓴 해시와 같은 조회 결과(principal)의 tokenVersion으로 발급하고, 이메일 인증 여부도 그 결과로 판단한다.
      * 다시 조회하면 비교 도중 비밀번호가 바뀐 경우 옛 비밀번호로 새 버전의 토큰을 받을 수 있다.
      * <p>
-     * 시도는 비밀번호 비교 전에 두 키로 센다: 같은 IP의 전체 시도(IP 한도)와 같은 IP의 이 아이디 시도(회원 한도).
-     * 회원 키에 IP를 넣어 남의 아이디로 일부러 틀려도 공격자의 IP에서만 잠긴다. 있는 회원·없는 회원을 같게 처리해
+     * 시도는 비밀번호 비교 전에 두 키로 센다: 같은 IP의 전체 시도(IP 한도)와 같은 IP의 이 계정 시도(회원 한도).
+     * 회원 키에 IP를 넣어 남의 이메일로 일부러 틀려도 공격자의 IP에서만 잠긴다. 있는 회원·없는 회원을 같게 처리해
      * 응답으로 계정 존재 여부가 드러나지 않는다.
      */
     public AuthResponse login(LoginRequest request, String clientIp, HttpServletResponse response) {
-        String username = request.getUsername();
-        // 여러 아이디를 돌아가며 대입하는 것을 막는 IP 전체 한도. 잠기면 회원 키는 세지 않는다
+        String email = request.getEmail();
+        // 여러 이메일을 돌아가며 대입하는 것을 막는 IP 전체 한도. 잠기면 회원 키는 세지 않는다
         if (!attemptLimitRepository.tryIpAttempt(clientIp)) {
             throw AuthException.loginLocked();
         }
-        // 있는 회원은 id로 센다(아이디 변형으로 잠금 우회 방지). 비밀번호 비교 전에 먼저 세서 동시 요청도 한도를 넘지 못한다
-        Long userId = userRepository.findIdByUsername(username).map(UserRepository.UserIdOnly::getId).orElse(null);
-        String attemptKey = AttemptLimitRepository.key(userId, username, clientIp);
+        // 있는 회원은 id로 센다(이메일 변형으로 잠금 우회 방지). 비밀번호 비교 전에 먼저 세서 동시 요청도 한도를 넘지 못한다
+        Long userId = userRepository.findIdByEmail(email).map(UserRepository.UserIdOnly::getId).orElse(null);
+        String attemptKey = AttemptLimitRepository.key(userId, email, clientIp);
         if (!attemptLimitRepository.tryAttempt(attemptKey)) {
             // 비밀번호를 비교하지 않았으므로 IP 합계에서 되돌린다(잠긴 계정 재시도로 같은 IP의 다른 사용자까지 잠기지 않게)
             attemptLimitRepository.undoIpAttempt(clientIp);
@@ -72,7 +72,7 @@ public class AuthService {
 
         // 실패는 위에서 이미 셌으므로 따로 기록하지 않는다
         Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(username, request.getPassword()));
+                new UsernamePasswordAuthenticationToken(email, request.getPassword()));
 
         attemptLimitRepository.reset(attemptKey);
         attemptLimitRepository.undoIpAttempt(clientIp);
@@ -222,7 +222,7 @@ public class AuthService {
         Set<String> roles = user.getAuthorities().stream()
                 .map(authority -> authority.getAuthority().substring(AuthConstants.ROLE_PREFIX.length()))
                 .collect(Collectors.toSet());
-        String accessToken = jwtUtil.createAccessToken(user.getUserId(), user.getUsername(), roles, user.getTokenVersion());
+        String accessToken = jwtUtil.createAccessToken(user.getUserId(), roles, user.getTokenVersion());
 
         // 절대 만료를 넘지 않게 Refresh TTL을 줄인다(세션 시작 + 최대 기간에 토큰·쿠키가 함께 만료된다)
         Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtProperties.getRefreshAbsoluteMax()));

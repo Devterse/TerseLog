@@ -68,14 +68,14 @@ class WithdrawFlowDbTest {
 
     private User saveUser(Role role) {
         String s = UUID.randomUUID().toString().substring(0, 8);
-        User user = userRepository.saveAndFlush(User.builder().username("w" + s).email(s + "@wd.test").nickname("w" + s)
+        User user = userRepository.saveAndFlush(User.builder().email(s + "@wd.test").nickname("w" + s)
                 .password(passwordEncoder.encode(PASSWORD)).roles(Set.of(role)).build());
         created.add(user.getId());
         return user;
     }
 
     private String bearer(User u, Role role) {
-        return "Bearer " + jwtUtil.createAccessToken(u.getId(), u.getUsername(), Set.of(role.name()), u.getTokenVersion());
+        return "Bearer " + jwtUtil.createAccessToken(u.getId(), Set.of(role.name()), u.getTokenVersion());
     }
 
     private ResultActions withdraw(Long targetId, String token, String password) throws Exception {
@@ -101,7 +101,7 @@ class WithdrawFlowDbTest {
 
         User after = reload(user.getId());
         assertThat(after.isDeleted()).isTrue();
-        assertThat(after.getUsername()).isNotEqualTo(user.getUsername());
+        assertThat(after.getEmail()).isNotEqualTo(user.getEmail());
         assertThat(after.getTokenVersion()).isGreaterThan(versionBefore);
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", token)).andExpect(status().isUnauthorized());
     }
@@ -117,7 +117,7 @@ class WithdrawFlowDbTest {
 
         User after = reload(user.getId());
         assertThat(after.isDeleted()).isFalse();
-        assertThat(after.getUsername()).isEqualTo(user.getUsername());
+        assertThat(after.getEmail()).isEqualTo(user.getEmail());
         assertThat(after.getTokenVersion()).isEqualTo(user.getTokenVersion());
     }
 
