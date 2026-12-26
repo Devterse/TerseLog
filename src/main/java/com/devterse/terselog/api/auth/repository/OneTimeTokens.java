@@ -13,7 +13,7 @@ import java.util.Locale;
  * (Redis가 유출돼도 링크를 만들 수 없게). Refresh Token도 같은 도구로 만들고 원문 대신 해시를 키로 쓴다
  * (원문은 쿠키로만 보낸다, {@link RefreshTokenRepository}).
  */
-final class OneTimeTokens {
+public final class OneTimeTokens {
 
     private static final int TOKEN_BYTES = 32;   // 256비트
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -29,10 +29,11 @@ final class OneTimeTokens {
     }
 
     /**
-     * 토큰에 묶어 둘 이메일의 해시(앞뒤 공백 제거 + 소문자 SHA-256). 이메일 원문은 저장하지 않고,
-     * 발급 뒤 이메일이 바뀌었는지만 확인한다(재설정·인증 토큰 공용).
+     * 이메일의 해시(앞뒤 공백 제거 + 소문자 SHA-256). Redis에 이메일 원문을 남기지 않으려고 쓴다:
+     * 재설정·인증 토큰에 묶어 발급 뒤 이메일이 바뀌었는지 확인하고, 이메일별 요청 횟수 제한 키로 쓴다.
+     * 한계: 비밀 키 없는 해시라, 후보 이메일을 아는 사람은 해시를 계산해 맞춰 볼 수 있다.
      */
-    static String emailHash(String email) {
+    public static String emailHash(String email) {
         return sha256Hex(email.strip().toLowerCase(Locale.ROOT));
     }
 

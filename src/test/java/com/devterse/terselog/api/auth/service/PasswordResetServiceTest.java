@@ -142,11 +142,12 @@ class PasswordResetServiceTest {
     }
 
     @Test
-    @DisplayName("IP·이메일(소문자) 기준으로 요청 수를 세고, 넘으면 429(a020)이며 회원을 조회하지 않는다")
+    @DisplayName("IP·이메일 해시(앞뒤 공백 제거·소문자) 기준으로 요청 수를 세고(이메일을 Redis 키에 평문으로 남기지 않는다), 넘으면 429(a020)이며 회원을 조회하지 않는다")
     void request_rateLimited() {
-        given(rateLimiter.tryAcquire("pwreset:email:user@example.com", 3, Duration.ofHours(1))).willReturn(false);
+        // SHA-256("user@example.com")
+        given(rateLimiter.tryAcquire("pwreset:email:b4c9a289323b21a01c3e940f150eb9b8c542587f1abfd8f0e1cc1ffc5e475514", 3, Duration.ofHours(1))).willReturn(false);
 
-        assertThatThrownBy(() -> service.request("User@Example.com", "1.2.3.4"))
+        assertThatThrownBy(() -> service.request(" User@Example.com ", "1.2.3.4"))
                 .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_RATE_LIMITED));
         verify(rateLimiter).tryAcquire("pwreset:ip:1.2.3.4", 10, Duration.ofHours(1));
         verifyNoInteractions(userRepository, tokenRepository);
