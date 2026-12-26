@@ -229,6 +229,7 @@ dc up -d --wait
 
 `https://blog.terselog.com`에서 순서대로 해 봅니다.
 
+- [ ] 프론트 저장소의 `src/legal/operator.ts`를 채웠다(`/privacy`와 `/terms`에 "초안" 안내가 없다)
 - [ ] 관리자 이메일로 로그인하고 게시판을 하나 만든다
 - [ ] 다른 이메일로 가입하고, 온 메일의 링크를 눌러 인증한다(스팸함도 확인)
 - [ ] 새 계정으로 로그인하고 새로고침해도 로그인이 유지된다
@@ -260,8 +261,11 @@ crontab -l
 **서버 안의 백업만으로는 부족합니다.** 서버가 회수되거나 고장 나면 같이 사라집니다. 일주일에 한 번은 **[Mac]** 으로 받아 두세요.
 
 ```bash
-rsync -av -e "ssh -i ~/.ssh/terselog.key" ubuntu@<서버IP>:terselog-backups/ ~/terselog-backups/
+rsync -av -e "ssh -i ~/.ssh/terselog.key" ubuntu@<서버IP>:terselog-backups/ ~/terselog-backups/ \
+  && find ~/terselog-backups -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +22 -exec rm -rf {} +
 ```
+
+둘째 줄은 받기에 성공했을 때만 23일이 지난 백업을 지웁니다. 개인정보 처리방침에 "백업은 최대 30일 보관"이라고 적었기 때문에, 탈퇴한 회원의 이메일이 옛 백업에 계속 남지 않게 매주 실행해야 합니다. 지우기 전에 방금 받은 최근 날짜의 폴더가 있는지 `ls ~/terselog-backups`로 확인하세요.
 
 백업에는 회원 이메일이 들어 있으니 공유 폴더에 두지 마세요. `.env.prod`는 백업에 들어가지 않습니다.
 
