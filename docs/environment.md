@@ -131,8 +131,20 @@
 - 이미지에는 프로필·비밀값이 없다. `SPRING_PROFILES_ACTIVE=prod`와 접속 정보·비밀값은 compose가 환경변수로 준다("프로필"). 작업 디렉터리 `/app`에는 `.env`가 없으므로 prod가 아니어도 `.env`를 읽지 않는다.
 - 사용자: root가 아닌 `terselog`(UID·GID 10001, 빌드 인자 `APP_UID`로 바꿀 수 있다). 앱 파일은 root 소유(읽기 전용)이고, 업로드 폴더 `/app/uploads/images`(기본 `app.image.upload-dir`의 실행 위치 기준 경로)만 이 사용자가 쓸 수 있다. 볼륨을 붙일 때 호스트 디렉터리면 소유자를 10001로 맞춘다(이름 있는 볼륨은 이미지의 소유권을 처음에 복사한다).
   - 업로드 볼륨은 업로드 경로 `/app/uploads/images`에 마운트한다. `APP_IMAGE_UPLOAD_DIR`를 다른 경로로 바꾸면 그 폴더는 이 사용자가 쓸 수 없어 업로드가 실패하므로, 바꿀 때는 마운트 경로를 같게 하고 소유자를 10001로 맞춘다.
-- JVM 옵션: `JAVA_TOOL_OPTIONS` 기본값 `-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError`. 같은 이름의 환경변수로 통째로 덮어쓴다(ENTRYPOINT가 exec 형식이라 셸 변수를 펼치지 않으므로 JVM이 직접 읽는 변수를 쓴다). 시작 로그에 `Picked up JAVA_TOOL_OPTIONS`가 찍힌다.
-  - 75%: JVM 기본(25%)은 1GB 컨테이너에서 힙 256MB라 작다. 나머지는 메타스페이스·스레드 스택·코드 캐시·direct 버퍼 몫이다. 컨테이너 메모리 제한이 없으면 호스트 메모리 기준이 되므로 compose에서 메모리 제한을 둔다.
+- JVM 옵션: `JAVA_TOOL_OPTIONS` 기본값 `-XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError`, 환경변수 `MALLOC_ARENA_MAX=2`. 같은 이름의 환경변수로 통째로 덮어쓴다(ENTRYPOINT가 exec 형식이라 셸 변수를 펼치지 않으므로 JVM이 직접 읽는 변수를 쓴다). 운영 compose(`deploy/compose.prod.yml`)의 app `environment`는 지금 `JAVA_TOOL_OPTIONS`·`MALLOC_ARENA_MAX`를 넘기지 않으므로, 덮어쓰려면 그 `environment`에 추가해야 한다(`.env.prod`에만 넣으면 컨테이너로 전달되지 않는다). 덮어쓸 때는 `-XX:+ExitOnOutOfMemoryError`도 다시 넣는다(빠지면 OOM 뒤 종료하지 않는다). 시작 로그에 `Picked up JAVA_TOOL_OPTIONS`가 찍힌다.
+  - 50%: 힙 밖 메모리가 제한의 25%보다 크다. 측정에서 비힙(메타스페이스·코드 캐시) 약 175MB + JVM 밖 네이티브 약 300MB였고, 제한이 1792MB 미만(JDK 25 실측 경계, 1g 포함)이거나 CPU가 1개면 JVM이 Serial GC를 골라 부하가 이어지면 힙이 최대치까지 커진다. 그래서 75%(1g에서 최대 힙 768MB)는 1g 제한에서 cgroup OOM kill(종료 코드 137)됐다. 제한 1792MB 이상이고 CPU 2개 이상이면 G1이다(CPU 1개면 2g여도 Serial). 컨테이너 메모리 제한이 없으면 호스트 메모리 기준이 되므로 compose에서 메모리 제한을 둔다.
+  - `MALLOC_ARENA_MAX=2`: glibc가 스레드마다 malloc arena를 늘려 생기는 네이티브 메모리를 줄인다(약 300MB → 85~140MB, 1g·75% 짧은 실행 각 1회. 원인이 arena라는 것은 추정). 50%만 쓰면 1g에서 버티지만 회수할 수 없는 메모리(cgroup anon) 최대가 제한의 97%였다.
+  - 측정(2026-12-26, 운영 이미지, CPU 4, 스왑 없음, 로그인 조회 VU 200 5분 + 목록·비로그인 조회·로그인 조회 VU 100 60초 반복 3회 + 로그인 조회 30분):
+
+    | 제한·옵션 | 결과 | anon 최대/제한 | 처리량(2g 대비) |
+    |---|---|---|---|
+    | 1g·75% | 4회 모두 cgroup OOM kill(137) | - | - |
+    | 1g·50% | 버팀 | 97% | - |
+    | 1g·50% + arena 2(기본값) | 버팀. 30분 VU 200: 9,297 req/s, p95 50.3ms, 실패 0%, GC 시간 비율 30초 구간 6~9%(전체 7.2%)·최대 326ms(시작 직후), 이후 127ms 이하. 반복 60초: GC 2~4%·최대 152ms | 80~83%(10분 이후 661~803MB에서 평탄, 누수 없음) | -1~-2% |
+    | 768m·40% + arena 2, 512m·35% + arena 2 | 장시간 부하에서 힙 부족 종료(ExitOnOutOfMemoryError, 종료 코드 3) | - | - |
+    | 2g·75%(G1) | 버팀 | 장시간 74% | 기준 |
+
+    한계: 스왑 없음·CPU 4 가정이고 운영 서버 사양은 아직 정하지 않았다. 사양이 정해지면 그 조건으로 다시 잰다.
   - `ExitOnOutOfMemoryError`: OOM 뒤 일부 스레드만 죽은 채 떠 있지 않고 종료해 재시작 정책이 새로 띄운다.
 - 종료: ENTRYPOINT가 exec 형식이라 java가 PID 1로 SIGTERM을 직접 받고 graceful shutdown(Boot 기본, 최대 30초)을 한다. `docker stop`의 종료 코드는 143(SIGTERM으로 끝난 JVM의 정상 값)이고, 137(SIGKILL)이 아니다. compose의 `stop_grace_period`는 30초보다 길게 둔다(기본 10초면 요청이 남았을 때 graceful shutdown 도중 SIGKILL된다).
 - 관리 포트: 기본 `management.server.address=127.0.0.1`이면 컨테이너 안 루프백에서만 받아 호스트 publish로 닿지 않는다(확인: 연결이 바로 끊김). compose에서는 "Actuator(관리 포트)"대로 `MANAGEMENT_SERVER_ADDRESS=0.0.0.0` + `127.0.0.1:8081:8081` publish로 연다(확인: 호스트 127.0.0.1에서 liveness 200, `env` 401, 앱 포트 `/actuator/health` 401).
@@ -172,7 +184,7 @@
 - 메일: 메일 변수(`SPRING_MAIL_HOST/PORT/USERNAME/PASSWORD`, `APP_MAIL_FROM`, 링크 2개)는 compose에서 필수다. prod 기본이 가입 이메일 인증 필수이고, `SPRING_MAIL_HOST`를 빈 값으로 넘겨도 Boot의 `@ConditionalOnProperty("spring.mail.host")`가 맞아 메일 빈이 만들어지기 때문이다.
   - Resend SMTP: `smtp.resend.com`, 포트 587(prod 설정이 STARTTLS 필수라 465는 맞지 않는다), 사용자 `resend`, 비밀번호 = API 키(`re_...`), 보내는 사람 = Resend에서 인증한 도메인 주소.
   - 실제 발송은 아직 확인하지 않았다(도메인 구매 후). 시험 방법: API 키만 있으면 `APP_MAIL_FROM=onboarding@resend.dev`, 받는 주소 = Resend 계정 이메일로 비밀번호 재설정을 요청해 확인할 수 있다(Resend 정책).
-- 메모리 제한: `deploy.resources.limits.memory`(swarm 없이 적용)로 app `${APP_MEM_LIMIT:-1g}`, MariaDB `${MARIADB_MEM_LIMIT:-512m}`, Redis `${REDIS_MEM_LIMIT:-256m}`. app은 필수다(없으면 `MaxRAMPercentage=75`가 호스트 메모리 기준이 된다, "컨테이너 이미지"). 1g면 최대 힙 약 768MB. 기본 합계 약 1.8GB + Caddy·OS라 **1GB 서버에는 맞지 않는다**. 서버 사양이 정해지면 `.env.prod`에서만 바꾼다.
+- 메모리 제한: `deploy.resources.limits.memory`(swarm 없이 적용)로 app `${APP_MEM_LIMIT:-1g}`, MariaDB `${MARIADB_MEM_LIMIT:-512m}`, Redis `${REDIS_MEM_LIMIT:-256m}`. app은 필수다(없으면 `MaxRAMPercentage=50`이 호스트 메모리 기준이 된다, "컨테이너 이미지"). 1g면 최대 힙 약 512MB. app은 1g 미만으로 낮추지 않는다(768m·40%, 512m·35%는 지속 부하에서 힙 부족으로 종료, 768m·50%는 재지 않았다). 2g(CPU 2개 이상)면 G1이 선택되고 여유가 크다(2g는 75%로 측정, 50%는 추정). 기본 합계 약 1.8GB + Caddy·OS라 **1GB 서버에는 맞지 않는다**. 서버 사양이 정해지면 `.env.prod`에서만 바꾼다.
 - 로그: 모든 서비스가 json-file `max-size=10m`, `max-file=3`으로 회전한다(Docker 기본은 무제한으로 쌓인다). 시간대(TZ)는 넣지 않는다(로그는 UTC, 스케줄 작업 cron은 `zone = "UTC"`, 앱은 DB 시간대에 의존하지 않는다).
 - 재시작 정책: 모두 `unless-stopped`.
 - 종료(graceful shutdown):
