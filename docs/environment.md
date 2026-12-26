@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose, 이미지 배포(CD)의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose, 백업·복원, 이미지 배포(CD)의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
@@ -154,7 +154,7 @@
 - CA 인증서: ENTRYPOINT가 기반 이미지의 `/__cacert_entrypoint.sh`를 덮어쓰므로 `USE_SYSTEM_CA_CERTS`(사용자 CA를 JVM 신뢰 저장소에 넣는 기능)는 동작하지 않는다. 사설 CA가 필요해지면 다시 검토한다.
 
 ## 운영 compose
-- 서버에 두는 파일은 `deploy/`에 모은다: `compose.prod.yml`(MariaDB·Redis·app·Caddy), `Caddyfile`, `.env.prod.example`(견본). 서버는 이 폴더만 복사한다.
+- 서버에 두는 파일은 `deploy/`에 모은다: `compose.prod.yml`(MariaDB·Redis·app·Caddy), `Caddyfile`, `.env.prod.example`(견본). 서버는 이 폴더만 받는다(`git sparse-checkout`). 처음 배포하는 순서는 `docs/deploy.md`에 있다.
   - `cp .env.prod.example .env.prod && chmod 600 .env.prod`로 값을 채운다(`.env.prod`는 `.gitignore`의 `.env.*`로 무시되고, 견본만 `!.env.prod.example`로 추적한다). 견본에 실제 비밀값을 넣지 않는다.
   - 실행: `docker compose --env-file .env.prod -f compose.prod.yml up -d`. `--env-file`을 항상 붙인다(compose는 기본으로 `.env`를 읽는다).
   - 값에 `$`·따옴표·공백을 쓰지 않는다. compose가 `$`를 변수로 해석해 값이 경고만 남기고 잘린다(`ab$cd` → `ab`). 비밀번호는 `openssl rand -hex 32`, `JWT_SECRET`은 `openssl rand -base64 48`로 만든다.
@@ -209,6 +209,15 @@
   - 로컬은 HTTPS 포트가 443이 아니라 80 → https 리다이렉트가 `https://localhost/`(443)로 간다(서버에서는 문제없음).
 - 한계(미확인): 서버에서 Caddy가 실제 클라이언트 IP를 보는지(특히 IPv6, "프록시와 실제 IP"), Resend 실제 발송(위 "메일")은 배포 때 확인한다.
 
+## 백업·복원
+사용법은 `docs/deploy.md` "백업"이다. 스크립트는 서버의 `deploy/`에서 운영 compose 그대로(프로젝트 `terselog-prod`) 동작한다.
+- `deploy/backup.sh`: `mariadb-dump --single-transaction`(InnoDB라 쓰기를 막지 않는다)과 `uploads` 볼륨 tar를 `$BACKUP_DIR/<UTC 시각>/`에 만든다. DB를 먼저 받는다(반대면 그 사이 올라온 이미지가 글에만 있을 수 있다). 임시 이름으로 만들고 덤프 마지막 줄 `Dump completed`와 tar를 확인한 뒤 이름을 바꾸며, 성공했을 때만 `KEEP_DAYS`(기본 7)가 지난 것을 지운다.
+- `deploy/restore.sh`: 백업이 온전한지 먼저 확인하고 app을 멈춘 뒤 DB를 다시 만들고 이미지를 바꾼다. 이어서 Redis를 비운다(`FLUSHALL`).
+  - Redis를 비우는 이유: 백업 뒤에 가입한 회원의 id는 복원 뒤 새 회원이 다시 받을 수 있다. 남은 Refresh Token(`userId:tokenVersion`)이 그 새 회원의 것으로 통과할 수 있다.
+  - 한계: 이미 발급된 Access Token은 만료(`app.jwt.access-ttl`)까지 같은 문제가 남는다. 신경 쓰이면 복원 뒤 `JWT_SECRET`을 바꾸고 `up -d`한다.
+- 백업하지 않는 것: Redis(로그인·일회용 토큰·횟수 제한·반영 전 조회수), 인증서(Caddy가 다시 받는다), `.env.prod`(비밀값이라 따로 보관).
+- 한계: 이미지를 매번 통째로 담으므로 이미지가 많아지면 디스크를 (이미지 크기 × 보관 일수)만큼 쓴다. 서버 밖으로 보내는 것은 아직 수동이다.
+
 ## 이미지 배포(CD)
 CI(`.github/workflows/ci.yml`)가 테스트를 통과한 main 커밋을 GHCR 이미지로 올리고, 서버는 그 이미지를 받아 띄운다. 서버 배포는 수동이다(SSH 자동 배포·이미지 서명·SBOM은 범위 밖).
 
@@ -233,7 +242,7 @@ CI(`.github/workflows/ci.yml`)가 테스트를 통과한 main 커밋을 GHCR 이
 - provenance: build-push-action 기본값을 그대로 쓴다(public 저장소는 `mode=max`로 빌드 인자 값까지 기록한다). 그래서 **빌드 인자에 비밀값을 넣지 않는다**(현재 빌드 인자는 `APP_UID`뿐). GHCR 패키지 화면의 `unknown/unknown` 항목은 이 attestation이라 정상이다.
 
 ### 최초 1회: 패키지 가시성
-개인 계정 패키지는 첫 push 때 **private**이고 저장소의 가시성(public)을 상속하지 않는다. 첫 main push 뒤 둘 중 하나를 고른다(아직 정하지 않았다).
+개인 계정 패키지는 첫 push 때 **private**이고 저장소의 가시성(public)을 상속하지 않는다. **지금은 Public이다**(2026-12-26, 로그인 없이 `sha-91e62e6` manifest를 받아 확인). 서버에서 `docker login`이 필요 없다. 패키지를 새로 만들 때만 둘 중 하나를 고른다.
 
 | 선택 | 할 일 | 비고 |
 |---|---|---|
@@ -265,6 +274,6 @@ curl -s https://<API_DOMAIN>/api/v1/boards                       # 200(외부에
 ### 롤백
 - 이전 태그(GitHub 패키지 화면이나 `git log --oneline`의 이전 커밋)로 `TERSELOG_TAG`를 되돌리고 위 2~4단계를 같은 명령으로 한다. 서버에 옛 이미지가 남아 있으면 pull 없이 바로 된다.
 - **한계(스키마 호환 범위 안에서만 롤백된다)**: 마이그레이션은 되돌리지 않는다. Flyway는 DB에 기록된 미래 버전 마이그레이션을 무시하므로(기본 `ignoreMigrationPatterns=*:future`, 이 프로젝트는 덮어쓰지 않는다) 그것만으로는 막히지 않지만, Hibernate `ddl-auto=validate`가 옛 엔티티와 새 스키마를 비교한다. 그래서 롤백 대상과 현재 사이에 **컬럼·테이블 삭제나 이름 변경** 마이그레이션(예: V12 좋아요 컬럼 삭제)이 있으면 옛 이미지는 기동하지 않는다. 컬럼·테이블·인덱스 **추가**만 있었다면 옛 이미지가 기동한다(옛 엔티티가 모르는 컬럼은 validate가 보지 않는다. 단 새 NOT NULL 컬럼에 DEFAULT가 없으면 옛 코드의 INSERT가 실패한다). ENUM 상수 추가(`ALTER ... MODIFY`)도 옛 이미지가 validate는 통과해 기동하지만(validate는 ENUM 값 목록을 비교하지 않는다), 새 값이 든 행을 읽는 순간 옛 코드의 enum 변환이 실패한다(기동했다고 정상 동작하는 것은 아니다). 새 값이 저장됐다면 롤백 전에 그 행을 정리하거나 fix forward한다.
-  - 그런 경우는 이미지 롤백 대신 앞으로 고치는 수정(fix forward)을 배포하거나, 배포 전 DB 백업을 복원한 뒤 옛 이미지를 띄운다.
+  - 그런 경우는 이미지 롤백 대신 앞으로 고치는 수정(fix forward)을 배포하거나, 배포 전 DB 백업("백업·복원")을 복원한 뒤 옛 이미지를 띄운다.
   - 그래서 파괴적 스키마 변경은 배포를 나눈다: (1) 새 컬럼·테이블 추가 + 새 코드가 새 것을 쓰도록 전환 → (2) 다음 배포에서 옛 컬럼·테이블 삭제. (1)까지는 이전 이미지로 롤백할 수 있다.
 - 디스크 정리: `docker image prune`(태그 없는 이미지만)으로 정리하고, 롤백용으로 최근 몇 개 태그는 남긴다(`-a`는 쓰지 않는 태그 이미지까지 지운다).
