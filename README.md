@@ -187,6 +187,8 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 java -jar build/libs/*.jar --spring.profiles.active=prod
 ```
 
+실제 서버에 처음 배포하는 순서(서버 만들기부터 백업까지)는 [`docs/deploy.md`](docs/deploy.md)에 있습니다.
+
 ## DB 스키마
 
 모든 프로필에서 Flyway가 기동 시 `src/main/resources/db/migration`의 마이그레이션을 적용하고, Hibernate는 엔티티와 스키마가 맞는지만 확인합니다(`ddl-auto=validate`).

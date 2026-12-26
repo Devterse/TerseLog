@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 블로그 백엔드 REST API. 프론트엔드는 Vue(브라우저 SPA)로 만든다.
-- 배포 계획: Vue는 Cloudflare Pages, 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인 아래 `blog.`/`api.`로 분리한다(아직 미구축).
+- 배포 계획: Vue는 Cloudflare Pages, 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인 아래 `blog.`/`api.`로 분리한다(도메인은 `terselog.com`, 서버는 아직 미구축, 순서는 `docs/deploy.md`).
 - 브라우저 클라이언트이므로 CORS(`app.cors.allowed-origin-patterns`), Refresh Token 쿠키(`SameSite=Strict`·`Secure`: 프론트와 API가 같은 사이트여야 전달됨)를 이 전제로 다룬다.
 모든 답변과 보고는 **한국어**로 한다.
 
@@ -26,6 +26,7 @@
 - 코드의 동작·응답 코드·이름을 **기억으로 쓰지 않는다**. 그 파일을 열어 보고 쓴다.
 - 동시에 돌리기 전에 **함께 쓰는 자원**(DB 연결, 포트, `build/`, 확인용 서버와 그 로그)을 확인한다.
 - 요청을 보낸 것을 **끝난 것으로 보지 않는다**. 결과를 직접 확인한다.
+- 인자 없는 `wait`를 쓰지 않는다. 같은 셸에서 띄운 **모든** 백그라운드 작업을 기다리므로 `wait <pid들>`로 대상만 기다린다.
 - 오래 기다리는 명령(CI 감시, 백그라운드 대기)은 **처음 쓰는 부분을 먼저 단독 실행**한다(ID 찾기·출력 jq 등). 끝난 뒤에야 명령이 틀렸음을 알게 된다.
 - 측정값의 **최대·최소·범위·비율은 전체 데이터에 집계 함수로** 구한다(일부만 출력해 눈으로 읽지 않는다, 비율은 이동 평균 지표 대신 누적값 차이로).
 
@@ -40,7 +41,8 @@
 | `docs/user.md` | 가입 횟수 제한, 미인증 회원 정리, 회원 목록, 탈퇴, 역할 모델·역할 변경, 관리자 감소 작업의 락, 첫 관리자 부트스트랩 |
 | `docs/post.md` | 게시판 글쓰기 권한, 게시글 조회·목록·미리보기, 조회수, 본문 형식과 XSS, 등록 횟수 제한, 게시글·댓글 삭제 |
 | `docs/image.md` | 업로드·형식 판별·정화, 업로드 한도, 업로드 기록, 삭제, 고아 정리 |
-| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID, 컨테이너 이미지, 운영 compose, 이미지 배포(CD)(GHCR 태그·업데이트·롤백) |
+| `docs/environment.md` | `.env`, 프로필(prod 환경변수), DB 접속 옵션, Redis 접속 옵션, 프록시와 실제 IP, CORS 허용 Origin, Actuator(관리 포트), 요청 추적 ID, 컨테이너 이미지, 운영 compose, 백업·복원, 이미지 배포(CD)(GHCR 태그·업데이트·롤백) |
+| `docs/deploy.md` | 처음 배포하는 사람용 안내서(쉬운 말, 순서대로): 서버·DNS·메일 준비, 첫 실행, 백업, 업데이트·되돌리기, 문제 해결. 설정의 이유는 `docs/environment.md`에 쓴다 |
 
 규칙과 명세가 겹치면 규칙(이 문서)이 원본이다. 이 문서에는 상세 명세를 다시 늘려 적지 않는다(새 기능의 상세는 도메인 문서에 쓴다).
 
