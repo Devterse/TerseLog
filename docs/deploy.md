@@ -269,9 +269,12 @@ rsync -av -e "ssh -i ~/.ssh/terselog.key" ubuntu@<서버IP>:terselog-backups/ ~/
 
 지금 있는 글·회원·이미지를 지우고 백업 시점으로 바꿉니다. 그 뒤에 쓴 글은 사라집니다.
 
+`sed` 줄은 로그인용 비밀값(`JWT_SECRET`)을 새로 만듭니다. 빼먹으면 되돌린 직후 최대 10분 동안, 백업 뒤에 가입했다가 사라진 회원의 로그인이 새로 가입한 다른 회원의 계정으로 연결될 수 있습니다. 비밀번호 관리 앱에 `.env.prod`를 보관해 두었다면 새 값으로 바꿔 두세요.
+
 ```bash
 cd ~/TerseLog/deploy
 ls ~/terselog-backups
+sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env.prod
 ./restore.sh ~/terselog-backups/<백업 폴더>
 ```
 
