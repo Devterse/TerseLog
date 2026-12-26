@@ -40,7 +40,7 @@ build() {
     cp "$(ls -t "$ROOT"/build/libs/terselog-*.jar | grep -v plain | head -1)" "$WORK/ctx/app.jar"
     printf '%s\n' 'FROM eclipse-temurin:25-jre' 'WORKDIR /app' \
       'RUN groupadd --gid 10001 terselog && useradd --uid 10001 --gid terselog --no-create-home terselog && mkdir -p uploads/images && chown -R terselog:terselog uploads' \
-      'COPY app.jar .' 'USER terselog' 'ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError"' \
+      'COPY app.jar .' 'USER terselog' 'ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError"' 'ENV MALLOC_ARENA_MAX=2' \
       'ENTRYPOINT ["java", "-jar", "app.jar"]' > "$WORK/ctx/Dockerfile"
     docker build -t "$IMAGE" "$WORK/ctx" > "$WORK/build2.log" 2>&1 || { tail -20 "$WORK/build2.log"; exit 1; }
     touch "$WORK/jar-image"

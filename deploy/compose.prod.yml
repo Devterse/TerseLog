@@ -110,7 +110,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: "${APP_MEM_LIMIT:-1g}"   # 필수: 없으면 MaxRAMPercentage=75가 호스트 메모리 기준이 된다
+          memory: "${APP_MEM_LIMIT:-1g}"   # 필수: 없으면 MaxRAMPercentage=50이 호스트 메모리 기준이 된다. 1g 미만 금지(docs/environment.md "운영 compose")
     logging: *default-logging
 
   caddy:
