@@ -73,13 +73,15 @@ public class CredentialService {
     //탈취한 Access Token만으로 이메일을 바꿔 계정을 빼앗지 못하게, 요청한 사람(호출자)의 현재 비밀번호를 확인한다.
     //관리자가 타인의 계정을 바꿀 때는 대상의 비밀번호를 모르므로 관리자 자신의 비밀번호를 확인한다.
     //세션은 끊지 않는다: 인증은 userId로 하므로(이메일은 인증 조회에 쓰지 않음) 기존 토큰이 계속 유효해도 문제가 없다.
-    public void changeAccount(Long id, AccountChange request) {
+    public void changeAccount(Long id, AccountChange request, String clientIp) {
         if (!SecurityUtil.isOwnerOrAdmin(id)) {
             throw AuthException.accessDenied();
         }
         Long actorId = SecurityUtil.getLoginUserId();
         User actorSnapshot = userRepository.findByIdAndDeletedFalse(actorId).orElseThrow(UserException::notFound);
         verifyCurrentPassword(actorSnapshot, request.getCurrentPassword());
+        // 바꿀 때마다 새 주소로 인증 메일이 가므로 메일 한도를 센다
+        emailVerificationService.checkEmailChangeAllowed(clientIp);
 
         transaction.executeWithoutResult(status -> {
             User actor = findUnchanged(actorSnapshot);

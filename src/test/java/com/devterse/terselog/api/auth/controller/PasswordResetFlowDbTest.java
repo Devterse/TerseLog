@@ -99,6 +99,21 @@ class PasswordResetFlowDbTest {
     }
 
     @Test
+    @DisplayName("악센트만 바꾼 주소로는 가입된 이메일과 같은 200이지만 메일이 가지 않는다(이메일별 한도 우회 방지)")
+    void accentVariant_noMail() throws Exception {
+        User user = saveUser();
+        String variant = user.getEmail().replace("@reset", "@rését");
+        assertThat(userRepository.findByEmailAndDeletedFalse(variant)).isPresent();   // DB는 같은 이메일로 본다
+
+        mockMvc.perform(fromRandomIp(post("/api/v1/auth/password-reset")).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + variant + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("a017"));
+
+        verify(mailSender, org.mockito.Mockito.after(500).never()).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
     @DisplayName("재설정 요청 뒤 이메일을 바꾸면 옛 주소로 간 토큰은 400(a018)이고 비밀번호·인증 상태는 그대로다")
     void emailChangedAfterRequest_tokenRejected() throws Exception {
         User user = saveUser();

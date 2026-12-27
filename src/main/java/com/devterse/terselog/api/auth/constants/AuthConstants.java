@@ -42,6 +42,8 @@ public final class AuthConstants {
     // 비밀번호 재설정 메일 요청 횟수 제한 키(common RateLimiter의 rate: 뒤에 붙는다)
     public static final String RATE_PASSWORD_RESET_IP_PREFIX = "pwreset:ip:";
     public static final String RATE_PASSWORD_RESET_EMAIL_PREFIX = "pwreset:email:"; // 뒤에 이메일의 SHA-256(OneTimeTokens.emailHash)
+    // 재설정·인증 메일 재발송·이메일 변경을 합친 하루 요청 수 제한 키(MailRequestRateLimiter)
+    public static final String RATE_MAIL_DAILY_IP_PREFIX = "mail:day:ip:";
     // 이메일 인증 토큰(SHA-256 해시) -> "{userId}:{이메일(소문자) SHA-256}". TTL = app.email-verification.token-ttl
     public static final String REDIS_EMAIL_VERIFICATION_TOKEN_PREFIX = "emailverify:token:";
     // 인증 메일 재발송 요청 횟수 제한 키(common RateLimiter의 rate: 뒤에 붙는다)

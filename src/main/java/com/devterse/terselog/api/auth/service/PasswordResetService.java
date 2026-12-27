@@ -40,6 +40,7 @@ public class PasswordResetService {
     private final AuthMailer mailer;
     private final PasswordResetProperties properties;
     private final RateLimiter rateLimiter;
+    private final MailRequestRateLimiter mailRequestRateLimiter;
     private final SessionRevocationService sessionRevocationService;
     private final AttemptLimitRepository attemptLimitRepository;
     // Redis 호출이 있는 메서드(confirm)에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
@@ -52,13 +53,19 @@ public class PasswordResetService {
         if (!mailer.isPasswordResetAvailable()) {
             throw AuthException.passwordResetUnavailable();
         }
+        String emailHash = OneTimeTokens.emailHash(email);
         String ip = ClientIp.normalize(clientIp);
         if (!rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
-                || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + OneTimeTokens.emailHash(email),
-                properties.emailRequestLimit(), properties.requestWindow())) {
+                || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + emailHash,
+                properties.emailRequestLimit(), properties.requestWindow())
+                || !mailRequestRateLimiter.tryAcquire(clientIp)) {
             throw AuthException.passwordResetRateLimited();
         }
-        userRepository.findByEmailAndDeletedFalse(email.strip()).ifPresent(this::issueAndSend);
+        // DB는 악센트 등을 무시하고 비교해(collation) 입력과 다른 주소의 회원도 찾는다. 그대로 보내면 글자만 바꾼 주소마다
+        // 횟수 제한 키가 달라져 한 회원에게 한도보다 많이 보낼 수 있으므로, 제한 키와 같은 기준으로 같은 이메일일 때만 보낸다
+        userRepository.findByEmailAndDeletedFalse(email.strip())
+                .filter(user -> OneTimeTokens.emailHash(user.getEmail()).equals(emailHash))
+                .ifPresent(this::issueAndSend);
     }
 
     /**

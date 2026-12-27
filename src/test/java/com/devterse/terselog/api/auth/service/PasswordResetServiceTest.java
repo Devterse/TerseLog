@@ -60,7 +60,7 @@ class PasswordResetServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter,
+        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter, new MailRequestRateLimiter(rateLimiter, 20),
                 sessionRevocationService, attemptLimitRepository, TransactionOperations.withoutTransaction());
         user = User.builder().email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
@@ -150,6 +150,16 @@ class PasswordResetServiceTest {
         assertThatThrownBy(() -> service.request(" User@Example.com ", "1.2.3.4"))
                 .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_RATE_LIMITED));
         verify(rateLimiter).tryAcquire("pwreset:ip:1.2.3.4", 10, Duration.ofHours(1));
+        verifyNoInteractions(userRepository, tokenRepository);
+    }
+
+    @Test
+    @DisplayName("같은 IP의 하루 메일 한도를 넘으면 429(a020)이며 회원을 조회하지 않는다")
+    void request_dailyLimited() {
+        given(rateLimiter.tryAcquire("mail:day:ip:1.2.3.4", 20, Duration.ofDays(1))).willReturn(false);
+
+        assertThatThrownBy(() -> service.request("user@example.com", "1.2.3.4"))
+                .satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_RATE_LIMITED));
         verifyNoInteractions(userRepository, tokenRepository);
     }
 

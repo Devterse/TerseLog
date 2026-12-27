@@ -88,6 +88,9 @@ services:
       APP_MAIL_FROM: ${APP_MAIL_FROM:?}
       APP_PASSWORD_RESET_LINK_BASE: ${APP_PASSWORD_RESET_LINK_BASE:?}
       APP_EMAIL_VERIFICATION_LINK_BASE: ${APP_EMAIL_VERIFICATION_LINK_BASE:?}
+      # 같은 IP의 하루 가입·메일 요청 한도(선택). 메일 서비스의 하루 한도를 한 사람이 다 쓰지 못하게 한다(docs/auth.md, docs/user.md)
+      APP_USER_JOIN_DAILY_LIMIT: ${APP_USER_JOIN_DAILY_LIMIT:-10}
+      APP_MAIL_IP_DAILY_LIMIT: ${APP_MAIL_IP_DAILY_LIMIT:-20}
       # 첫 관리자(선택). 관리자가 만들어진 뒤 .env.prod에서 지운다
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_NICKNAME: ${ADMIN_NICKNAME:-}

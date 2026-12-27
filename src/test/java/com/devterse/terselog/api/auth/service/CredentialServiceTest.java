@@ -292,7 +292,7 @@ class CredentialServiceTest {
         given(passwordEncoder.matches("old", "enc")).willReturn(true);
         TestAuth.login(1L, Role.USER);
 
-        credentialService.changeAccount(1L, account("old"));
+        credentialService.changeAccount(1L, account("old"), "203.0.113.1");
 
         assertThat(user.getEmail()).isEqualTo("new@a.com");
         assertThat(user.getNickname()).isEqualTo("nick");
@@ -310,10 +310,25 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         credentialService.changeAccount(1L, AccountChange.builder().currentPassword("old")
-                .email(user.getEmail().toUpperCase()).build());
+                .email(user.getEmail().toUpperCase()).build(), "203.0.113.1");
 
         assertThat(user.getEmail()).isEqualTo("A@A.COM");
-        verifyNoInteractions(emailVerificationService);
+        verify(emailVerificationService, never()).onEmailChanged(any());
+    }
+
+    @Test
+    @DisplayName("하루 메일 한도를 넘으면 429(a026)이고 이메일은 바뀌지 않는다")
+    void changeAccount_mailLimitExceeded() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        given(passwordEncoder.matches("old", "enc")).willReturn(true);
+        org.mockito.BDDMockito.willThrow(AuthException.emailVerificationRateLimited())
+                .given(emailVerificationService).checkEmailChangeAllowed("203.0.113.1");
+        TestAuth.login(1L, Role.USER);
+
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"))
+                .isInstanceOfSatisfying(AuthException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.auth.constants.AuthCode.EMAIL_VERIFICATION_RATE_LIMITED));
+        assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 
     @Test
@@ -323,7 +338,7 @@ class CredentialServiceTest {
         given(passwordEncoder.matches("bad", "enc")).willReturn(false);
         TestAuth.login(1L, Role.USER);
 
-        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad")))
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad"), "203.0.113.1"))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_INCORRECT));
         assertThat(user.getEmail()).isEqualTo("a@a.com");
@@ -340,7 +355,7 @@ class CredentialServiceTest {
         given(passwordEncoder.matches("adminpw", "adminEnc")).willReturn(true);
         TestAuth.login(99L, Role.ADMIN);
 
-        credentialService.changeAccount(1L, account("adminpw"));
+        credentialService.changeAccount(1L, account("adminpw"), "203.0.113.1");
 
         assertThat(user.getEmail()).isEqualTo("new@a.com");
         assertThat(admin.getEmail()).isEqualTo("ad@a.com");
@@ -355,7 +370,7 @@ class CredentialServiceTest {
         given(userRepository.existsByEmailAndIdNot("new@a.com", 1L)).willReturn(true);
         TestAuth.login(1L, Role.USER);
 
-        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NAME_DUPLICATE));
         assertThat(user.getEmail()).isEqualTo("a@a.com");
@@ -368,7 +383,7 @@ class CredentialServiceTest {
         given(loginAttemptRepository.attempt(AttemptLimitRepository.passwordChangeKey(1L))).willReturn(AttemptResult.LOCKED_NOW);
         TestAuth.login(1L, Role.USER);
 
-        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"))
                 .isInstanceOfSatisfying(UserException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_PW_CHANGE_LOCKED));
         verify(sessionRevocationService).revokeAllSessionsOrDeleteRefresh(1L);
@@ -381,7 +396,7 @@ class CredentialServiceTest {
     void changeAccount_forbidden() {
         TestAuth.login(2L, Role.USER);
 
-        assertDenied(() -> credentialService.changeAccount(1L, account("old")));
+        assertDenied(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"));
 
         verifyNoInteractions(loginAttemptRepository, userRepository);
     }
@@ -412,7 +427,7 @@ class CredentialServiceTest {
         given(loginAttemptRepository.attempt(anyString())).willThrow(new RedisConnectionFailureException("down"));
         TestAuth.login(1L, Role.USER);
 
-        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old")))
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"))
                 .isInstanceOf(RedisConnectionFailureException.class);
 
         assertThat(user.getEmail()).isEqualTo("a@a.com");
@@ -507,7 +522,7 @@ class CredentialServiceTest {
 
         assertThatThrownBy(() -> credentialService.changePassword(1L,
                 PasswordChange.builder().currentPassword("bad").newPassword("newpassword").build())).isInstanceOf(UserException.class);
-        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad"))).isInstanceOf(UserException.class);
+        assertThatThrownBy(() -> credentialService.changeAccount(1L, account("bad"), "203.0.113.1")).isInstanceOf(UserException.class);
         assertThatThrownBy(() -> credentialService.withdraw(1L, withdrawRequest("bad"))).isInstanceOf(UserException.class);
 
         verify(loginAttemptRepository, org.mockito.Mockito.times(3)).attempt(AttemptLimitRepository.passwordChangeKey(1L));
@@ -639,7 +654,7 @@ class CredentialServiceTest {
         TestAuth.login(1L, Role.USER);
 
         assertThatThrownBy(() -> credentialService.changeAccount(1L,
-                AccountChange.builder().email("new@a.com").currentPassword("old").build()))
+                AccountChange.builder().email("new@a.com").currentPassword("old").build(), "203.0.113.1"))
                 .isInstanceOfSatisfying(com.devterse.terselog.api.common.exception.CustomException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(com.devterse.terselog.api.common.constant.ResponseCode.DATA_CONFLICT));
         assertThat(changed.getEmail()).isEqualTo("a@a.com");
