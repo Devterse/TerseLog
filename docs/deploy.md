@@ -6,7 +6,7 @@
 
 | 주소 | 무엇 | 어디서 도나 |
 |---|---|---|
-| `https://blog.terselog.com` | 화면(TerseLog-Front) | Cloudflare Pages |
+| `https://blog.terselog.com` | 화면(TerseLog-Front) | Cloudflare Workers |
 | `https://api.terselog.com` | 서버(이 저장소) | Oracle Cloud 서버 안의 Docker |
 | `no-reply@terselog.com` | 가입 인증·비밀번호 재설정 메일 | Resend |
 
@@ -221,7 +221,7 @@ curl -i https://api.terselog.com/api/v1/boards
 dc up -d --wait
 ```
 
-## 8. 화면 배포(Cloudflare Pages)
+## 8. 화면 배포(Cloudflare Workers)
 
 프론트 저장소의 [배포 안내](https://github.com/Devterse/TerseLog-Front/blob/main/docs/deploy.md)를 따라 하고 돌아오세요.
 

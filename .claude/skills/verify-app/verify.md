@@ -44,4 +44,4 @@ done
 내내 화면 오류(`pageerror`)와 5xx를 모으고, 끝에 0건인지 본다.
 
 ## 여기서도 진짜가 아닌 것 (보고에 적는다)
-공인 인증서와 도메인, 실제 메일 발송(Resend), Cloudflare Pages, iPhone Safari, jar로 만든 이미지(Dockerfile). 배포한 뒤 실제 주소에서 확인용 계정으로 2~5를 손으로 한 번 하고, 만든 글과 계정을 지운다. 운영 서버에 `break.js`는 돌리지 않는다.
+공인 인증서와 도메인, 실제 메일 발송(Resend), Cloudflare Workers, iPhone Safari, jar로 만든 이미지(Dockerfile). 배포한 뒤 실제 주소에서 확인용 계정으로 2~5를 손으로 한 번 하고, 만든 글과 계정을 지운다. 운영 서버에 `break.js`는 돌리지 않는다.
