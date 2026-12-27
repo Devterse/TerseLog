@@ -20,6 +20,7 @@ import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import com.devterse.terselog.api.post.event.PostDeletingEvent;
+import com.devterse.terselog.support.PostResponses;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -186,7 +187,7 @@ class PostServiceTest {
     }
 
     private PostResponse detail(int viewCnt) {
-        PostResponse base = PostResponse.of(post);
+        PostResponse base = PostResponses.detail(post);
         return base.withViewCnt(viewCnt);
     }
 
@@ -243,7 +244,7 @@ class PostServiceTest {
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
         given(postViewRepository.recordView(100L, "user:7")).willReturn(1L);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponse.of(post)));
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponses.detail(post)));
         TestAuth.login(7L, Role.USER);
 
         postService.get(100L, "1.2.3.4");

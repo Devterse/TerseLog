@@ -3,7 +3,6 @@ package com.devterse.terselog.api.post.dto.response;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
-import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.dto.response.AuthorResponse;
 import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
@@ -30,19 +29,6 @@ public class PostSummaryResponse {
     private final Instant createAt;
     private final Instant updateAt;
 
-    // 엔티티 한 건 변환용(목록 조회는 QueryDSL 프로젝션을 쓴다). 외부에서는 of(Post)로 만든다(of(Post)는 지금 테스트에서만 쓴다)
-    private PostSummaryResponse(Post post) {
-        this.id = post.getId();
-        this.title = post.getTitle();
-        this.preview = post.getPreview();
-        this.viewCnt = post.getViewCnt();
-        this.commentCnt = post.getCommentCnt();
-        this.board = BoardResponse.of(post.getBoard());
-        this.user = AuthorResponse.of(post.getUser());
-        this.createAt = UtcTime.toInstant(post.getCreateAt());
-        this.updateAt = UtcTime.toInstant(post.getUpdateAt());
-    }
-
     /**
      * 목록 쿼리(PostRepositoryImpl) 프로젝션용. preview는 저장된 미리보기 컬럼 값이다(본문은 읽지 않는다).
      * 게시판·작성자는 엔티티 대신 응답에 쓰는 컬럼만 받는다(작성자 비밀번호 해시·email·roles를 읽지 않게)
@@ -61,9 +47,5 @@ public class PostSummaryResponse {
         this.user = AuthorResponse.of(userId, userNickname, userDeleted);
         this.createAt = UtcTime.toInstant(createAt);
         this.updateAt = UtcTime.toInstant(updateAt);
-    }
-
-    public static PostSummaryResponse of(Post post) {
-        return new PostSummaryResponse(post);
     }
 }

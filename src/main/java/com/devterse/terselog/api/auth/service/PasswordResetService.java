@@ -7,8 +7,6 @@ import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.OneTimeTokens;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
-import com.devterse.terselog.api.common.ratelimit.RateLimiter;
-import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +37,6 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository tokenRepository;
     private final AuthMailer mailer;
     private final PasswordResetProperties properties;
-    private final RateLimiter rateLimiter;
     private final MailRequestRateLimiter mailRequestRateLimiter;
     private final SessionRevocationService sessionRevocationService;
     private final AttemptLimitRepository attemptLimitRepository;
@@ -53,18 +50,12 @@ public class PasswordResetService {
         if (!mailer.isPasswordResetAvailable()) {
             throw AuthException.passwordResetUnavailable();
         }
-        String emailHash = OneTimeTokens.emailHash(email);
-        String ip = ClientIp.normalize(clientIp);
-        if (!rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_IP_PREFIX + ip, properties.ipRequestLimit(), properties.requestWindow())
-                || !rateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_EMAIL_PREFIX + emailHash,
-                properties.emailRequestLimit(), properties.requestWindow())
-                || !mailRequestRateLimiter.tryAcquire(clientIp)) {
+        if (!mailRequestRateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_PREFIX, email, clientIp,
+                properties.emailRequestLimit(), properties.ipRequestLimit(), properties.requestWindow())) {
             throw AuthException.passwordResetRateLimited();
         }
-        // DB는 악센트 등을 무시하고 비교해(collation) 입력과 다른 주소의 회원도 찾는다. 그대로 보내면 글자만 바꾼 주소마다
-        // 횟수 제한 키가 달라져 한 회원에게 한도보다 많이 보낼 수 있으므로, 제한 키와 같은 기준으로 같은 이메일일 때만 보낸다
         userRepository.findByEmailAndDeletedFalse(email.strip())
-                .filter(user -> OneTimeTokens.emailHash(user.getEmail()).equals(emailHash))
+                .filter(user -> OneTimeTokens.isSameEmail(email, user.getEmail()))   // DB가 악센트를 무시하고 찾은 다른 주소에는 보내지 않는다
                 .ifPresent(this::issueAndSend);
     }
 

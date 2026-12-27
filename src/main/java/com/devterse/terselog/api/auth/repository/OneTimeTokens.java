@@ -37,6 +37,15 @@ public final class OneTimeTokens {
         return sha256Hex(email.strip().toLowerCase(Locale.ROOT));
     }
 
+    /**
+     * 요청 제한 키와 같은 기준({@link #emailHash})으로 같은 이메일인지. 메일을 보내기 전에 입력과 조회한 회원의 이메일을 비교한다:
+     * DB는 악센트 등을 무시하고 비교해(collation) 입력과 다른 주소의 회원도 찾는다. 그대로 보내면 글자만 바꾼 주소마다
+     * 횟수 제한 키가 달라져 한 회원에게 한도보다 많이 보낼 수 있다.
+     */
+    public static boolean isSameEmail(String email, String other) {
+        return emailHash(email).equals(emailHash(other));
+    }
+
     static String sha256Hex(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));

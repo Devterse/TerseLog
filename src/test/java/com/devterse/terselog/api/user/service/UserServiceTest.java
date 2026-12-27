@@ -96,7 +96,6 @@ class UserServiceTest {
         assertThat(user.getNickname()).isEqualTo("deleted-1");
         assertThat(user.getPassword()).isEmpty();
         assertThat(user.getTokenVersion()).isEqualTo(1);
-        assertThat(user.getDisplayName()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
         verify(userRepository, never()).delete(any());
         // 커밋 후 Refresh Token 삭제(SessionRevocationService)는 이벤트를 받은 도메인이 한다
         verify(eventPublisher).publishEvent(new UserWithdrawnEvent(1L));

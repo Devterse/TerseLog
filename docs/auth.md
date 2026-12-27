@@ -33,7 +33,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 ## 비밀번호 재설정
 - `PasswordResetController`·`PasswordResetService`, `/api/v1/auth/password-reset` 공개.
 - 요청(`{email}`)은 가입 여부와 관계없이 같은 200(`a017`)이다(계정 존재 노출 방지). 트랜잭션 없이 실행한다(횟수 제한·토큰 저장을 DB 연결 없이, 회원 조회는 리포지토리 호출 한 번이고 엔티티의 기본 컬럼만 읽는다).
-- 같은 IP·같은 이메일 요청을 `RateLimiter` 고정 창으로 센다(키 `rate:pwreset:ip:{ip}`, `rate:pwreset:email:{이메일(앞뒤 공백 제거·소문자) SHA-256}`: 이메일을 Redis에 평문으로 남기지 않는다. `app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
+- 같은 IP·같은 이메일 요청을 `MailRequestRateLimiter`가 고정 창으로 센다(재발송과 공용, 키 `rate:pwreset:ip:{ip}`, `rate:pwreset:email:{이메일(앞뒤 공백 제거·소문자) SHA-256}`: 이메일을 Redis에 평문으로 남기지 않는다. `app.password-reset.ip-request-limit`·`email-request-limit`·`request-window`, 초과 429 `a020`).
 - **하루 메일 한도**: 재설정·인증 메일 재발송·이메일 변경은 같은 IP의 하루 요청 수를 `MailRequestRateLimiter`가 합쳐서 센다(키 `rate:mail:day:ip:{ip}`, `app.mail.ip-daily-limit` 기본 24시간 20번, 초과 429: 재설정 `a020`, 재발송·이메일 변경 `a026`). 기능별 1시간 제한만으로는 하루 합계가 메일 서비스의 하루 한도(Resend 무료 100통)를 넘기 때문이다. 가입 여부·실제 발송 여부와 관계없이 센다. 가입은 user가 따로 센다(`docs/user.md`). 한계: 여러 IP로 나눈 요청은 막지 못한다.
 - DB collation은 악센트 등을 무시하고 비교해 `víctim@…`으로도 `victim@…` 회원을 찾는다. 이메일별 한도를 글자만 바꿔 피하지 못하게, 찾은 회원의 이메일 해시가 입력의 해시(제한 키)와 같을 때만 메일을 보낸다(다르면 메일 없이 같은 200. 재발송도 같다).
 - 활성 회원이면 `PasswordResetTokenRepository`가 256비트 토큰을 만들어 **SHA-256 해시만** Redis `pwreset:token:{hash}` → `"{userId}:{tokenVersion}:{발급 때 이메일(앞뒤 공백 제거·소문자) SHA-256}"`(TTL `token-ttl` 30m, 이메일 해시는 가입 이메일 인증 토큰과 같은 `OneTimeTokens.emailHash`)로 저장하고, `AuthMailer`가 `{link-base}?token=...` 메일을 **`@Async`로** 보낸다(동기로 보내면 응답 시간으로 가입 여부가 드러남, `AsyncConfig`). 메일 주소·토큰은 로그에 남기지 않는다.

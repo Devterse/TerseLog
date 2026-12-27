@@ -9,6 +9,7 @@ import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.support.PostResponses;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +62,7 @@ class PostListProjectionDbTest {
     }
 
     @Test
-    @DisplayName("긴 본문(이모지·줄바꿈 포함)의 목록 미리보기는 전체 본문 기준 of(post)와 같다")
+    @DisplayName("긴 본문(이모지·줄바꿈 포함)의 목록 미리보기는 저장된 엔티티의 미리보기와 같다")
     void longContent_samePreview() {
         String content = ("가나다 😀 라마\n바사  아자\r\n차카 " + "😀한글abc ").repeat(600);
         assertThat(content.length()).isGreaterThan(9000);
@@ -70,7 +71,7 @@ class PostListProjectionDbTest {
         PostSummaryResponse item = listItem(p.getId());
 
         em.clear();
-        PostSummaryResponse expected = PostSummaryResponse.of(em.find(Post.class, p.getId()));
+        PostSummaryResponse expected = PostResponses.summary(em.find(Post.class, p.getId()));
         assertThat(item.getPreview()).isEqualTo(expected.getPreview());
         assertThat(item.getPreview().codePointCount(0, item.getPreview().length())).isEqualTo(PostPreview.MAX_LENGTH);
         assertThat(item.getTitle()).isEqualTo("long");

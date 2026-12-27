@@ -85,7 +85,7 @@ com.devterse.terselog
     ├── common/   ResponseDto, CodeData, CustomException, GlobalExceptionHandler, BaseEntity,
     │             security(SecurityUtil, CustomUserDetails, SecurityCode), ratelimit(RateLimiter), text(TextUtil),
     │             trace(TraceIdFilter, MdcTaskDecorator)
-    └── config/   Security, Redis, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
+    └── config/   Security, QueryDsl, JpaAuditing, WebMvc(업로드 이미지 정적 제공), Async·Scheduling, ImageReference
 ```
 도메인 패키지 내부:
 `controller / service / repository / entity / dto/request / dto/response / constants / exception`, 필요하면 역할 이름의 하위 패키지(`event`, `bootstrap`, `jwt`, `security`, `redis`, `storage`, `preview`, `validation` 등)를 둔다. common만 `constant`(단수)를 쓴다(기존 이름 유지).
@@ -268,7 +268,7 @@ com.devterse.terselog
 - 계정 존재를 드러내지 않는다: 로그인 실패·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이고, 메일은 `@Async`로 보낸다(응답 시간으로도 드러나지 않게). 일회용 토큰·Refresh Token은 해시만 저장한다(`docs/auth.md`). 예외: 회원가입의 중복 응답(`u008`·`u012`)은 가입 폼에 필요해 그 값의 존재를 드러내며, 가입 횟수 제한으로 대량 조회를 막고 감수한다(`docs/user.md`).
 - 비밀번호는 8~64자 + UTF-8 72바이트 이하(bcrypt 한계)로 검증한다. 비밀번호·계정(로그인에 쓰는 이메일) 변경과 탈퇴는 **호출자의 현재 비밀번호**를 확인한다(관리자가 타인을 대상으로 할 때는 관리자 자신의 비밀번호).
 - 로그인은 이메일로 한다. 별도 로그인 아이디(username)는 없다(2026-12-26 제거, `V14__drop_username.sql`). 닉네임은 `User.NICKNAME_PATTERN`(한글·영문·숫자 2~20자, 유니크 `uk_user_nickname`)으로 검증한다. 로그인 요청(`LoginRequest`)에는 형식 검증을 걸지 않고 길이 상한만 둔다.
-- 공개 응답(`AuthorResponse`)에는 이메일이 아니라 `User.getDisplayName()`(닉네임, 탈퇴 회원은 "탈퇴한 회원")을 쓴다.
+- 공개 응답(`AuthorResponse`)에는 이메일이 아니라 닉네임만 담고, 탈퇴 회원은 "탈퇴한 회원"(`User.WITHDRAWN_DISPLAY_NAME`)으로 바꾼다(이 규칙은 `AuthorResponse` 한 곳에 둔다).
 - 로그인 사용자는 `SecurityUtil.getLoginUserId()`로 얻는다.
 - 수정·삭제는 반드시 본인(또는 ADMIN)인지 확인한다: `SecurityUtil.isOwnerOrAdmin(ownerId)`(예: `post.getUser().getId()`), 본인만 허용할 때는 `SecurityUtil.isCurrentUser(id)`. 요청 DTO에 roles·userId 등 권한 관련 필드를 넣지 않는다(본인 정보 수정 DTO로 권한을 올리는 mass assignment 방지). 예외: ADMIN 전용 역할 변경 요청 `UserRoleUpdate.role`(대상 회원의 역할 지정이 목적이고, 권한·자기 변경 금지는 서버가 확인한다).
 - 엔드포인트를 추가하거나 바꾸면 `SecurityConfig`의 matcher(HTTP 메서드별)도 함께 맞춘다. **`/api/v1/auth/**`는 통째로 공개(`permitAll`)** 이므로, 그 아래에 로그인이 필요한 엔드포인트를 추가하면 공개 matcher보다 앞에 `authenticated()` matcher를 따로 둔다(예: `logout-all`). 안 두면 인증 없이 열린다.
@@ -314,7 +314,7 @@ com.devterse.terselog
 - 요청 범위 밖의 코드는 수정하지 않는다. 발견한 문제는 보고만 한다.
 - `application.properties`에 비밀값을 넣지 않는다. 로컬 비밀값은 `.env`(git 제외), prod는 환경변수로만 받고 필수 값이 없으면 `ProdEnvironmentValidator`가 기동을 막는다. 새 필수 설정을 추가하면 이 검증과 `docs/environment.md`를 함께 고친다.
 - 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다. 남아 있어도 **열거나 출력하지 않는다**(비밀값이 들어 있을 수 있다).
-- Redis 값 직렬화는 Boot가 구성한 Jackson 3 `ObjectMapper`를 쓰는 `RedisConfig`의 직렬화기만 쓴다. 자체 `ObjectMapper`를 만들지 않는다(날짜 형식이 달라진다).
+- Redis 값은 `StringRedisTemplate`으로 문자열만 저장한다. 객체를 저장해야 하면 Boot가 구성한 Jackson 3 `ObjectMapper`를 주입받아 직렬화하고, 자체 `ObjectMapper`를 만들지 않는다(날짜 형식이 달라진다).
 - 앱 포트를 외부에 직접 노출하지 않는다(실제 IP는 프록시 헤더로 읽으므로, `docs/environment.md` "프록시와 실제 IP").
 - Actuator 관리 포트(`management.server.port`)도 외부에 노출하지 않는다(호스트 `127.0.0.1`에만 publish, Caddy가 프록시하지 않음, `docs/environment.md` "Actuator(관리 포트)").
 - CORS 허용 Origin은 `app.cors.allowed-origin-patterns`로만 관리하고, credentials를 허용하므로 넓은 와일드카드는 쓰지 않는다(prod 검증 규칙은 `docs/environment.md`).

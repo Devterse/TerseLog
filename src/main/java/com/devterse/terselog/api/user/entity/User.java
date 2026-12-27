@@ -160,9 +160,4 @@ public class User extends BaseEntity {
         }
     }
 
-    /** 공개 응답에 쓰는 이름. 탈퇴 회원은 익명화된 값 대신 고정 문구로 보인다 */
-    public String getDisplayName() {
-        return deleted ? WITHDRAWN_DISPLAY_NAME : nickname;
-    }
-
 }
