@@ -116,6 +116,16 @@ class AdminAccountInitializerTest {
     }
 
     @Test
+    @DisplayName("첫 관리자는 일반 회원에게 막힌 '관리자' 닉네임을 쓸 수 있다")
+    void createsAdmin_withReservedNickname() {
+        initializer(EMAIL, "관리자", PASSWORD, true).run(null);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getNickname()).isEqualTo("관리자");
+    }
+
+    @Test
     @DisplayName("값이 모두 유효하고 충돌이 없으면 USER가 아닌 {ADMIN} 회원을 만들고 id만 로그에 남긴다")
     void createsAdmin(CapturedOutput output) {
         full(true).run(null);

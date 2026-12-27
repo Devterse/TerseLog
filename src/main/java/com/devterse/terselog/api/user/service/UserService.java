@@ -48,6 +48,9 @@ public class UserService {
     //(UserJoinedEvent 리스너는 이 트랜잭션 안에서 실행돼야 한다, MANDATORY)
     public Long join(UserJoin request, String clientIp) {
         joinRateLimiter.check(clientIp);
+        if (User.isReservedNickname(request.getNickname())) {
+            throw UserException.nicknameReserved();
+        }
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         return transaction.execute(status -> {
             if (userRepository.existsByEmail(request.getEmail())) {
@@ -120,6 +123,10 @@ public class UserService {
         }
         User user = findUser(id);
 
+        // 호출자가 아니라 이름을 쓸 회원이 관리자인지 본다(관리자가 일반 회원에게 붙여 주는 것도 막는다)
+        if (!user.isAdmin() && User.isReservedNickname(request.getNickname())) {
+            throw UserException.nicknameReserved();
+        }
         if (userRepository.existsByNicknameAndIdNot(request.getNickname(), id)) {
             throw UserException.nicknameDuplicate();
         }
