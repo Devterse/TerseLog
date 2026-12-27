@@ -60,7 +60,7 @@ class PasswordResetServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, rateLimiter, new MailRequestRateLimiter(rateLimiter, 20),
+        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, new MailRequestRateLimiter(rateLimiter, 20),
                 sessionRevocationService, attemptLimitRepository, TransactionOperations.withoutTransaction());
         user = User.builder().email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);

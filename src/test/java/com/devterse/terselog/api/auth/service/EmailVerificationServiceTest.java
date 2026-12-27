@@ -43,7 +43,7 @@ class EmailVerificationServiceTest {
     private EmailVerificationService service(boolean required) {
         EmailVerificationProperties properties = new EmailVerificationProperties(required, "https://blog.example.com/verify-email",
                 "no-reply@example.com", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
-        return new EmailVerificationService(userRepository, tokenRepository, mailer, properties, rateLimiter,
+        return new EmailVerificationService(userRepository, tokenRepository, mailer, properties,
                 new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), Runnable::run);
     }
 
@@ -86,7 +86,7 @@ class EmailVerificationServiceTest {
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
                 new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
-                rateLimiter, new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), queued::add);
+                new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), queued::add);
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
@@ -105,7 +105,7 @@ class EmailVerificationServiceTest {
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
                 new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
-                rateLimiter, new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(),
+                new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(),
                 task -> { throw new java.util.concurrent.RejectedExecutionException("full"); });
 
         service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
