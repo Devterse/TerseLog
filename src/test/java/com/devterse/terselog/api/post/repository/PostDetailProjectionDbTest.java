@@ -8,6 +8,7 @@ import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.support.PostResponses;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -56,7 +57,7 @@ class PostDetailProjectionDbTest {
         // then
         assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
         em.clear();
-        PostResponse expected = PostResponse.of(em.find(Post.class, post.getId()));
+        PostResponse expected = PostResponses.detail(em.find(Post.class, post.getId()));
         assertThat(detail).usingRecursiveComparison().isEqualTo(expected);
         assertThat(detail.getBoard().getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
         assertThat(detail.getUser().getNickname()).isEqualTo("n" + u);

@@ -10,6 +10,7 @@ import org.mockito.Mock;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.support.PostResponses;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -151,7 +152,7 @@ class PostControllerTest {
                 .roles(java.util.Set.of(com.devterse.terselog.api.user.constants.Role.USER)).build();
         com.devterse.terselog.api.board.entity.Board board = com.devterse.terselog.api.board.entity.Board.builder().name("b").description("d").build();
         com.devterse.terselog.api.post.entity.Post entity = com.devterse.terselog.api.post.entity.Post.builder().title("t").content("c").board(board).user(author).build();
-        given(service.get(eq(5L), eq("9.9.9.9"))).willReturn(com.devterse.terselog.api.post.dto.response.PostResponse.of(entity).withViewCnt(4));
+        given(service.get(eq(5L), eq("9.9.9.9"))).willReturn(PostResponses.detail(entity).withViewCnt(4));
 
         mockMvc.perform(get("/api/v1/posts/5").with(r -> { r.setRemoteAddr("9.9.9.9"); return r; }))
                 .andExpect(status().isOk())

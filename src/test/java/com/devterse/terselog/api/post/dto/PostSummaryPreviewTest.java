@@ -1,10 +1,10 @@
 package com.devterse.terselog.api.post.dto;
 
 import com.devterse.terselog.api.board.entity.Board;
-import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.support.PostResponses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -15,7 +15,7 @@ class PostSummaryPreviewTest {
     private String preview(String content) {
         User user = User.builder().email("a@t.com").nickname("닉네임").password("pw").build();
         Board board = Board.builder().name("b").description("d").build();
-        return PostSummaryResponse.of(Post.builder().title("t").content(content).board(board).user(user).build()).getPreview();
+        return PostResponses.summary(Post.builder().title("t").content(content).board(board).user(user).build()).getPreview();
     }
 
     @Test

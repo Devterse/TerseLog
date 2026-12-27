@@ -3,7 +3,6 @@ package com.devterse.terselog.api.post.dto.response;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
-import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.dto.response.AuthorResponse;
 import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
@@ -23,19 +22,6 @@ public class PostResponse {
     private final AuthorResponse user;
     private final Instant createAt;
     private final Instant updateAt;
-
-    // 엔티티 한 건 변환용(게시글 조회는 QueryDSL 프로젝션을 쓴다). 외부에서는 of(Post)로 만든다(of(Post)는 지금 테스트에서만 쓴다)
-    private PostResponse(Post post) {
-        this.id = post.getId();
-        this.title = post.getTitle();
-        this.content = post.getContent();
-        this.viewCnt = post.getViewCnt();
-        this.commentCnt = post.getCommentCnt();
-        this.board = BoardResponse.of(post.getBoard());
-        this.user = AuthorResponse.of(post.getUser());
-        this.createAt = UtcTime.toInstant(post.getCreateAt());
-        this.updateAt = UtcTime.toInstant(post.getUpdateAt());
-    }
 
     /**
      * 게시글 조회 쿼리(PostRepositoryImpl.findDetailById) 프로젝션용. 게시판·작성자는 엔티티 대신 응답에 쓰는 컬럼만 받는다
@@ -63,10 +49,6 @@ public class PostResponse {
         this.user = user;
         this.createAt = createAt;
         this.updateAt = updateAt;
-    }
-
-    public static PostResponse of(Post post) {
-        return new PostResponse(post);
     }
 
     /** viewCnt만 바꾼 사본(DB 값에 아직 반영되지 않은 Redis 증가분을 더할 때) */

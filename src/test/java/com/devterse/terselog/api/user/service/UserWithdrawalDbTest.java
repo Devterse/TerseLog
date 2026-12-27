@@ -6,13 +6,13 @@ import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
-import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.dto.request.UserJoin;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.exception.UserException;
+import com.devterse.terselog.support.PostResponses;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,7 +89,7 @@ class UserWithdrawalDbTest {
 
         Post kept = em.find(Post.class, post.getId());
         assertThat(kept).isNotNull();
-        assertThat(PostResponse.of(kept).getUser().getNickname()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
+        assertThat(PostResponses.detail(kept).getUser().getNickname()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
     }
 
     @Test

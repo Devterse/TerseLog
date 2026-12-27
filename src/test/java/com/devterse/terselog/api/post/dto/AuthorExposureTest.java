@@ -12,6 +12,7 @@ import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.support.PostResponses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -54,7 +55,7 @@ class AuthorExposureTest {
     @DisplayName("PostResponse JSON의 user에는 id와 닉네임만 있고 이메일은 없다")
     void postResponse_user() throws Exception {
         // given
-        PostResponse response = PostResponse.of(newPost(newUser()));
+        PostResponse response = PostResponses.detail(newPost(newUser()));
 
         // when
         String json = om.writeValueAsString(response);
@@ -91,7 +92,7 @@ class AuthorExposureTest {
         ReflectionTestUtils.setField(post, "createAt", java.time.LocalDateTime.of(2026, 12, 11, 10, 0));
 
         // when
-        JsonNode node = om.readTree(om.writeValueAsString(PostSummaryResponse.of(post)));
+        JsonNode node = om.readTree(om.writeValueAsString(PostResponses.summary(post)));
 
         // then
         assertThat(node.has("content")).isFalse();
@@ -108,7 +109,7 @@ class AuthorExposureTest {
         user.withdraw();
 
         // when
-        JsonNode author = om.readTree(om.writeValueAsString(PostResponse.of(newPost(user)))).get("user");
+        JsonNode author = om.readTree(om.writeValueAsString(PostResponses.detail(newPost(user)))).get("user");
 
         // then
         assertThat(author.get("nickname").asString()).isEqualTo(User.WITHDRAWN_DISPLAY_NAME);
