@@ -56,6 +56,9 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       await q.fill('#set-nickname', b.nickname);
       await q.locator('#set-nickname').press('Enter');
       await see(q, /이미 사용 중/);
+      await q.fill('#set-nickname', '관리자' + RUN);
+      await q.locator('#set-nickname').press('Enter');
+      await see(q, /사용할 수 없는 닉네임/);
       await q.fill('#set-nickname', '바뀐' + RUN);
       await q.locator('#set-nickname').press('Enter');
       await see(q, /변경|수정|저장/);

@@ -12,6 +12,7 @@ import org.hibernate.annotations.ColumnDefault;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Entity
 @Getter
@@ -23,6 +24,9 @@ public class User extends BaseEntity {
     // 공개 이름(작성자 표시): 한글·영문·숫자 2~20자. 로그인에 쓰는 이메일은 공개 응답에 내보내지 않는다
     public static final int NICKNAME_MAX_LENGTH = 20;
     public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
+    // 운영자로 오해할 수 있어 관리자만 쓸 수 있는 닉네임. 앞뒤에 다른 글자를 붙여도 막되 badminton은 허용한다
+    private static final Pattern RESERVED_NICKNAME =
+            Pattern.compile("관리자|운영자|운영진|운영팀|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
     // 탈퇴 회원 표시 이름과 익명화 값(이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
     // '-'는 닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
     public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
@@ -87,6 +91,11 @@ public class User extends BaseEntity {
         this.emailVerified = emailVerified;
         // 가변 Set으로 복사한다. Set.of·Collections.singleton 같은 불변 Set을 그대로 두면 changeRole()의 clear()가 실패한다
         this.roles = roles == null ? new HashSet<>() : new HashSet<>(roles);
+    }
+
+    /** 관리자만 쓸 수 있는 닉네임인지(운영자 사칭 방지) */
+    public static boolean isReservedNickname(String nickname) {
+        return RESERVED_NICKNAME.matcher(nickname).find();
     }
 
     // 닉네임은 공개 프로필이라 본인 확인 없이 바꾼다(UserService.editUser)

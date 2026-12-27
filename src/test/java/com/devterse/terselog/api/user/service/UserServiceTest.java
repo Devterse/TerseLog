@@ -290,6 +290,41 @@ class UserServiceTest {
     }
 
     @Test
+    @DisplayName("운영자로 오해할 닉네임으로 가입하면 USER_NICKNAME_RESERVED이고 저장하지 않는다")
+    void join_nicknameReserved() {
+        com.devterse.terselog.api.user.dto.request.UserJoin join = com.devterse.terselog.api.user.dto.request.UserJoin.builder()
+                .email("n@a.com").nickname("관리자").password("password1").build();
+
+        assertThatThrownBy(() -> userService.join(join, "203.0.113.1")).isInstanceOfSatisfying(UserException.class,
+                e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NICKNAME_RESERVED));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("일반 회원의 닉네임은 관리자가 수정해도 운영자로 오해할 이름으로 바꿀 수 없다")
+    void editUser_nicknameReserved() {
+        given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
+        TestAuth.login(99L, Role.ADMIN);
+
+        assertThatThrownBy(() -> userService.editUser(1L, UserEdit.builder().nickname("관리자").build()))
+                .isInstanceOfSatisfying(UserException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NICKNAME_RESERVED));
+        assertThat(user.getNickname()).isEqualTo("nick");
+    }
+
+    @Test
+    @DisplayName("관리자 회원은 '관리자'를 닉네임으로 쓸 수 있다")
+    void editUser_adminUsesReservedNickname() {
+        User admin = adminActor(99L);
+        given(userRepository.findByIdAndDeletedFalse(99L)).willReturn(Optional.of(admin));
+        TestAuth.login(99L, Role.ADMIN);
+
+        userService.editUser(99L, UserEdit.builder().nickname("관리자").build());
+
+        assertThat(admin.getNickname()).isEqualTo("관리자");
+    }
+
+    @Test
     @DisplayName("본인은 닉네임을 수정할 수 있고 이메일은 바뀌지 않는다")
     void editUser_self() {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));

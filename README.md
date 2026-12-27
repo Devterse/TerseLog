@@ -51,7 +51,7 @@
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/` | 회원가입 (`{"email","nickname","password"}`. `data`는 새 회원 id, 인증 메일 발송. 같은 IP 1시간 5번이나 하루 10번을 넘으면 429 `u017`) | 공개 |
+| POST | `/` | 회원가입 (`{"email","nickname","password"}`. `data`는 새 회원 id, 인증 메일 발송. 같은 IP 1시간 5번이나 하루 10번을 넘으면 429 `u017`, 운영자로 오해할 닉네임은 400 `u018`) | 공개 |
 | GET | `/` | 전체 회원 목록 | ADMIN |
 | GET | `/me` | 내 정보 | 로그인 |
 | GET | `/{id}` | 회원 조회 | 본인·ADMIN |

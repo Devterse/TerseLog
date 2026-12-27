@@ -22,7 +22,8 @@ public enum UserCode implements CodeData {
     USER_ROLE_UPDATED("u014", HttpStatus.OK, "회원 권한이 변경되었습니다."),
     USER_ROLE_SELF_CHANGE("u015", HttpStatus.FORBIDDEN, "자신의 권한은 변경할 수 없습니다."),
     USER_LAST_ADMIN("u016", HttpStatus.CONFLICT, "마지막 관리자는 탈퇴할 수 없습니다."),
-    USER_JOIN_RATE_LIMITED("u017", HttpStatus.TOO_MANY_REQUESTS, "회원가입 요청이 너무 많습니다. 나중에 다시 시도하세요.");
+    USER_JOIN_RATE_LIMITED("u017", HttpStatus.TOO_MANY_REQUESTS, "회원가입 요청이 너무 많습니다. 나중에 다시 시도하세요."),
+    USER_NICKNAME_RESERVED("u018", HttpStatus.BAD_REQUEST, "운영자로 오해할 수 있어 사용할 수 없는 닉네임입니다.");
 
     private final String code;
     private final HttpStatus httpStatus;
