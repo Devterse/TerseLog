@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * 모든 스프링 테스트 컨텍스트(@SpringBootTest, @DataJpaTest)를 {@link TestContainers}에 연결한다(META-INF/spring.factories로 등록).
  * 테스트 클래스마다 설정을 붙이지 않아도 되고, 컨텍스트를 띄우지 않는 단위 테스트는 컨테이너를 기다리지 않는다.
- * 로컬 .env가 테스트 결과를 바꾸지 않게 .env에서 오는 값(DB 접속, JWT 키, 첫 관리자)도 모두 덮어쓴다.
+ * 로컬 .env가 테스트 결과를 바꾸지 않게 .env에서 오는 값(DB 접속, JWT 키, 첫 관리자, 소셜 로그인 키)도 모두 덮어쓴다.
  */
 public class TestContainersContextCustomizerFactory implements ContextCustomizerFactory {
 
@@ -40,7 +40,9 @@ public class TestContainersContextCustomizerFactory implements ContextCustomizer
                     "spring.data.redis.port=" + TestContainers.redisPort(),
                     "app.jwt.secret=" + JWT_SECRET,
                     // 첫 관리자를 만들지 않는다('마지막 관리자' 테스트는 활성 관리자가 없는 DB에서 시작해야 한다)
-                    "app.admin.email=", "app.admin.nickname=", "app.admin.password="
+                    "app.admin.email=", "app.admin.nickname=", "app.admin.password=",
+                    // 소셜 로그인은 꺼 둔다(실제 구글·GitHub를 부르지 않는다). 켜서 보는 테스트는 가짜 제공자 주소와 함께 직접 켠다
+                    "GOOGLE_CLIENT_ID=", "GOOGLE_CLIENT_SECRET=", "GITHUB_CLIENT_ID=", "GITHUB_CLIENT_SECRET="
             ).applyTo(context);
         }
     }

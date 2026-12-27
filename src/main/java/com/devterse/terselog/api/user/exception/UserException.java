@@ -21,6 +21,10 @@ public class UserException extends CustomException {
         return new UserException(USER_PW_INCORRECT);
     }
 
+    public static UserException passwordNotSet() {
+        return new UserException(USER_PW_NOT_SET);
+    }
+
     public static UserException nicknameDuplicate() {
         return new UserException(USER_NICKNAME_DUPLICATE);
     }

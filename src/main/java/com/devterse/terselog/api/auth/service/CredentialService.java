@@ -139,6 +139,10 @@ public class CredentialService {
      * 무효화에 실패해도(동시 수정 충돌 등) Refresh Token만이라도 지우고 잠금 응답은 그대로 보낸다.
      */
     private void verifyCurrentPassword(User user, String currentPassword) {
+        // 소셜 로그인으로 가입해 비밀번호가 없는 회원은 비교할 것이 없다(시도로 세지 않는다)
+        if (!user.hasPassword()) {
+            throw UserException.passwordNotSet();
+        }
         Long userId = user.getId();
         String attemptKey = AttemptLimitRepository.passwordChangeKey(userId);
         AttemptResult attempt = attemptLimitRepository.attempt(attemptKey);

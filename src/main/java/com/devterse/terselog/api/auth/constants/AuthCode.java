@@ -30,7 +30,19 @@ public enum AuthCode implements CodeData {
     EMAIL_VERIFIED("a024", HttpStatus.OK, "이메일이 인증되었습니다. 로그인하세요."),
     EMAIL_VERIFICATION_TOKEN_INVALID("a025", HttpStatus.BAD_REQUEST, "이메일 인증 링크가 유효하지 않거나 만료되었습니다. 인증 메일을 다시 요청하세요."),
     EMAIL_VERIFICATION_RATE_LIMITED("a026", HttpStatus.TOO_MANY_REQUESTS, "인증 메일 요청이 너무 많습니다. 나중에 다시 시도하세요."),
-    EMAIL_VERIFICATION_UNAVAILABLE("a027", HttpStatus.SERVICE_UNAVAILABLE, "지금은 인증 메일을 보낼 수 없습니다. 관리자에게 문의하세요.");
+    EMAIL_VERIFICATION_UNAVAILABLE("a027", HttpStatus.SERVICE_UNAVAILABLE, "지금은 인증 메일을 보낼 수 없습니다. 관리자에게 문의하세요."),
+    OAUTH_PROVIDERS_RETRIEVED("a028", HttpStatus.OK, "소셜 로그인 정보를 조회했습니다."),
+    OAUTH_STARTED("a029", HttpStatus.OK, "소셜 로그인 화면으로 이동하세요."),
+    OAUTH_SIGNUP_REQUIRED("a030", HttpStatus.OK, "처음 오셨네요. 닉네임을 정하면 가입이 끝납니다."),
+    OAUTH_SIGNUP_SUCCESS("a031", HttpStatus.CREATED, "가입하고 로그인했습니다."),
+    OAUTH_REQUEST_INVALID("a032", HttpStatus.BAD_REQUEST, "로그인 요청이 만료되었거나 올바르지 않습니다. 처음부터 다시 시도하세요."),
+    OAUTH_EMAIL_UNAVAILABLE("a033", HttpStatus.BAD_REQUEST, "확인된 이메일을 받지 못했습니다. 구글·GitHub에서 이메일을 인증한 뒤 다시 시도하세요."),
+    // 이 이메일의 주인임을 제공자가 확인한 사람에게만 보인다
+    OAUTH_EMAIL_NOT_VERIFIED("a034", HttpStatus.CONFLICT, "같은 이메일로 만든 계정이 있지만 이메일 인증이 끝나지 않았습니다. 비밀번호 찾기로 새 비밀번호를 정하면 인증도 함께 끝납니다. 그 뒤에 다시 시도하세요."),
+    OAUTH_SIGNUP_TOKEN_INVALID("a035", HttpStatus.BAD_REQUEST, "가입 시간이 지났거나 가입 정보가 올바르지 않습니다. 처음부터 다시 시도하세요."),
+    OAUTH_UNAVAILABLE("a036", HttpStatus.SERVICE_UNAVAILABLE, "지금은 이 방법으로 로그인할 수 없습니다. 잠시 후 다시 시도하거나 이메일로 로그인하세요."),
+    OAUTH_RATE_LIMITED("a037", HttpStatus.TOO_MANY_REQUESTS, "소셜 로그인 요청이 너무 많습니다. 나중에 다시 시도하세요."),
+    OAUTH_ACCOUNT_MISMATCH("a038", HttpStatus.FORBIDDEN, "이 계정에 연결된 구글·GitHub 계정이 아닙니다. 연결된 계정을 골라 다시 시도하세요.");
 
     private final String code;
     private final HttpStatus httpStatus;

@@ -73,6 +73,17 @@ class CustomAuthenticationProviderTest {
     }
 
     @Test
+    @DisplayName("비밀번호가 없는 회원(소셜 로그인 가입)도 더미 해시로 비교하고, 우연히 일치해도 BadCredentials다")
+    void passwordlessUser_matchesDummy() {
+        given(userDetailsService.loadUserByUsername("social")).willReturn(CustomUserDetails.builder().userId(2L).email("social")
+                .password("").authorities(List.of()).build());
+        given(passwordEncoder.matches("pw", "DUMMY_HASH")).willReturn(true);
+
+        assertThatThrownBy(() -> provider.authenticate(auth("social", "pw"))).isInstanceOf(BadCredentialsException.class);
+        verify(passwordEncoder).matches("pw", "DUMMY_HASH");
+    }
+
+    @Test
     @DisplayName("올바른 비밀번호면 인증 토큰을 반환한다")
     void success() {
         given(userDetailsService.loadUserByUsername("alice")).willReturn(details());

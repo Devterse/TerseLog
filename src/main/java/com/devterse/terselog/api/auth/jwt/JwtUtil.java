@@ -1,6 +1,8 @@
 package com.devterse.terselog.api.auth.jwt;
 
 import com.devterse.terselog.api.auth.constants.AuthConstants;
+import com.devterse.terselog.api.auth.constants.OAuthProvider;
+import com.devterse.terselog.api.auth.oauth.OAuthProfile;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
@@ -8,6 +10,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Set;
@@ -48,6 +51,31 @@ public class JwtUtil {
      */
     public AccessTokenClaims parseAccessToken(String token) throws JwtException {
         return toAccessTokenClaims(parseClaims(token));
+    }
+
+    /**
+     * 소셜 로그인으로 처음 온 사람이 닉네임을 정하는 동안 들고 있는 가입 토큰. 이메일을 Redis에 평문으로 남기지 않으려고 서명한 토큰에 담는다
+     * (토큰은 그 이메일의 주인에게만 간다). userId가 없어 Access Token으로 쓸 수 없고, Access Token은 제공자 클레임이 없어 가입에 쓸 수 없다.
+     */
+    public String createSignupToken(OAuthProfile profile, Duration ttl) {
+        return Jwts.builder()
+                .subject(profile.providerUserId())
+                .claim(AuthConstants.OAUTH_PROVIDER, profile.provider().name())
+                .claim(AuthConstants.OAUTH_EMAIL, profile.verifiedEmail())
+                .expiration(Date.from(Instant.now().plus(ttl)))
+                .signWith(jwtProperties.getSecretKey())
+                .compact();
+    }
+
+    /** 가입 토큰을 검증한다. 서명 불일치·만료·클레임 누락이면 JwtException */
+    public OAuthProfile parseSignupToken(String token) throws JwtException {
+        Claims claims = parseClaims(token);
+        String provider = claims.get(AuthConstants.OAUTH_PROVIDER, String.class);
+        String email = claims.get(AuthConstants.OAUTH_EMAIL, String.class);
+        if (claims.getExpiration() == null || provider == null || email == null) {
+            throw new MalformedJwtException("가입 토큰의 클레임이 없습니다.");
+        }
+        return new OAuthProfile(OAuthProvider.valueOf(provider), claims.getSubject(), email);
     }
 
     private Claims parseClaims(String token) throws JwtException {

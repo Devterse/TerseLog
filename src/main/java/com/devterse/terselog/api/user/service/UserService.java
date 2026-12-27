@@ -21,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -53,25 +54,39 @@ public class UserService {
         }
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         return transaction.execute(status -> {
-            if (userRepository.existsByEmail(request.getEmail())) {
-                throw UserException.duplicate();
-            }
-            if (userRepository.existsByNickname(request.getNickname())) {
-                throw UserException.nicknameDuplicate();
-            }
-
-            User user = User.builder()
-                    .email(request.getEmail())
-                    .nickname(request.getNickname())
-                    .password(encodedPassword)
-                    .roles(Collections.singleton(Role.USER))
-                    .emailVerified(false)
-                    .build();
-            userRepository.save(user);
+            User user = saveNewUser(request.getEmail(), request.getNickname(), encodedPassword, false);
             // 인증 메일 발송(또는 인증을 요구하지 않는 설정이면 바로 인증 처리)은 auth가 이 이벤트를 받아 한다
             eventPublisher.publishEvent(new UserJoinedEvent(user.getId(), user.getEmail()));
             return user.getId();
         });
+    }
+
+    //소셜 로그인 가입. 비밀번호가 없고, 이메일은 제공자(구글·GitHub)가 확인했으므로 인증된 상태로 저장한다(인증 메일 없음)
+    //계정 연결까지 한 트랜잭션이어야 하므로 auth(OAuthService)의 트랜잭션 안에서 부른다. 횟수 제한은 부르는 쪽이 트랜잭션 전에 센다
+    @Transactional(propagation = Propagation.MANDATORY)
+    public User joinWithVerifiedEmail(String email, String nickname) {
+        if (User.isReservedNickname(nickname)) {
+            throw UserException.nicknameReserved();
+        }
+        return saveNewUser(email, nickname, User.NO_PASSWORD, true);
+    }
+
+    private User saveNewUser(String email, String nickname, String encodedPassword, boolean emailVerified) {
+        if (userRepository.existsByEmail(email)) {
+            throw UserException.duplicate();
+        }
+        if (userRepository.existsByNickname(nickname)) {
+            throw UserException.nicknameDuplicate();
+        }
+        User user = User.builder()
+                .email(email)
+                .nickname(nickname)
+                .password(encodedPassword)
+                .roles(Collections.singleton(Role.USER))
+                .emailVerified(emailVerified)
+                .build();
+        userRepository.save(user);
+        return user;
     }
 
     //사용자 조회 (본인 또는 관리자. 이메일·권한이 포함되므로 타인은 조회할 수 없다)
