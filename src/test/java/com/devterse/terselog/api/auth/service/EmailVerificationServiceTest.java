@@ -44,7 +44,7 @@ class EmailVerificationServiceTest {
         EmailVerificationProperties properties = new EmailVerificationProperties(required, "https://blog.example.com/verify-email",
                 "no-reply@example.com", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
         return new EmailVerificationService(userRepository, tokenRepository, mailer, properties, rateLimiter,
-                TransactionOperations.withoutTransaction(), Runnable::run);
+                new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), Runnable::run);
     }
 
     private static User user(Long id, String email, boolean verified) {
@@ -86,7 +86,7 @@ class EmailVerificationServiceTest {
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
                 new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
-                rateLimiter, TransactionOperations.withoutTransaction(), queued::add);
+                rateLimiter, new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), queued::add);
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
         given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
@@ -105,7 +105,7 @@ class EmailVerificationServiceTest {
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
                 new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
-                rateLimiter, TransactionOperations.withoutTransaction(),
+                rateLimiter, new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(),
                 task -> { throw new java.util.concurrent.RejectedExecutionException("full"); });
 
         service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
@@ -186,6 +186,32 @@ class EmailVerificationServiceTest {
         assertThatThrownBy(() -> service(true).resend(" A@a.com ", IP))
                 .isInstanceOfSatisfying(AuthException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.EMAIL_VERIFICATION_RATE_LIMITED));
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    @DisplayName("DB가 악센트를 무시하고 찾은 회원에게는 재발송하지 않는다(글자만 바꿔 이메일별 한도를 피하지 못하게)")
+    void resend_accentVariant_notSent() {
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
+        given(rateLimiter.tryAcquire(anyString(), anyInt(), any())).willReturn(true);
+        given(userRepository.findByEmailAndDeletedFalse("vìctim@a.com")).willReturn(Optional.of(user(1L, "victim@a.com", false)));
+
+        service(true).resend("vìctim@a.com", IP);
+
+        verifyNoInteractions(tokenRepository);
+    }
+
+    @Test
+    @DisplayName("재발송과 이메일 변경은 같은 IP의 하루 메일 한도를 넘으면 a026(429)이다")
+    void dailyLimited() {
+        given(mailer.isEmailVerificationAvailable()).willReturn(true);
+        given(rateLimiter.tryAcquire(anyString(), anyInt(), eq(Duration.ofHours(1)))).willReturn(true);
+        given(rateLimiter.tryAcquire("mail:day:ip:" + IP, 20, Duration.ofDays(1))).willReturn(false);
+
+        for (Runnable request : new Runnable[]{() -> service(true).resend("a@a.com", IP), () -> service(true).checkEmailChangeAllowed(IP)}) {
+            assertThatThrownBy(request::run).isInstanceOfSatisfying(AuthException.class,
+                    e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.EMAIL_VERIFICATION_RATE_LIMITED));
+        }
         verifyNoInteractions(userRepository);
     }
 

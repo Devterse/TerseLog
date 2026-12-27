@@ -5,6 +5,7 @@ user를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 
 ## 회원가입 횟수 제한
 - `UserJoinRateLimiter`(user, `common.ratelimit.RateLimiter` 래퍼)가 IP별 고정 창(`app.user.join-rate-limit`·`join-rate-window`, 기본 1시간 5번)으로 센다.
+- 하루 한도(`app.user.join-daily-limit`, 기본 24시간 10번, 키 `rate:user:join:day:ip:{ip}`)도 함께 센다. 가입마다 인증 메일이 나가므로, 한 사람이 가입만 반복해 메일 서비스의 하루 한도(Resend 무료 100통)를 다 쓰는 것을 막는다. 한계: 같은 공인 IP를 쓰는 사람들(회사·학교·일부 이동통신망)은 한도를 나눠 쓴다. 붐비면 `.env.prod`의 `APP_USER_JOIN_DAILY_LIMIT`으로 늘린다.
 - 서비스가 중복 확인 **전에, 트랜잭션 밖에서** `check(clientIp)`를 부른다(중복 확인으로 이메일 대량 조회 방지, Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). 비밀번호 bcrypt 해시도 트랜잭션 밖에서 만들고, 중복 확인·저장·`UserJoinedEvent` 발행만 `TransactionOperations`로 감싼다(인증 메일 리스너는 이 트랜잭션 안에서 실행된다, `MANDATORY`).
 - 초과 429(`u017`), Redis 오류 시 허용(fail-open).
 - 한계(계정 존재 노출): 가입의 중복 응답 409(`u008`, 이메일)와 `u012`(닉네임)는 그 값의 가입 여부를 드러낸다(가입 폼이 중복을 알려 줘야 하므로). 가입 횟수 제한으로 대량 조회를 막고 감수한다. 로그인·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이다(`docs/auth.md`).
