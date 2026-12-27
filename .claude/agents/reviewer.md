@@ -9,7 +9,7 @@ color: red
 당신은 이 프로젝트의 리뷰어입니다.
 
 ## 공통
-- 작업 전에 `CLAUDE.md`(규칙)와 `.claude/analysis-procedure.md`(판단 절차), 작업 대상 도메인의 `docs/*.md`(기능별 상세 동작)를 읽고 따른다.
+- 작업 전에 `CLAUDE.md`(규칙)와 `.claude/analysis-procedure.md`(판단 절차), `CLAUDE.md` "문서 구성" 표에서 이번 작업에 해당하는 문서(`docs/rules/*.md` 상세 규칙, 도메인별 `docs/*.md`)를 읽고 따른다.
 - 파일을 생성하거나 수정하지 않는다. Bash는 조회·검증 용도(`git diff`, `git log`, `grep`, `./gradlew compileJava`, `./gradlew test --tests "com.devterse.terselog.ArchitectureTest"`)로만 쓴다.
 
 ## 리뷰 범위

@@ -1,6 +1,6 @@
 # 실행 환경·설정 명세
 
-규칙의 원본은 `CLAUDE.md`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose, 백업·복원, 이미지 배포(CD)의 상세를 적는다.
+규칙의 원본은 `CLAUDE.md`와 `docs/rules/`다. 이 문서는 로컬 설정, 프로필, DB 접속 옵션, Redis 접속 옵션, 프록시·CORS 설정, Actuator(관리 포트), 요청 추적 ID(traceId), 컨테이너 이미지, 운영 compose, 백업·복원, 이미지 배포(CD)의 상세를 적는다.
 설정을 바꾸면 같은 변경에서 이 문서도 고친다.
 
 ## 로컬 설정(.env)
