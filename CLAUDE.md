@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 블로그 백엔드 REST API. 프론트엔드는 Vue(브라우저 SPA)로 만든다.
-- 배포 계획: Vue는 Cloudflare Workers(정적 파일), 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인 아래 `blog.`/`api.`로 분리한다(도메인은 `terselog.com`, 서버는 아직 미구축, 순서는 `docs/deploy.md`).
+- 배포 계획: Vue는 Cloudflare Workers(정적 파일), 백엔드는 Oracle Cloud(Docker Compose: Spring·MariaDB·Redis·Caddy), 같은 도메인에서 화면은 `terselog.com`, API는 `api.terselog.com`으로 분리한다(서버는 아직 미구축, 순서는 `docs/deploy.md`).
 - 브라우저 클라이언트이므로 CORS(`app.cors.allowed-origin-patterns`), Refresh Token 쿠키(`SameSite=Strict`·`Secure`: 프론트와 API가 같은 사이트여야 전달됨)를 이 전제로 다룬다.
 모든 답변과 보고는 **한국어**로 한다.
 

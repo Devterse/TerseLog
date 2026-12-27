@@ -6,11 +6,11 @@
 
 | 주소 | 무엇 | 어디서 도나 |
 |---|---|---|
-| `https://blog.terselog.com` | 화면(TerseLog-Front) | Cloudflare Workers |
+| `https://terselog.com` | 화면(TerseLog-Front) | Cloudflare Workers |
 | `https://api.terselog.com` | 서버(이 저장소) | Oracle Cloud 서버 안의 Docker |
 | `no-reply@terselog.com` | 가입 인증·비밀번호 재설정 메일 | Resend |
 
-두 주소는 꼭 같은 `terselog.com` 아래에 있어야 합니다. 다르면 브라우저가 로그인 쿠키를 보내지 않아 새로고침할 때마다 로그인이 풀립니다.
+화면과 서버는 꼭 같은 `terselog.com` 도메인을 써야 합니다. 다르면 브라우저가 로그인 쿠키를 보내지 않아 새로고침할 때마다 로그인이 풀립니다.
 
 ## 전체 순서
 
@@ -23,7 +23,7 @@
 | 5 | `api.terselog.com`을 서버에 연결 | `dig` 결과가 서버 IP |
 | 6 | `.env.prod` 채우기 | 빈 필수 칸이 없음 |
 | 7 | 첫 실행 | 모두 `healthy` |
-| 8 | 화면 배포 | `blog.terselog.com`이 열림 |
+| 8 | 화면 배포 | `terselog.com`이 열림 |
 | 9 | 직접 가입해 보기 | 메일이 오고 글이 써짐 |
 | 10 | 백업 켜기 | 백업 폴더가 생김 |
 
@@ -148,7 +148,7 @@ Cloudflare → `terselog.com` → **DNS** → **Records** → **Add record**
 
 **주황 구름(Proxied)으로 두면 안 됩니다.** 모든 방문자가 Cloudflare의 IP로 보여서, 한 사람이 비밀번호를 여러 번 틀리면 다른 사람까지 잠길 수 있습니다(`docs/environment.md` "프록시와 실제 IP").
 
-`blog` 기록은 여기서 만들지 마세요. 8단계에서 자동으로 생깁니다. 손으로 먼저 만들면 522 오류가 납니다.
+화면 주소 `terselog.com`(Name이 `@`)의 A·CNAME 기록은 손으로 만들거나 지우지 마세요. 8단계에서 자동으로 생깁니다. Resend가 넣은 메일용 기록도 그대로 둡니다.
 
 **[Mac]** 에서 확인합니다. 서버 IP가 나오면 다음으로 갑니다.
 
@@ -227,7 +227,7 @@ dc up -d --wait
 
 ## 9. 직접 써 보기
 
-`https://blog.terselog.com`에서 순서대로 해 봅니다.
+`https://terselog.com`에서 순서대로 해 봅니다.
 
 - [ ] 프론트 저장소의 `src/legal/operator.ts`를 채웠다(`/privacy`와 `/terms`에 "초안" 안내가 없다)
 - [ ] 관리자 이메일로 로그인하고 게시판을 하나 만든다
@@ -337,7 +337,7 @@ dc logs --tail 50 caddy
 | 관리자 설정 때문에 안 켜짐 | `ADMIN_*` 네 칸을 모두 채우거나 모두 비웠는지, 6단계의 글자 규칙에 맞는지 |
 | 밖에서 접속이 안 됨(시간 초과) | 3단계 포트 규칙, `api` 기록의 IP. 그래도 안 되면 `sudo systemctl restart docker` |
 | https 인증서 오류 | `api`가 회색 구름인지, `dc logs caddy`에 나온 이유 |
-| 화면은 열리는데 글 목록이 안 나옴 | 브라우저 주소가 `https://blog.terselog.com`인지(`…pages.dev` 주소에서는 원래 안 됩니다) |
+| 화면은 열리는데 글 목록이 안 나옴 | 브라우저 주소가 `https://terselog.com`인지(`…workers.dev` 주소에서는 원래 안 됩니다) |
 | 가입 메일이 안 옴 | 스팸함, Resend의 도메인이 Verified인지와 **Emails**의 발송 기록, `SPRING_MAIL_PASSWORD` |
 | 디스크가 가득 참 | `df -h /`, `du -sh ~/terselog-backups`, `docker image prune` |
 

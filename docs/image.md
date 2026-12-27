@@ -5,7 +5,7 @@ image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 �
 
 ## 업로드
 - `POST /api/v1/images`(로그인, multipart `file`) → `ImageService` → `ImageStorage.store()`.
-- 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `blog.`와 API `api.`가 달라 운영은 절대 주소를 쓴다).
+- 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `terselog.com`과 API `api.terselog.com`이 달라 운영은 절대 주소를 쓴다).
 - `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
 - 캐시: `Cache-Control: max-age={app.image.cache-max-age}, public`(기본 1일). 파일 이름이 UUID라 내용은 바뀌지 않지만, 지운 이미지(본인 삭제·고아 정리)가 브라우저·CDN 캐시에 오래 남지 않도록 짧게 둔다. 기간이 지나면 `Last-Modified`로 다시 확인해 바뀌지 않았으면 304만 받는다(본문을 다시 받지 않음).
 - 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
