@@ -26,7 +26,7 @@ public class User extends BaseEntity {
     public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
     // 운영자로 오해할 수 있어 관리자만 쓸 수 있는 닉네임. 앞뒤에 다른 글자를 붙여도 막되 badminton은 허용한다
     private static final Pattern RESERVED_NICKNAME =
-            Pattern.compile("관리자|운영자|운영진|운영팀|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("관리자|운영자|운영진|운영팀|어드민|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
     // 탈퇴 회원 표시 이름과 익명화 값(이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
     // '-'는 닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
     public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
