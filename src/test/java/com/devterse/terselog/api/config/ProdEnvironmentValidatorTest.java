@@ -329,4 +329,40 @@ class ProdEnvironmentValidatorTest {
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_MAIL_FROM");
     }
+
+    @Test
+    @DisplayName("구글·GitHub 키가 없으면 돌아올 주소가 없어도 통과한다(소셜 로그인 꺼짐)")
+    void oauthNotConfigured_passes() {
+        MockEnvironment env = fullEnv()
+                .withProperty("app.oauth.providers.google.client-id", "")
+                .withProperty("app.oauth.providers.google.client-secret", "")
+                .withProperty("app.oauth.redirect-base", "");
+
+        assertThatCode(() -> validate(env)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("구글·GitHub 키를 하나만 넣으면 환경변수 이름만 담아 실패한다")
+    void oauthHalfConfigured_fails() {
+        MockEnvironment env = fullEnv()
+                .withProperty("app.oauth.providers.github.client-secret", SECRET_VALUE)
+                .withProperty("app.oauth.redirect-base", "https://example.com/oauth/callback");
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GITHUB_CLIENT_ID")
+                .hasMessageNotContaining(SECRET_VALUE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "http://example.com/oauth/callback"})
+    @DisplayName("키를 넣었는데 돌아올 주소가 없거나 https가 아니면 실패한다")
+    void oauthWithoutHttpsRedirect_fails(String redirectBase) {
+        MockEnvironment env = fullEnv()
+                .withProperty("app.oauth.providers.google.client-id", "id")
+                .withProperty("app.oauth.providers.google.client-secret", SECRET_VALUE)
+                .withProperty("app.oauth.redirect-base", redirectBase);
+
+        assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_OAUTH_REDIRECT_BASE");
+    }
 }

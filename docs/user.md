@@ -8,6 +8,7 @@ user를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - 하루 한도(`app.user.join-daily-limit`, 기본 24시간 10번, 키 `rate:user:join:day:ip:{ip}`)도 함께 센다. 가입마다 인증 메일이 나가므로, 한 사람이 가입만 반복해 메일 서비스의 하루 한도(Resend 무료 100통)를 다 쓰는 것을 막는다. 한계: 같은 공인 IP를 쓰는 사람들(회사·학교·일부 이동통신망)은 한도를 나눠 쓴다. 붐비면 `.env.prod`의 `APP_USER_JOIN_DAILY_LIMIT`으로 늘린다.
 - 서비스가 중복 확인 **전에, 트랜잭션 밖에서** `check(clientIp)`를 부른다(중복 확인으로 이메일 대량 조회 방지, Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). 비밀번호 bcrypt 해시도 트랜잭션 밖에서 만들고, 중복 확인·저장·`UserJoinedEvent` 발행만 `TransactionOperations`로 감싼다(인증 메일 리스너는 이 트랜잭션 안에서 실행된다, `MANDATORY`).
 - 초과 429(`u017`), Redis 오류 시 허용(fail-open).
+- 소셜 로그인 가입(`joinWithVerifiedEmail`)도 같은 한도로 세고 같은 중복·사칭 닉네임 검사를 거친다. 제공자가 확인한 이메일이라 인증된 상태로 저장하고 인증 메일은 보내지 않는다(`docs/auth.md` "소셜 로그인").
 - 한계(계정 존재 노출): 가입의 중복 응답 409(`u008`, 이메일)와 `u012`(닉네임)는 그 값의 가입 여부를 드러낸다(가입 폼이 중복을 알려 줘야 하므로). 가입 횟수 제한으로 대량 조회를 막고 감수한다. 로그인·비밀번호 재설정·인증 메일 재발송은 가입 여부와 관계없이 같은 응답이다(`docs/auth.md`).
 
 ## 운영자 사칭 닉네임 차단
@@ -30,7 +31,8 @@ user를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - `DELETE /api/v1/users/{id}`, 본인 또는 ADMIN, 본문 `UserWithdraw`(`currentPassword`). 엔드포인트는 auth의 `CredentialController`에 있고, `CredentialService.withdraw`가 권한(403 `a013`) → **요청한 사람의 현재 비밀번호** 확인(관리자의 타인 탈퇴는 관리자 자신의 비밀번호, 시도 키·한도는 비밀번호·계정 변경과 공용, 틀리면 400 `u009`, 넘으면 429 `u013`, `docs/auth.md`) 뒤 `UserService.deleteUser`를 부른다. 비밀번호 확인에 실패하면 상태 변화·이벤트가 없다.
 - `deleteUser`는 트랜잭션 밖에서 불려 자기 READ_COMMITTED 트랜잭션을 시작한다(아래 락 규칙. `withdraw`에는 `@Transactional`을 두지 않는다 — 바깥 트랜잭션에 합류하면 격리 수준이 바뀌고, 비밀번호 확인에서 먼저 올린 호출자 엔티티를 락 조회가 그대로 돌려준다).
 - 행을 지우지 않고 `User.withdraw()`로 익명화한다(이메일·닉네임 → `deleted-{id}`, 비밀번호 비움, deleted=true, tokenVersion 증가). 글·댓글은 남는다.
-- user는 `UserWithdrawnEvent`만 발행하고, 같은 트랜잭션의 동기 `@EventListener`가 정리한다: auth의 `SessionRevocationService.onUserWithdrawn`(Refresh Token 커밋 후 일괄 삭제).
+- user는 `UserWithdrawnEvent`만 발행하고, 같은 트랜잭션의 동기 `@EventListener`가 정리한다: auth의 `SessionRevocationService.onUserWithdrawn`(Refresh Token 커밋 후 일괄 삭제), `OAuthService.onUserWithdrawn`(구글·GitHub 연결 삭제).
+- 비밀번호가 없는 회원(소셜 로그인 가입)은 이 API에서 400(`u019`)이고, 구글·GitHub로 확인받아 탈퇴한다(`docs/auth.md` "소셜 로그인"). `deleteUser`는 같다.
 - 탈퇴 회원은 `CustomUserDetailsService`에서 없는 회원으로 처리하고, 회원 조회·수정은 `findByIdAndDeletedFalse`로 제외한다.
 - 탈퇴로 활성 관리자가 0명이 되면 409(`u016`)로 거부한다(본인 탈퇴·관리자의 타인 탈퇴 모두, info 로그는 id만).
 - 관리자의 타인 탈퇴는 락 뒤 호출자가 비관리자·탈퇴면 403(`a013`)이다(관리자 감소 작업의 락 규칙, 본인 탈퇴는 확인하지 않음).

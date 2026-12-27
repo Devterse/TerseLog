@@ -35,9 +35,11 @@ public class CustomAuthenticationProvider implements AuthenticationProvider {
         UserDetails userDetails = findUser(email);
 
         // 계정이 없어도 더미 해시로 비교해 응답 시간과 응답 내용으로 계정 존재 여부가 드러나지 않게 한다
-        String encodedPassword = userDetails == null ? dummyPasswordHash : userDetails.getPassword();
+        // 비밀번호가 없는 회원(소셜 로그인 가입)도 더미 해시로 비교한다. 빈 해시는 비교 없이 바로 끝나 응답 시간으로 드러난다
+        boolean hasPassword = userDetails != null && !userDetails.getPassword().isEmpty();
+        String encodedPassword = hasPassword ? userDetails.getPassword() : dummyPasswordHash;
         boolean matches = passwordEncoder.matches(password, encodedPassword);
-        if (userDetails == null || !matches) {
+        if (!hasPassword || !matches) {
             throw new BadCredentialsException(LOGIN_FAILURE.getMessage());
         }
 

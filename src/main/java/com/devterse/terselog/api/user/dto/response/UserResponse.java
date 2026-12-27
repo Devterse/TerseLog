@@ -14,6 +14,7 @@ public class UserResponse {
     private final String nickname;
     private final Set<Role> roles;
     private final boolean emailVerified;
+    private final boolean hasPassword;   // 소셜 로그인으로만 가입했으면 false
 
     private UserResponse(User user) {
         this.id = user.getId();
@@ -21,6 +22,7 @@ public class UserResponse {
         this.nickname = user.getNickname();
         this.roles = Set.copyOf(user.getRoles());
         this.emailVerified = user.isEmailVerified();
+        this.hasPassword = user.hasPassword();
     }
 
     public static UserResponse of(User user) {

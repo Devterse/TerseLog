@@ -57,4 +57,32 @@ public class AuthException extends CustomException {
     public static AuthException emailVerificationUnavailable() {
         return new AuthException(EMAIL_VERIFICATION_UNAVAILABLE);
     }
+
+    public static AuthException oauthRequestInvalid() {
+        return new AuthException(OAUTH_REQUEST_INVALID);
+    }
+
+    public static AuthException oauthEmailUnavailable() {
+        return new AuthException(OAUTH_EMAIL_UNAVAILABLE);
+    }
+
+    public static AuthException oauthEmailNotVerified() {
+        return new AuthException(OAUTH_EMAIL_NOT_VERIFIED);
+    }
+
+    public static AuthException oauthSignupTokenInvalid() {
+        return new AuthException(OAUTH_SIGNUP_TOKEN_INVALID);
+    }
+
+    public static AuthException oauthUnavailable() {
+        return new AuthException(OAUTH_UNAVAILABLE);
+    }
+
+    public static AuthException oauthRateLimited() {
+        return new AuthException(OAUTH_RATE_LIMITED);
+    }
+
+    public static AuthException oauthAccountMismatch() {
+        return new AuthException(OAUTH_ACCOUNT_MISMATCH);
+    }
 }

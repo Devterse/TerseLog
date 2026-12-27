@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.config;
 
+import com.devterse.terselog.api.auth.constants.OAuthProvider;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
@@ -42,6 +43,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     static final String EMAIL_VERIFICATION_REQUIRED_KEY = "app.email-verification.required";
     static final String EMAIL_VERIFICATION_LINK_BASE_KEY = "app.email-verification.link-base";
     static final String EMAIL_VERIFICATION_MAIL_FROM_KEY = "app.email-verification.mail-from";
+    static final String OAUTH_REDIRECT_BASE_KEY = "app.oauth.redirect-base";
     private static final String HTTPS_PREFIX = "https://";
 
     // 설정 키 → 주입할 환경변수 이름
@@ -76,7 +78,25 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         validateCorsOriginPatterns(binder);
         validatePasswordResetMail(binder);
         validateEmailVerificationMail(binder);
+        validateOAuth(binder);
         validateManagementPort(environment);
+    }
+
+    // 구글·GitHub 로그인은 선택이다(키가 둘 다 없으면 꺼진다). 하나만 있거나 돌아올 주소가 없으면 조용히 꺼지므로 기동을 막는다
+    private static void validateOAuth(Binder binder) {
+        boolean enabled = false;
+        for (OAuthProvider provider : OAuthProvider.values()) {
+            String key = "app.oauth.providers." + provider.path();
+            boolean noId = isMissing(binder.bind(key + ".client-id", String.class).orElse(null));
+            boolean noSecret = isMissing(binder.bind(key + ".client-secret", String.class).orElse(null));
+            if (noId != noSecret) {
+                throw new IllegalStateException(provider + "_CLIENT_ID와 " + provider + "_CLIENT_SECRET은 함께 넣거나 함께 비워야 합니다");
+            }
+            enabled |= !noId;
+        }
+        if (enabled && !binder.bind(OAUTH_REDIRECT_BASE_KEY, String.class).orElse("").trim().startsWith(HTTPS_PREFIX)) {
+            throw new IllegalStateException("구글·GitHub 로그인을 켜려면 APP_OAUTH_REDIRECT_BASE에 https:// 주소가 필요합니다");
+        }
     }
 
     // SecurityConfig는 Actuator(health·info·metrics)를 인증 없이 연다. 관리 포트가 앱 포트와 같으면(설정이 없을 때 포함)

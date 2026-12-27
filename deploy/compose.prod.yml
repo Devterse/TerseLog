@@ -91,6 +91,12 @@ services:
       # 같은 IP의 하루 가입·메일 요청 한도(선택). 메일 서비스의 하루 한도를 한 사람이 다 쓰지 못하게 한다(docs/auth.md, docs/user.md)
       APP_USER_JOIN_DAILY_LIMIT: ${APP_USER_JOIN_DAILY_LIMIT:-10}
       APP_MAIL_IP_DAILY_LIMIT: ${APP_MAIL_IP_DAILY_LIMIT:-20}
+      # 구글·GitHub 로그인(선택). 키가 비면 그 버튼이 나오지 않는다(docs/deploy.md "구글·GitHub 로그인 켜기")
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      APP_OAUTH_REDIRECT_BASE: ${APP_OAUTH_REDIRECT_BASE:-}
       # 첫 관리자(선택). 관리자가 만들어진 뒤 .env.prod에서 지운다
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_NICKNAME: ${ADMIN_NICKNAME:-}
