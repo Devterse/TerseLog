@@ -292,6 +292,57 @@ rsync -av -e "ssh -i ~/.ssh/terselog.key" ~/terselog-backups/<백업 폴더> ubu
 
 ---
 
+## 구글·GitHub 로그인 켜기
+
+하지 않아도 이메일 로그인은 됩니다. 키를 넣기 전에는 버튼이 보이지 않습니다. 하나만 켜도 됩니다. 각각 5~10분쯤 걸리고 무료입니다. 메뉴 이름은 2026년 12월 기준이라 조금 다를 수 있습니다.
+
+### 구글 키 받기
+
+1. [Google Auth Platform](https://console.cloud.google.com/auth/overview)을 열고 로그인합니다. 위쪽에서 새 프로젝트를 만듭니다(이름은 `TerseLog`).
+2. **Get started**(시작하기)를 누르고 채웁니다.
+   - App name: `TerseLog`, User support email: 내 이메일
+   - Audience: **External**(외부)
+   - Contact information: 내 이메일
+3. 왼쪽 **Branding**에서 채웁니다. 로고는 올리지 마세요(올리면 구글 심사를 받아야 합니다).
+   - Application home page: `https://terselog.com`
+   - Privacy policy: `https://terselog.com/privacy`, Terms of service: `https://terselog.com/terms`
+   - Authorized domains: `terselog.com`
+4. 왼쪽 **Audience**에서 **Publish app**을 눌러 상태를 **In production**으로 바꿉니다.
+5. 왼쪽 **Clients** → **Create client** → 종류는 **Web application**. **Authorized redirect URIs**에 아래 주소를 그대로 넣고 만듭니다.
+   ```
+   https://terselog.com/oauth/callback/google
+   ```
+6. 나온 **Client ID**와 **Client secret**을 비밀번호 관리 앱에 바로 저장합니다. secret은 창을 닫으면 다시 볼 수 없습니다.
+
+### GitHub 키 받기
+
+1. [새 OAuth 앱 만들기](https://github.com/settings/applications/new)를 엽니다(GitHub → Settings → Developer settings → OAuth Apps → New OAuth App).
+2. 채우고 **Register application**을 누릅니다.
+   - Application name: `TerseLog`
+   - Homepage URL: `https://terselog.com`
+   - Authorization callback URL: `https://terselog.com/oauth/callback/github`
+3. **Client ID**를 저장하고, **Generate a new client secret**을 눌러 나온 값도 바로 저장합니다. 다시 볼 수 없습니다.
+
+### 서버에 넣기
+
+키는 채팅이나 저장소에 올리지 말고 **[서버]** 의 `.env.prod`에만 넣습니다.
+
+```bash
+cd ~/TerseLog/deploy
+nano .env.prod          # 아래 이름의 = 뒤를 채운다
+dc up -d --wait
+```
+
+| 이름 | 넣을 값 |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 구글에서 받은 값 |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub에서 받은 값 |
+| `APP_OAUTH_REDIRECT_BASE` | `https://terselog.com/oauth/callback`(견본에 들어 있음) |
+
+`https://terselog.com/login`에 버튼이 보이면 각각 한 번씩 로그인해 봅니다. 관리자 이메일과 같은 구글 계정으로 로그인하면 관리자 계정에 연결됩니다.
+
+내 컴퓨터에서 개발할 때 쓰려면 구글은 redirect URI에 `http://localhost:5173/oauth/callback/google`을 하나 더 넣고, GitHub는 앱을 하나 더 만들어 `http://localhost:5173/oauth/callback/github`을 넣습니다. 키는 `.env`에 넣습니다.
+
 ## 새 버전 올리기
 
 main에 머지하고 Actions가 성공한 뒤(이미지가 만들어진 뒤)에 합니다.
@@ -339,6 +390,9 @@ dc logs --tail 50 caddy
 | https 인증서 오류 | `api`가 회색 구름인지, `dc logs caddy`에 나온 이유 |
 | 화면은 열리는데 글 목록이 안 나옴 | 브라우저 주소가 `https://terselog.com`인지(`…workers.dev` 주소에서는 원래 안 됩니다) |
 | 가입 메일이 안 옴 | 스팸함, Resend의 도메인이 Verified인지와 **Emails**의 발송 기록, `SPRING_MAIL_PASSWORD` |
+| 구글·GitHub 버튼이 안 보임 | `.env.prod`의 ID와 SECRET을 둘 다 넣었는지, `dc up -d --wait`를 다시 했는지 |
+| 구글에서 `redirect_uri_mismatch`, GitHub에서 redirect_uri 오류 | 등록한 콜백 주소가 위의 주소와 글자까지 같은지(끝의 `/`도 안 됩니다) |
+| 다녀오면 "지금은 이 방법으로 로그인할 수 없습니다" | `dc logs app`에 `error=invalid_client`가 있으면 SECRET을 잘못 넣은 것입니다 |
 | 디스크가 가득 참 | `df -h /`, `du -sh ~/terselog-backups`, `docker image prune` |
 
 화면에 나온 오류 번호(traceId)가 있으면 `dc logs app | grep <번호>`로 그 요청의 기록을 바로 찾을 수 있습니다.
@@ -351,4 +405,5 @@ dc logs --tail 50 caddy
 
 - Oracle 서버(ARM)에서의 첫 실행과 포트 열기
 - 진짜 https 인증서 발급, Resend의 실제 메일 발송
+- 진짜 구글·GitHub 로그인(가짜 구글·GitHub로만 확인했습니다)
 - 방문자의 실제 IP가 서버까지 전달되는지

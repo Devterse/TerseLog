@@ -41,7 +41,7 @@
 | 엔티티, 쿼리, 트랜잭션, 락, 마이그레이션, 인덱스, Redis, 성능 측정 | `docs/rules/data.md` |
 | 로그인·토큰·권한·개인정보, `SecurityConfig`, 로그 | `docs/rules/security.md` |
 | 테스트 | `docs/rules/testing.md` |
-| 로그인·로그아웃·재설정·이메일 인증·잠금·계정 변경의 동작 | `docs/auth.md` |
+| 로그인·소셜 로그인·로그아웃·재설정·이메일 인증·잠금·계정 변경의 동작 | `docs/auth.md` |
 | 가입·탈퇴·역할·회원 목록·관리자의 동작 | `docs/user.md` |
 | 게시판·게시글·댓글·조회수·본문 형식의 동작 | `docs/post.md` |
 | 이미지 업로드·삭제·정리의 동작 | `docs/image.md` |

@@ -108,6 +108,7 @@ public class SecurityConfig {
                 // 요청만 맞고 앱 포트에서는 맞지 않는다. 포트가 같으면 앱 포트에서 공개되므로 prod는 ProdEnvironmentValidator가 포트 분리를 강제한다
                 .requestMatchers(EndpointRequest.to(ACTUATOR_ENDPOINT_IDS).withHttpMethod(HttpMethod.GET)).permitAll()
                 .requestMatchers(HttpMethod.POST, AuthConstants.AUTH_BASE_PATH + "/logout-all").authenticated() // 모든 기기 로그아웃(아래 auth 공개 규칙보다 먼저)
+                .requestMatchers(AuthConstants.OAUTH_BASE_PATH + "/accounts", AuthConstants.OAUTH_BASE_PATH + "/*/withdraw/**").authenticated() // 연결된 소셜 계정·소셜 확인 탈퇴
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입
                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록

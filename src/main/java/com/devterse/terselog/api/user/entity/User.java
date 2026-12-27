@@ -26,12 +26,13 @@ public class User extends BaseEntity {
     public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
     // 운영자로 오해할 수 있어 관리자만 쓸 수 있는 닉네임. 앞뒤에 다른 글자를 붙여도 막되 badminton은 허용한다
     private static final Pattern RESERVED_NICKNAME =
-            Pattern.compile("관리자|운영자|운영진|운영팀|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("관리자|운영자|운영진|운영팀|어드민|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
     // 탈퇴 회원 표시 이름과 익명화 값(이메일·닉네임 모두 deleted-{id}). 새 가입·수정과 겹치지 않아 탈퇴를 선점으로 막을 수 없다:
     // '-'는 닉네임 규칙에 없고, '@'가 없어 이메일 형식 검증(@Email)도 통과하지 못한다
     public static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
     private static final String WITHDRAWN_PREFIX = "deleted-";
     public static final int EMAIL_MAX_LENGTH = 255;
+    public static final String NO_PASSWORD = "";
     // 평문 비밀번호 정책. 길이(문자 수)는 MIN~MAX_LENGTH, 바이트 수는 bcrypt 입력 한도인 MAX_BYTES(UTF-8 기준) 이하로 제한한다.
     // bcrypt는 72바이트까지만 해시에 반영하므로 문자 수 제한만으로는 부족하다(예: 한글 1자 = 3바이트).
     // 가입·변경은 @BcryptMaxBytes 검증(400)으로, 로그인은 SecurityConfig.passwordEncoder()가 초과 입력을 불일치로 처리해 막는다.
@@ -50,6 +51,7 @@ public class User extends BaseEntity {
     @Column(nullable = false, length = NICKNAME_MAX_LENGTH)
     private String nickname;
 
+    // bcrypt 해시. 비밀번호가 없으면(소셜 로그인으로 가입, 탈퇴) 빈 문자열이다
     @Column(nullable = false)
     private String password;
 
@@ -123,6 +125,11 @@ public class User extends BaseEntity {
         this.emailVerified = true;
     }
 
+    /** 비밀번호로 로그인할 수 있는 회원인지. 소셜 로그인으로 가입하면 비밀번호 재설정 메일로 정하기 전까지 없다 */
+    public boolean hasPassword() {
+        return !NO_PASSWORD.equals(password);
+    }
+
     public void changePassword(String password) {
         this.password = password;
     }
@@ -138,7 +145,7 @@ public class User extends BaseEntity {
     public void withdraw() {
         this.email = WITHDRAWN_PREFIX + id;
         this.nickname = WITHDRAWN_PREFIX + id;
-        this.password = "";
+        this.password = NO_PASSWORD;
         this.deleted = true;
         this.tokenVersion++;
     }

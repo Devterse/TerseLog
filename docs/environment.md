@@ -12,6 +12,12 @@
 - `.env`의 `ADMIN_*`(선택)는 첫 관리자 부트스트랩에 쓴다(`docs/user.md`).
 - 예전 방식의 `src/main/resources/local-secrets.properties`는 더 이상 읽지 않는다(남아 있어도 열거나 출력하지 않는다). 과거 커밋에는 옛 DB 비밀번호와 JWT secret이 남아 있다.
 
+## 구글·GitHub 로그인
+- 환경변수 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`·`GITHUB_CLIENT_SECRET`(모두 선택, 비우면 그 제공자가 꺼진다). 키 받는 방법은 `docs/deploy.md` "구글·GitHub 로그인 켜기", 동작은 `docs/auth.md` "소셜 로그인".
+- 제공자에 등록할 콜백 주소는 `{app.oauth.redirect-base}/google`, `/github`이고 글자 하나까지 같아야 한다. 로컬 기본값은 `http://localhost:5173/oauth/callback`, prod는 `APP_OAUTH_REDIRECT_BASE`(`https://terselog.com/oauth/callback`)다.
+- prod에서 ID와 SECRET 중 하나만 있거나, 키가 있는데 `APP_OAUTH_REDIRECT_BASE`가 https 주소가 아니면 `ProdEnvironmentValidator`가 기동을 막는다.
+- 테스트는 키를 비워 덮어쓴다. 켜서 보는 테스트(`OAuthFlowDbTest`)는 `app.oauth.providers.*`의 주소를 가짜 제공자로 바꾼다.
+
 ## 프로필
 - 기본 = 로컬 개발(p6spy).
 - `prod` = p6spy 비활성, 접속 정보·비밀값은 환경변수(`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `JWT_SECRET`, `SPRING_DATA_REDIS_HOST/PASSWORD`, 선택 `ADMIN_EMAIL/NICKNAME/PASSWORD`)로만 받고, 필수 값이 없으면 기동 시 바로 실패한다(`ProdEnvironmentValidator`).

@@ -61,6 +61,26 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 - prod는 `required`(기본 true)면 SMTP·`APP_EMAIL_VERIFICATION_LINK_BASE`(https)·`APP_MAIL_FROM`이 없을 때 `ProdEnvironmentValidator`가 기동을 막는다.
 - 미인증 계정은 가입 뒤 `app.user.unverified-retention`(기본 7일)이 지나면 user의 `UnverifiedUserCleaner`가 지운다(`docs/user.md` "미인증 회원 정리"). 그 전의 이메일 선점은 재설정으로 되찾는다.
 
+## 소셜 로그인(구글·GitHub)
+- `OAuthController`·`OAuthService`·`OAuthClient`, `/api/v1/auth/oauth`, 설정 `app.oauth.*`(`OAuthProperties`). 키(client-id·client-secret)와 `redirect-base`가 모두 있는 제공자만 켜진다. 꺼진 제공자는 `GET /providers` 목록에서 빠지고 나머지 요청은 503(`a036`)이며, 이메일 로그인은 영향이 없다.
+- **흐름**: 프론트가 `POST /{provider}/start`로 받은 주소로 브라우저를 보낸다 → 제공자가 프론트의 `{redirect-base}/{provider}?code&state`로 돌려보낸다 → 프론트가 `POST /{provider}/login`에 `{code, state}`를 보낸다. 연결된 회원이면 이메일 로그인과 같은 토큰을 주고(`a000`), 처음이면 `signupToken`과 이메일을 준다(200 `a030`) → `POST /signup`(`{signupToken, nickname}`)이 회원을 만들고 로그인한다(201 `a031`).
+- 제공자 통신은 `RestClient`로 직접 한다. `spring-security-oauth2-client`는 서버가 콜백을 받아 세션에 상태를 두는 구조라, 프론트가 콜백을 받는 STATELESS API와 맞지 않아 쓰지 않는다. 회원 정보는 방금 받은 access token으로 제공자에게 직접 물어보므로 ID 토큰을 쓰지 않고, access token은 저장하지 않는다.
+- **state**(`OAuthStateRepository`): 256비트 값의 해시만 Redis `oauth:state:{SHA-256}` → `"{제공자}:{탈퇴를 요청한 회원 id, 로그인이면 0}:{PKCE verifier}"`(TTL `state-ttl` 10m, GETDEL 1회용)로 둔다. 원문은 주소와 `oauthState` 쿠키(HttpOnly·Secure·Strict, 경로 `/api/v1/auth/oauth`)로 준다.
+  - 쿠키와 본문의 state가 다르면 400(`a032`, state는 소비하지 않음)이다. 공격자가 자기 코드가 담긴 주소를 남에게 열게 해 공격자 계정으로 로그인시키는 것을 막는다. 콜백 화면이 부르는 요청은 같은 사이트 요청이라 Strict 쿠키가 전달된다.
+  - 탈퇴용 state로 로그인하거나 로그인용 state로 탈퇴할 수 없다. PKCE(S256)로 다른 요청에서 새어 나온 코드도 쓸 수 없다.
+- **기존 회원 연결**: `tb_social_account`(제공자 + 제공자의 회원 번호 유니크)로 찾고, 없으면 이메일로 찾는다. **제공자와 TerseLog 양쪽에서 모두 확인된 이메일일 때만** 자동으로 연결한다.
+  - 제공자가 확인하지 않은 이메일이면 400(`a033`). 구글은 `email_verified`, GitHub는 `/user/emails`의 대표(primary)이면서 `verified`인 주소만 쓴다.
+  - TerseLog에서 인증하지 않은 회원이면 연결하지 않고 409(`a034`)다. 남이 이 이메일로 먼저 만들어 둔 계정이면, 연결한 뒤에도 그 사람이 자기 비밀번호로 들어올 수 있기 때문이다. 비밀번호 재설정으로 되찾으면(비밀번호가 바뀌고 인증됨) 연결된다. 이 응답은 그 이메일의 주인에게만 보인다.
+  - DB가 악센트를 무시하고 찾은 다른 주소의 회원이면 연결하지 않고 409(`u008`)다(`OneTimeTokens.isSameEmail`).
+  - 연결은 회원 행을 잠그고 다시 확인한 뒤 저장한다(탈퇴와 겹치면 409 `1003`). 동시에 같은 계정을 연결·가입하면 유니크 제약으로 하나만 되고 나머지는 409(`1003`·`u008`)다.
+  - 연결된 뒤에는 어느 쪽 이메일이 바뀌어도 회원 번호로 로그인한다. 바꾼 이메일을 인증하지 않은 회원은 이메일 로그인과 같이 403(`a022`)이다.
+- **가입 토큰**(`JwtUtil.createSignupToken`, TTL `signup-token-ttl` 15m): 이메일을 Redis에 평문으로 남기지 않으려고 서명한 JWT에 담는다. `userId`가 없어 Access Token으로 쓸 수 없고, Access Token은 제공자 클레임이 없어 가입에 쓸 수 없다(400 `a035`). 닉네임 중복(409 `u012`)·사칭(400 `u018`)이면 같은 토큰으로 다시 시도한다. 약관 동의는 이메일 가입과 같이 프론트가 확인한다.
+- **비밀번호 없는 회원**: 소셜로 가입하면 `password`가 빈 문자열이다(`User.hasPassword()`, `UserResponse.hasPassword`). 이메일 로그인은 더미 해시와 비교한 뒤 같은 401(`a001`)이고, 현재 비밀번호를 묻는 API는 시도로 세지 않고 400(`u019`)이다. 비밀번호 재설정 메일로 처음 비밀번호를 정할 수 있다.
+- **탈퇴**: 비밀번호 대신 제공자에게 다시 확인받는다. `POST /{provider}/withdraw/start` → 제공자 화면 → `POST /{provider}/withdraw`(200 `u006`). 이 회원에게 연결된 계정이 아니면 403(`a038`)이다. 탈퇴하면 연결 행을 같은 트랜잭션에서 지운다(`OAuthService.onUserWithdrawn`). 같은 계정으로 다시 가입할 수 있다.
+- 횟수 제한: 시작 요청을 IP별로 센다(`rate:oauth:ip:{ip}`, `ip-request-limit` 10분 30번, 429 `a037`). 가입은 회원가입과 같은 한도를 함께 쓴다(429 `u017`).
+- 장애: 제공자가 응답하지 않거나(연결 2초·응답 3초), 오류·이상한 응답이면 503(`a036`)이다. 만료·재사용된 코드는 400(`a032`), 키가 틀린 것(`invalid_client` 등)은 503과 error 로그(오류 이름만)다. 제공자·Redis 호출은 모두 트랜잭션 밖에서 한다. Redis 장애면 시작과 로그인이 실패한다(state의 원본).
+- 한계: 설정 화면에서 계정을 직접 연결하거나 연결을 푸는 기능은 없다. 비밀번호가 없는 관리자는 비밀번호를 정하기 전까지 다른 회원의 이메일 변경·탈퇴를 할 수 없다(`u019`).
+
 ## 로그인 잠금
 - `AttemptLimitRepository`(비밀번호 변경 시도도 셈): 비밀번호 비교 **전에** Lua 스크립트로 INCR+PEXPIRE를 원자 실행해 시도를 센다(동시 요청 우회 방지).
 - 키는 클라이언트 IP를 포함한다.

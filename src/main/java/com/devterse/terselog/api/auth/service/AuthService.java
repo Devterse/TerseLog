@@ -86,6 +86,18 @@ public class AuthService {
     }
 
     /**
+     * 소셜 로그인(OAuthService)이 회원을 확인한 뒤의 토큰 발급. 이메일 로그인과 같이 이메일을 인증하지 않은 회원
+     * (연결한 뒤 이메일을 바꾸고 새 주소를 인증하지 않은 경우)은 403(a022)이다.
+     */
+    AuthResponse loginBySocialAccount(Long userId, HttpServletResponse response) {
+        CustomUserDetails user = customUserDetailsService.loadUserById(userId);
+        if (!user.isEmailVerified()) {
+            throw AuthException.emailNotVerified();
+        }
+        return issueTokens(user, Instant.now(), response);
+    }
+
+    /**
      * Access Token 갱신: 기존 Refresh Token은 폐기하고 새로 발급(Rotation).
      * Refresh Token 발급 시점의 tokenVersion이 회원의 현재 버전과 다르면(비밀번호 변경 등) 거부한다.
      * 비밀번호 변경·탈퇴의 일괄 삭제는 DB 커밋 후(afterCommit)에 실행되므로, 커밋과 삭제 사이에 발급된 토큰은 이 버전 비교로 막는다.

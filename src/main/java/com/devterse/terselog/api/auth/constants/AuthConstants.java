@@ -13,10 +13,18 @@ public final class AuthConstants {
     // 인증 API 경로(AuthController). Refresh Token 쿠키는 이 경로(/refresh, /logout)에만 전달되게 Path로 쓴다
     public static final String AUTH_BASE_PATH = "/api/v1/auth";
 
+    // 소셜 로그인 API 경로. state 쿠키는 이 경로에만 전달된다
+    public static final String OAUTH_BASE_PATH = AUTH_BASE_PATH + "/oauth";
+    public static final String OAUTH_STATE = "oauthState";
+
     // JWT Claims
     public static final String USER_ID = "userId";
     public static final String ROLES = "roles";
     public static final String TOKEN_VERSION = "tokenVersion";
+
+    // 소셜 로그인 가입 토큰의 클레임
+    public static final String OAUTH_PROVIDER = "oauthProvider";
+    public static final String OAUTH_EMAIL = "oauthEmail";
 
     // Spring Security 권한 접두사
     public static final String ROLE_PREFIX = "ROLE_";
@@ -28,6 +36,10 @@ public final class AuthConstants {
     // 일회용 토큰(비밀번호 재설정·이메일 인증) 확인 요청의 길이 상한. 발급 토큰은 43자(Base64URL 256비트)이고,
     // 상한은 큰 입력을 해시하지 않게 하는 여유값이다
     public static final int ONE_TIME_TOKEN_MAX_LENGTH = 100;
+
+    // 구글·GitHub가 주는 코드와 우리가 만드는 가입 토큰(이메일 255자가 들어간 JWT)의 길이 상한
+    public static final int OAUTH_CODE_MAX_LENGTH = 2000;
+    public static final int OAUTH_SIGNUP_TOKEN_MAX_LENGTH = 2000;
 
     // Redis Key Prefix
     public static final String REDIS_REFRESH_TOKEN_PREFIX = "refresh:";         // refresh:{SHA-256(token) hex} -> "{userId}:{tokenVersion}:{세션 시작 epoch초}"
@@ -47,6 +59,8 @@ public final class AuthConstants {
     public static final String RATE_MAIL_DAILY_IP_PREFIX = "mail:day:ip:";
     // 이메일 인증 토큰(SHA-256 해시) -> "{userId}:{이메일(소문자) SHA-256}". TTL = app.email-verification.token-ttl
     public static final String REDIS_EMAIL_VERIFICATION_TOKEN_PREFIX = "emailverify:token:";
+    public static final String REDIS_OAUTH_STATE_PREFIX = "oauth:state:";   // 값 형식은 OAuthStateRepository
+    public static final String RATE_OAUTH_IP_PREFIX = "oauth:ip:";
     public static final String REDIS_PASSWORD_CHANGE_FAILURE_USER_PREFIX = "pwchange:fail:user:"; // pwchange:fail:user:{userId} -> 비밀번호 변경의 현재 비밀번호 확인 시도 횟수
 
     // 메일 링크의 프론트 페이지 주소 형식(app.password-reset.link-base, app.email-verification.link-base 공용).
