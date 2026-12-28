@@ -86,6 +86,11 @@ class EndpointAccessDbTest {
             entry("POST /api/v1/posts/{postId}/comments", Access.LOGIN),
             entry("PUT /api/v1/posts/{postId}/comments/{commentId}", Access.LOGIN),
             entry("DELETE /api/v1/posts/{postId}/comments/{commentId}", Access.LOGIN),
+            entry("GET /api/v1/drafts", Access.LOGIN),
+            entry("POST /api/v1/drafts", Access.LOGIN),
+            entry("GET /api/v1/drafts/{draftId}", Access.LOGIN),
+            entry("PUT /api/v1/drafts/{draftId}", Access.LOGIN),
+            entry("DELETE /api/v1/drafts/{draftId}", Access.LOGIN),
             entry("POST /api/v1/images", Access.LOGIN),
             entry("DELETE /api/v1/images/{filename}", Access.LOGIN));
 

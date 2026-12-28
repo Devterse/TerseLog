@@ -407,7 +407,7 @@ class ImageServiceTest {
     @DisplayName("게시글에서 쓰는 이미지는 i019(409)이고 지우지 않는다")
     void delete_inUse() throws Exception {
         stubImage(USER_ID);
-        given(referenceChecker.isReferenced(NAME)).willReturn(true);
+        given(referenceChecker.isUsedInPost(NAME)).willReturn(true);
 
         assertThatThrownBy(() -> imageService.delete(NAME))
                 .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_IN_USE));

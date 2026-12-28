@@ -148,6 +148,25 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       p.accept = true;
     }, p);
     p.accept = true;
+    await step('임시저장: 자동 저장 → 새로고침해도 이어 쓰기 → 목록에서 열어 게시하면 사라짐, 남은 못 봄', async () => {
+      const name = '임시글' + RUN;
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await p.fill('#post-title', name);
+      await p.locator('textarea').fill('자동 저장된 본문');
+      await see(p, /임시저장됨/, { timeout: 15000 });   // 10초 뒤 자동 저장
+      await p.waitForURL(/draft=\d+/);
+      const draft = new URL(p.url()).searchParams.get('draft');
+      must((await call('GET', '/drafts/' + draft, b.token)).code === 'p018', '남의 임시저장이 보임');
+      await p.reload();
+      await p.locator('#post-title').waitFor();
+      must(await p.inputValue('#post-title') === name && await p.locator('textarea').inputValue() === '자동 저장된 본문', '이어 쓸 내용이 없음');
+      await p.getByRole('link', { name: /임시저장 목록/ }).click();
+      await p.getByRole('link', { name: new RegExp(name) }).click();
+      await btn(p, '게시하기').click();
+      await p.waitForURL(/posts\/\d+$/);
+      await see(p, '자동 저장된 본문');
+      must((await ok('GET', '/drafts', a.token)).every((d) => d.id !== +draft), '게시했는데 임시저장이 남음');
+    }, p);
     await step('공지 게시판: 회원은 주소로 직접 들어가도 못 씀', async () => {
       await p.goto(`${BLOG}/boards/${notice}/write`);
       await see(p, /글을 쓸 권한이 없습니다/);

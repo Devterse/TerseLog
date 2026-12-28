@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,7 +52,7 @@ class ImageOrphanCleanerTest {
                 .willReturn(List.of(a, b));
         given(imageRepository.findByIdGreaterThanAndCreateAtBeforeOrderByIdAsc(eq(2L), any(LocalDateTime.class), eq(Limit.of(2))))
                 .willReturn(List.of(c));
-        given(referenceChecker.isReferenced(anyString())).willAnswer(inv -> "b.png".equals(inv.getArgument(0)));
+        given(referenceChecker.isUsedInPost(anyString())).willAnswer(inv -> "b.png".equals(inv.getArgument(0)));
 
         int deleted = cleaner.cleanUp();
 
@@ -62,6 +63,22 @@ class ImageOrphanCleanerTest {
         verify(imageRepository).delete(a);
         verify(imageRepository).delete(c);
         verify(imageRepository, never()).delete(b);
+    }
+
+    @Test
+    @DisplayName("확인하는 사이에 게시돼 임시저장에서 글로 옮겨진 이미지를 지우지 않는다(임시저장을 먼저 확인)")
+    void cleanUp_keepsImagePublishedDuringCheck() throws Exception {
+        // given: 첫 확인이 끝나는 순간 게시된다
+        Image a = image(1, "a.png");
+        given(imageRepository.findByIdGreaterThanAndCreateAtBeforeOrderByIdAsc(eq(0L), any(LocalDateTime.class), eq(Limit.of(2))))
+                .willReturn(List.of(a));
+        AtomicBoolean published = new AtomicBoolean();
+        lenient().when(referenceChecker.isUsedInDraft("a.png")).thenAnswer(inv -> !published.getAndSet(true));
+        lenient().when(referenceChecker.isUsedInPost("a.png")).thenAnswer(inv -> published.getAndSet(true));
+
+        // when, then
+        assertThat(cleaner.cleanUp()).isZero();
+        verify(storage, never()).delete(anyString());
     }
 
     @Test

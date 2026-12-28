@@ -33,12 +33,13 @@ image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 �
 - `DELETE /api/v1/images/{저장 이름}`(로그인): 올린 본인 또는 ADMIN만(아니면 403 `a013`), 저장 이름 형식(UUID.jpg|png)이 아니거나 기록이 없으면 404(`i018`), 게시글 본문에서 쓰면 409(`i019`), 파일 삭제 실패는 500(`i020`). 성공 200(`i002`).
 - 업로드 한도는 되돌리지 않는다(올렸다 지우기로 한도 우회 방지).
 - 한계: 사용 여부 확인과 파일 삭제 사이에 그 이미지를 넣은 글이 저장되면 그 글의 이미지가 깨진다(고아 정리와 같은 한계, 확인과 저장을 묶는 락이 없다).
-- 사용 여부 확인: image의 `ImageReferenceChecker` 인터페이스를 config의 `ImageReferenceConfig`가 `PostRepository.existsByContentContaining`(본문 LIKE, 전체 스캔)으로 조립한다(image ↔ post 의존 없음). 이미지를 쓰는 곳이 늘면 이 조립만 바꾼다.
+- 임시저장에서만 쓰는 이미지는 막지 않는다. 막으면 자동 저장 때문에 방금 올린 이미지를 글쓰기 화면에서 지울 수 없다.
+- 사용 여부 확인: image의 `ImageReferenceChecker` 인터페이스를 config의 `ImageReferenceConfig`가 `PostRepository`·`PostDraftRepository`의 `existsByContentContaining`(본문 LIKE, 전체 스캔)으로 조립한다(image ↔ post 의존 없음). 이미지를 쓰는 곳이 늘면 이 조립만 바꾼다.
 
 ## 고아 이미지 정리
-- `ImageOrphanCleaner`, `@Scheduled`, `SchedulingConfig`: `app.image.cleanup-cron`(UTC, 기본 매일 19:00 = 한국 04:00, `-`면 끔)마다 올린 지 `app.image.orphan-grace`(24h)가 지났고 어떤 본문에도 없는 이미지를 지운다.
+- `ImageOrphanCleaner`, `@Scheduled`, `SchedulingConfig`: `app.image.cleanup-cron`(UTC, 기본 매일 19:00 = 한국 04:00, `-`면 끔)마다 올린 지 `app.image.orphan-grace`(24h)가 지났고 어떤 게시글·임시저장 본문에도 없는 이미지를 지운다. **임시저장을 먼저, 게시글을 나중에** 확인한다(게시는 둘을 한 번에 바꾸므로, 반대 순서면 확인하는 사이에 게시한 글의 이미지를 지운다).
 - id 순서로 `app.image.cleanup-batch-size`(100)개씩 읽고, 한 건 실패는 건너뛴다. 여러 서버가 동시에 돌아도 멱등이다.
-- 한계: 이미지 수 × 게시글 전체 LIKE 비용(야간 1회 전제), 확인과 삭제 사이에 그 이미지를 새로 넣은 글이 저장되면 깨진다(유예 시간이 지난 이미지를 다시 쓰는 드문 경우).
+- 한계: 이미지 수 × 게시글·임시저장 전체 LIKE 비용(야간 1회 전제), 확인과 삭제 사이에 그 이미지를 새로 넣은 글이 저장되면 깨진다(유예 시간이 지난 이미지를 다시 쓰는 드문 경우).
 
 ## 한계
 - 지운 이미지는 캐시 기간(기본 1일) 동안 이미 받아 간 브라우저·CDN 캐시에서 계속 보일 수 있다. 바로 지워야 하면 CDN 캐시를 직접 비운다(배포 후 Cloudflare 등).

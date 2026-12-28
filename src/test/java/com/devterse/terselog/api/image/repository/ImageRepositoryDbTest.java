@@ -7,6 +7,7 @@ import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.image.entity.Image;
 import com.devterse.terselog.api.image.service.ImageReferenceChecker;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.entity.PostDraft;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.EntityManager;
@@ -91,7 +92,19 @@ class ImageRepositoryDbTest {
         em.persist(Post.builder().title("t").content("본문 ![](https://api.example.com/images/" + used + ")").board(board).user(user).build());
         em.flush();
 
-        assertThat(referenceChecker.isReferenced(used)).isTrue();
-        assertThat(referenceChecker.isReferenced(newName())).isFalse();
+        assertThat(referenceChecker.isUsedInPost(used)).isTrue();
+        assertThat(referenceChecker.isUsedInDraft(used)).isFalse();
+        assertThat(referenceChecker.isUsedInPost(newName())).isFalse();
+    }
+
+    @Test
+    @DisplayName("임시저장 본문에 저장 이름이 들어 있으면 임시저장에서 사용 중이다")
+    void referenceChecker_searchesDraftContent() {
+        String used = newName();
+        em.persist(PostDraft.builder().title("").content("![](/images/" + used + ")").user(user).build());
+        em.flush();
+
+        assertThat(referenceChecker.isUsedInDraft(used)).isTrue();
+        assertThat(referenceChecker.isUsedInPost(used)).isFalse();
     }
 }
