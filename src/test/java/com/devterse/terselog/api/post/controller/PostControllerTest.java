@@ -50,6 +50,24 @@ class PostControllerTest {
     }
 
     @Test
+    @DisplayName("게시글 조회는 countView를 생략하면 조회수를 올리는 조회를 부른다")
+    void get_countsViewByDefault() throws Exception {
+        mockMvc.perform(get("/api/v1/posts/7")).andExpect(status().isOk());
+
+        verify(service).get(eq(7L), any());
+        verify(service, never()).getWithoutView(any());
+    }
+
+    @Test
+    @DisplayName("게시글 조회에 countView=false를 주면 조회수를 올리지 않는 조회를 부른다")
+    void get_countViewFalse() throws Exception {
+        mockMvc.perform(get("/api/v1/posts/7").param("countView", "false")).andExpect(status().isOk());
+
+        verify(service).getWithoutView(7L);
+        verify(service, never()).get(any(), any());
+    }
+
+    @Test
     @DisplayName("게시글 등록 시 필수값이 비어 있으면 201이 아니다")
     void create_invalid() throws Exception {
         mockMvc.perform(post("/api/v1/boards/1/posts").contentType(MediaType.APPLICATION_JSON).content("{}"))

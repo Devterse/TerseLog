@@ -24,6 +24,7 @@
 
 ## 조회수
 - 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{IP}`, IP는 `ClientIp.normalize`로 앞뒤 공백을 지우고 비어 있으면 `unknown`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
+- `GET /api/v1/posts/{postId}?countView=false`는 조회수를 올리지 않고 Redis도 쓰지 않는다(`PostService.getWithoutView`, 응답 `viewCnt`는 DB 값). 프론트의 Cloudflare Worker가 공유 미리보기(제목·설명·이미지)를 만들려고 글을 읽을 때 쓴다. 생략하면 지금까지처럼 조회수를 올린다. 누구나 붙일 수 있지만 조회수를 덜 세는 쪽이라 남용할 이득이 없다.
 - 조회수는 DB에 바로 쓰지 않고 **Redis에 증가분을 쌓았다가 주기적으로 반영**한다(같은 인기 글에 조회마다 UPDATE가 나가면 행 락 경합으로 처리량이 떨어지고 댓글 변경과도 줄을 선다).
   - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
   - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
