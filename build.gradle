@@ -33,7 +33,7 @@ repositories {
 // QueryDSL은 Hibernate 7을 지원하는 OpenFeign 포크를 쓴다(패키지는 com.querydsl 그대로)
 // querydsl-apt(Q클래스 생성기)는 7.8까지만 배포되고 querydsl-jpa:7.8.2:apt jar에는 프로세서 클래스가 없다.
 // 그래서 런타임은 패치 릴리스 7.8.2, 생성기는 같은 계열(parent 7.8)의 7.8을 쓴다
-def queryDslVersion = '7.8.2'
+def queryDslVersion = '7.9'
 def queryDslAptVersion = '7.8'
 
 dependencies {
@@ -75,7 +75,7 @@ dependencies {
     testImplementation 'com.tngtech.archunit:archunit-junit5:1.5.1'
     implementation 'com.github.gavlyukovskiy:p6spy-spring-boot-starter:2.1.0'
     // API 문서(Swagger UI). 3.2.1부터 Spring Boot 4.2 기준이다
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor"
 
     /*Query DSL 설정*/
