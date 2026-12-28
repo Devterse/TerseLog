@@ -67,7 +67,7 @@ class SecurityFilterChainDbTest {
     }
 
     private String bearer(User u) {
-        return "Bearer " + jwtUtil.createAccessToken(u.getId(), Set.of(Role.valueOf(u.getRoles().iterator().next().name()).name()), u.getTokenVersion());
+        return "Bearer " + jwtUtil.createAccessToken(u.getId(), u.getTokenVersion());
     }
 
     private void assertUnauthorized(ResultActions r) throws Exception {
@@ -87,7 +87,7 @@ class SecurityFilterChainDbTest {
     @DisplayName("만료된 Access Token으로 보호 API를 호출하면 401 a009다(클라이언트는 이 코드로 /auth/refresh를 호출한다)")
     void expiredToken_401() throws Exception {
         String expired = "Bearer " + io.jsonwebtoken.Jwts.builder().subject(String.valueOf(member.getId()))
-                .claim("userId", member.getId()).claim("roles", java.util.List.of("USER"))
+                .claim("userId", member.getId())
                 .claim("tokenVersion", member.getTokenVersion())
                 .expiration(new java.util.Date(System.currentTimeMillis() - 60_000L))
                 .signWith(jwtProperties.getSecretKey()).compact();
@@ -110,7 +110,7 @@ class SecurityFilterChainDbTest {
     @Test
     @DisplayName("tokenVersion이 현재 값과 다른 토큰은 401 a009다(비밀번호 변경 후 구 토큰)")
     void staleTokenVersion_401() throws Exception {
-        String stale = "Bearer " + jwtUtil.createAccessToken(member.getId(), Set.of("USER"), member.getTokenVersion() + 1);
+        String stale = "Bearer " + jwtUtil.createAccessToken(member.getId(), member.getTokenVersion() + 1);
 
         assertUnauthorized(mockMvc.perform(get("/api/v1/users/me").header("Authorization", stale)));
     }

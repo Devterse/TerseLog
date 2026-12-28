@@ -10,7 +10,7 @@ auth를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문
 
 ## Refresh Token
 - `RefreshTokenRepository.issue`가 256비트 토큰(Base64URL 43자, `OneTimeTokens.newToken`)을 만들어 원문은 쿠키로만 보내고, Redis에는 **SHA-256 해시(hex)만** 키로 쓴다(Redis가 유출돼도 Refresh 쿠키를 만들 수 없게). `refresh:{SHA-256(token) hex}` → `"{userId}:{tokenVersion}:{세션 시작 epoch초}"`로 저장하고(세션 시작은 최초 로그인 시각, 로테이션해도 유지), 회원별 Set `refresh:user:{id}`에도 해시를 넣는다(일괄 삭제·만료 멤버 정리는 멤버를 다시 해시하지 않고 그대로 키로 쓴다). 배포 전 변경이라 원문 키(옛 UUID 토큰)와의 호환은 두지 않는다(옛 쿠키는 401 `a007`·쿠키 삭제 후 재로그인, 옛 키는 TTL로 사라진다).
-- HttpOnly 쿠키(Path `/api/v1/auth` = `AuthConstants.AUTH_BASE_PATH`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
+- HttpOnly 쿠키(Path `/api/v1/auth`)로 전달하고, `/refresh` 때마다 GETDEL로 로테이션하며 저장된 버전과 현재 `tokenVersion`을 비교한다(다르거나 회원이 없으면 401).
 - 로테이션 때 `refresh:used:{SHA-256(token) hex}` → `"{폐기 epochms}:{토큰 값}"`(토큰 값은 위 `refresh:` 키의 값 그대로, TTL은 Refresh TTL)를 남긴다.
   - 폐기된 토큰이 `app.jwt.refresh-reuse-grace`(10s) 뒤에 다시 오면 탈취로 보고 `SessionRevocationService.revokeAllSessionsOrDeleteRefresh`(tokenVersion 증가 → 기존 Access Token도 즉시 무효, 커밋 후 Refresh 일괄 삭제. 무효화 실패 시 Refresh만 바로 삭제) 후 401(a015).
   - grace 안이면 **새 토큰과 쿠키를 다시 발급한다**(200 `a008`). 갱신 응답이 오기 전에 새로고침하면 서버는 토큰을 바꿨는데 브라우저는 새 쿠키를 못 받아 옛 쿠키로 다시 오므로, 거부하면 로그인이 풀린다(왕복 300ms에서 실제 브라우저로 재현). 여러 탭의 동시 갱신도 모두 성공한다.

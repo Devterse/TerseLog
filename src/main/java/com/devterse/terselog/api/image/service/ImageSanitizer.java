@@ -45,9 +45,6 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class ImageSanitizer {
 
-    public static final String MAX_PIXELS_KEY = "app.image.max-pixels";
-    public static final String MAX_CONCURRENT_DECODES_KEY = "app.image.max-concurrent-decodes";
-    public static final String DECODE_WAIT_TIMEOUT_KEY = "app.image.decode-wait-timeout";
     static final float JPEG_QUALITY = 0.9f;
 
     private static final int MARKER_APP1 = 0xE1;
@@ -64,9 +61,9 @@ public class ImageSanitizer {
     private final Semaphore decodePermits;
     private final Duration decodeWaitTimeout;
 
-    public ImageSanitizer(@Value("${" + MAX_PIXELS_KEY + "}") long maxPixels,
-                          @Value("${" + MAX_CONCURRENT_DECODES_KEY + "}") int maxConcurrentDecodes,
-                          @Value("${" + DECODE_WAIT_TIMEOUT_KEY + "}") Duration decodeWaitTimeout) {
+    public ImageSanitizer(@Value("${app.image.max-pixels}") long maxPixels,
+                          @Value("${app.image.max-concurrent-decodes}") int maxConcurrentDecodes,
+                          @Value("${app.image.decode-wait-timeout}") Duration decodeWaitTimeout) {
         this.maxPixels = maxPixels;
         this.decodePermits = new Semaphore(maxConcurrentDecodes, true);
         this.decodeWaitTimeout = decodeWaitTimeout;

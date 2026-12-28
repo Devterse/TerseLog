@@ -10,8 +10,11 @@ import lombok.Getter;
 @Getter
 public class OAuthLoginRequest {
 
+    // 구글·GitHub가 주는 코드의 길이 상한(여유값)
+    private static final int CODE_MAX_LENGTH = 2000;
+
     @NotBlank(message = "로그인 코드가 없습니다.")
-    @Size(max = AuthConstants.OAUTH_CODE_MAX_LENGTH, message = "로그인 코드가 올바르지 않습니다.")
+    @Size(max = CODE_MAX_LENGTH, message = "로그인 코드가 올바르지 않습니다.")
     private final String code;
 
     @NotBlank(message = "로그인 요청 값이 없습니다.")

@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
 import com.devterse.terselog.support.RedisTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -59,8 +58,8 @@ class EmailVerificationTokenRepositoryRedisTest {
     void storesOnlyHashes() {
         String token = repository.issue(8L, "secret@mail.test", Duration.ofSeconds(30));
 
-        assertThat(template.hasKey(AuthConstants.REDIS_EMAIL_VERIFICATION_TOKEN_PREFIX + token)).isFalse();
-        var keys = template.keys(AuthConstants.REDIS_EMAIL_VERIFICATION_TOKEN_PREFIX + "*");
+        assertThat(template.hasKey(EmailVerificationTokenRepository.KEY_PREFIX + token)).isFalse();
+        var keys = template.keys(EmailVerificationTokenRepository.KEY_PREFIX + "*");
         assertThat(keys).isNotNull();
         assertThat(keys.stream().map(k -> template.opsForValue().get(k))).noneMatch(v -> v != null && v.contains("secret@mail.test"));
         repository.consume(token);

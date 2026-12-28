@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -37,6 +36,12 @@ import java.util.stream.IntStream;
 @Repository
 @RequiredArgsConstructor
 public class RefreshTokenRepository {
+    // 키와 값의 형식은 위 클래스 주석에 있다
+    private static final String TOKEN_PREFIX = "refresh:";
+    private static final String USED_PREFIX = "refresh:used:";
+    private static final String ENDED_PREFIX = "refresh:ended:";
+    private static final String USER_PREFIX = "refresh:user:";
+
     // 회원 Set에 토큰 해시를 넣고 TTL은 늘릴 때만 건다(SADD·PTTL·PEXPIRE를 원자 실행해 동시 저장끼리 TTL을 줄이지 않는다).
     // TTL이 없으면(새로 만든 Set 등) 건다. EXPIRE GT는 TTL 없는 키를 무한으로 보고 걸지 않아 쓰지 않는다
     private static final RedisScript<Long> ADD_TOKEN_SCRIPT = new DefaultRedisScript<>("""
@@ -257,21 +262,21 @@ public class RefreshTokenRepository {
 
     // 인자는 토큰 원문이 아니라 해시다(공개 메서드 입구에서 한 번 계산한다)
     private String tokenKey(String tokenHash) {
-        return AuthConstants.REDIS_REFRESH_TOKEN_PREFIX + tokenHash;
+        return TOKEN_PREFIX + tokenHash;
     }
 
     private String usedKey(String tokenHash) {
-        return AuthConstants.REDIS_USED_REFRESH_TOKEN_PREFIX + tokenHash;
+        return USED_PREFIX + tokenHash;
     }
 
     // 세션 시작은 로테이션해도 유지되므로 회원 + 세션 시작으로 세션을 구분한다. 같은 회원이 같은 초에 두 기기에서 로그인하면 겹치지만,
     // 한쪽 로그아웃 뒤 grace 동안 다른 쪽의 재발급만 거부되고 정상 갱신은 영향이 없다
     private String endedKey(RefreshTokenOwner owner) {
-        return AuthConstants.REDIS_ENDED_SESSION_PREFIX + owner.userId() + ":" + owner.sessionStartedAt().getEpochSecond();
+        return ENDED_PREFIX + owner.userId() + ":" + owner.sessionStartedAt().getEpochSecond();
     }
 
     private String userKey(Long userId) {
-        return AuthConstants.REDIS_USER_REFRESH_TOKENS_PREFIX + userId;
+        return USER_PREFIX + userId;
     }
 
 }

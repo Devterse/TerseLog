@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 public class UserEdit {
 
     @NotBlank(message = "닉네임을 입력해주세요.")
-    @Pattern(regexp = User.NICKNAME_PATTERN, message = "닉네임은 한글·영문·숫자 2~20자로 입력해주세요.")
+    @Pattern(regexp = User.NICKNAME_PATTERN, message = User.NICKNAME_PATTERN_MESSAGE)
     private String nickname;
 
     @Builder

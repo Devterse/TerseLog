@@ -115,7 +115,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 
 ### 예외
 - 비즈니스 오류는 `XxxException`의 정적 팩토리로 던진다. 없으면 `CustomException.of(...)`를 쓰고, 인자 없는 `orElseThrow()`는 쓰지 않는다.
-- 요청 DTO에 Bean Validation을 걸고 컨트롤러에 `@Valid`를 붙인다. 길이는 엔티티 상수를 쓴다. **필드가 하나인 요청 DTO**는 `@NoArgsConstructor(access = PROTECTED)` + 비final 필드로 둔다.
+- 요청 DTO에 Bean Validation을 걸고 컨트롤러에 `@Valid`를 붙인다. 길이는 엔티티 상수(비밀번호는 `PasswordPolicy`)를 쓴다. **필드가 하나인 요청 DTO**는 `@NoArgsConstructor(access = PROTECTED)` + 비final 필드로 둔다.
 
 ### 엔티티 / JPA
 - 시각은 UTC다. `LocalDateTime.now()` 대신 `UtcTime.now()`를 쓰고 응답은 `Instant`로 준다.

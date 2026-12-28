@@ -21,7 +21,7 @@ import static com.devterse.terselog.api.auth.constants.AuthCode.*;
 @Tag(name = "인증", description = "로그인, 토큰 갱신, 로그아웃")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(AuthConstants.AUTH_BASE_PATH)
+@RequestMapping("/api/v1/auth")
 public class AuthController {
 
     private final AuthService authService;

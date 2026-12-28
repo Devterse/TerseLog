@@ -87,7 +87,7 @@ public class CredentialService {
             User actor = findUnchanged(actorSnapshot);
             User user = actorId.equals(id) ? actor : userRepository.findByIdAndDeletedFalse(id).orElseThrow(UserException::notFound);
             if (userRepository.existsByEmailAndIdNot(request.getEmail(), id)) {
-                throw UserException.duplicate();
+                throw UserException.emailDuplicate();
             }
             if (user.changeAccount(request.getEmail())) {
                 // 새 이메일은 확인하지 않았으므로 다시 인증받게 한다(현재 세션은 유지, 다음 로그인부터 인증 필요)

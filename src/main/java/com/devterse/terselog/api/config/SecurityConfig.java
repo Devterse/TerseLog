@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.config;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.jwt.JwtAuthenticationFilter;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.service.CustomUserDetailsService;
@@ -8,8 +7,8 @@ import com.devterse.terselog.api.auth.security.CustomAuthenticationProvider;
 import com.devterse.terselog.api.auth.security.SecurityErrorHandler;
 import com.devterse.terselog.api.common.trace.TraceIdFilter;
 import com.devterse.terselog.api.image.storage.LocalImageStorage;
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.constants.Role;
-import com.devterse.terselog.api.user.entity.User;
 import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,7 +32,6 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Configuration
@@ -60,15 +58,15 @@ public class SecurityConfig {
         return new PasswordEncoder() {
             @Override
             public String encode(CharSequence rawPassword) {
-                if (exceedsBcryptLimit(rawPassword)) {
-                    throw new IllegalArgumentException("비밀번호가 " + User.PASSWORD_MAX_BYTES + "바이트를 초과합니다.");
+                if (PasswordPolicy.exceedsMaxBytes(rawPassword)) {
+                    throw new IllegalArgumentException("비밀번호가 " + PasswordPolicy.MAX_BYTES + "바이트를 초과합니다.");
                 }
                 return bcrypt.encode(rawPassword);
             }
 
             @Override
             public boolean matches(CharSequence rawPassword, String encodedPassword) {
-                return !exceedsBcryptLimit(rawPassword) && bcrypt.matches(rawPassword, encodedPassword);
+                return !PasswordPolicy.exceedsMaxBytes(rawPassword) && bcrypt.matches(rawPassword, encodedPassword);
             }
 
             @Override
@@ -76,10 +74,6 @@ public class SecurityConfig {
                 return bcrypt.upgradeEncoding(encodedPassword);
             }
         };
-    }
-
-    private static boolean exceedsBcryptLimit(CharSequence rawPassword) {
-        return rawPassword != null && rawPassword.toString().getBytes(StandardCharsets.UTF_8).length > User.PASSWORD_MAX_BYTES;
     }
 
     @Bean
@@ -107,8 +101,8 @@ public class SecurityConfig {
                 // Actuator(health·info·metrics, 조회만). 관리 포트를 따로 두면(management.server.port) EndpointRequest는 관리 포트로 들어온
                 // 요청만 맞고 앱 포트에서는 맞지 않는다. 포트가 같으면 앱 포트에서 공개되므로 prod는 ProdEnvironmentValidator가 포트 분리를 강제한다
                 .requestMatchers(EndpointRequest.to(ACTUATOR_ENDPOINT_IDS).withHttpMethod(HttpMethod.GET)).permitAll()
-                .requestMatchers(HttpMethod.POST, AuthConstants.AUTH_BASE_PATH + "/logout-all").authenticated() // 모든 기기 로그아웃(아래 auth 공개 규칙보다 먼저)
-                .requestMatchers(AuthConstants.OAUTH_BASE_PATH + "/accounts", AuthConstants.OAUTH_BASE_PATH + "/*/withdraw/**").authenticated() // 연결된 소셜 계정·소셜 확인 탈퇴
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout-all").authenticated() // 모든 기기 로그아웃(아래 auth 공개 규칙보다 먼저)
+                .requestMatchers("/api/v1/auth/oauth/accounts", "/api/v1/auth/oauth/*/withdraw/**").authenticated() // 연결된 소셜 계정·소셜 확인 탈퇴
                 .requestMatchers("/api/v1/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/users").permitAll()              // 회원가입
                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole(Role.ADMIN.name()) // 전체 회원 목록

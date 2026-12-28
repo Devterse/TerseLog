@@ -223,7 +223,7 @@ class OAuthFlowDbTest {
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + signupToken)).andExpect(status().isUnauthorized());
 
         User user = saveUser(true);
-        signup(jwtUtil.createAccessToken(user.getId(), Set.of("USER"), user.getTokenVersion()), nickname)
+        signup(jwtUtil.createAccessToken(user.getId(), user.getTokenVersion()), nickname)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("a035"));
         signup("not-a-jwt", nickname).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("a035"));
     }

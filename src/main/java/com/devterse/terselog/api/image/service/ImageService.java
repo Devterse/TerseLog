@@ -19,22 +19,25 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ImageService {
 
+    // 서버가 만드는 저장 이름(UUID + ImageType의 확장자). 이 형식이 아니면 조회 없이 404다
+    private static final Pattern STORED_NAME_PATTERN = Pattern.compile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.("
+            + Arrays.stream(ImageType.values()).map(ImageType::getExtension).collect(Collectors.joining("|")) + ")$");
+
     private final ImageStorage imageStorage;
     private final ImageSanitizer imageSanitizer;
     private final ImageUploadQuotaRepository quotaRepository;
     private final ImageRepository imageRepository;
     private final ImageReferenceChecker referenceChecker;
-
-    // 서버가 만드는 저장 이름(UUID + 판별한 확장자). 이 형식이 아니면 조회 없이 404다
-    private static final Pattern STORED_NAME_PATTERN = Pattern.compile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.(jpg|png)$");
 
     /**
      * 이미지 업로드. 파일 크기는 multipart 설정(spring.servlet.multipart.max-file-size)이 먼저 막는다.

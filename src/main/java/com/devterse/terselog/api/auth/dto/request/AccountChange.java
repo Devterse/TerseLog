@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.dto.request;
 
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -14,7 +15,7 @@ import lombok.Getter;
 public class AccountChange {
 
     @NotBlank(message = "현재 비밀번호를 입력해주세요.")
-    @Size(max = User.PASSWORD_MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
+    @Size(max = PasswordPolicy.MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
     private final String currentPassword;
 
     @NotBlank(message = "이메일을 입력해주세요.")

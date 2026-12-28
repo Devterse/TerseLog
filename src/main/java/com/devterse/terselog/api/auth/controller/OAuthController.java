@@ -31,7 +31,7 @@ import static com.devterse.terselog.api.user.constants.UserCode.USER_DELETED;
 @Tag(name = "소셜 로그인", description = "구글·GitHub 로그인. provider는 google 또는 github")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(AuthConstants.OAUTH_BASE_PATH)
+@RequestMapping("/api/v1/auth/oauth")
 public class OAuthController {
 
     private final OAuthService oauthService;

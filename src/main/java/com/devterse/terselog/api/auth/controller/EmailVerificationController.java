@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.controller;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.EmailVerificationConfirm;
 import com.devterse.terselog.api.auth.dto.request.EmailVerificationRequest;
 import com.devterse.terselog.api.auth.service.EmailVerificationService;
@@ -26,7 +25,7 @@ import static com.devterse.terselog.api.auth.constants.AuthCode.EMAIL_VERIFIED;
 @Tag(name = "인증")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(AuthConstants.AUTH_BASE_PATH + "/email-verification")
+@RequestMapping("/api/v1/auth/email-verification")
 public class EmailVerificationController {
 
     private final EmailVerificationService emailVerificationService;

@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.user.dto.request;
 
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.validation.BcryptMaxBytes;
 import jakarta.validation.constraints.Email;
@@ -18,11 +19,11 @@ public class UserJoin {
     private final String email;
 
     @NotBlank(message = "닉네임을 입력해주세요.")
-    @Pattern(regexp = User.NICKNAME_PATTERN, message = "닉네임은 한글·영문·숫자 2~20자로 입력해주세요.")
+    @Pattern(regexp = User.NICKNAME_PATTERN, message = User.NICKNAME_PATTERN_MESSAGE)
     private final String nickname;
 
     @NotBlank(message = "비밀번호를 입력해주세요.")
-    @Size(min = User.PASSWORD_MIN_LENGTH, max = User.PASSWORD_MAX_LENGTH, message = "비밀번호는 {min}자 이상 {max}자 이하로 입력해주세요.")
+    @Size(min = PasswordPolicy.MIN_LENGTH, max = PasswordPolicy.MAX_LENGTH, message = "비밀번호는 {min}자 이상 {max}자 이하로 입력해주세요.")
     @BcryptMaxBytes
     private final String password;
 

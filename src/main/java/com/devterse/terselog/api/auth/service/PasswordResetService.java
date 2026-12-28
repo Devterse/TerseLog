@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
@@ -32,6 +31,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @RequiredArgsConstructor
 public class PasswordResetService {
 
+    private static final String RATE_KEY_PREFIX = "pwreset:";   // 횟수 제한 키(MailRequestRateLimiter)
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordResetTokenRepository tokenRepository;
@@ -50,7 +51,7 @@ public class PasswordResetService {
         if (!mailer.isPasswordResetAvailable()) {
             throw AuthException.passwordResetUnavailable();
         }
-        if (!mailRequestRateLimiter.tryAcquire(AuthConstants.RATE_PASSWORD_RESET_PREFIX, email, clientIp,
+        if (!mailRequestRateLimiter.tryAcquire(RATE_KEY_PREFIX, email, clientIp,
                 properties.emailRequestLimit(), properties.ipRequestLimit(), properties.requestWindow())) {
             throw AuthException.passwordResetRateLimited();
         }

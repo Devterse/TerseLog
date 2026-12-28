@@ -73,7 +73,7 @@ public class UserService {
 
     private User saveNewUser(String email, String nickname, String encodedPassword, boolean emailVerified) {
         if (userRepository.existsByEmail(email)) {
-            throw UserException.duplicate();
+            throw UserException.emailDuplicate();
         }
         if (userRepository.existsByNickname(nickname)) {
             throw UserException.nicknameDuplicate();

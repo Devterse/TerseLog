@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.auth.dto.request;
 
-import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 public class UserWithdraw {
 
     @NotBlank(message = "현재 비밀번호를 입력해주세요.")
-    @Size(max = User.PASSWORD_MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
+    @Size(max = PasswordPolicy.MAX_LENGTH, message = "비밀번호는 {max}자 이하로 입력해주세요.")
     private String currentPassword;
 
     @Builder

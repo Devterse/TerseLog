@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.dto.request;
 
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -23,7 +24,7 @@ class LoginRequestValidationTest {
     @Test
     @DisplayName("최대 길이까지는 통과하고 이메일 형식은 검증하지 않는다")
     void withinLimit() {
-        assertThat(fields(new LoginRequest("A".repeat(User.EMAIL_MAX_LENGTH), "p".repeat(User.PASSWORD_MAX_LENGTH)))).isEmpty();
+        assertThat(fields(new LoginRequest("A".repeat(User.EMAIL_MAX_LENGTH), "p".repeat(PasswordPolicy.MAX_LENGTH)))).isEmpty();
         assertThat(fields(new LoginRequest("Legacy-User!", "short"))).isEmpty();
     }
 
@@ -31,7 +32,7 @@ class LoginRequestValidationTest {
     @DisplayName("이메일·비밀번호가 최대 길이를 넘으면 검증 실패")
     void overLimit() {
         assertThat(fields(new LoginRequest("a".repeat(User.EMAIL_MAX_LENGTH + 1), "pw"))).containsExactly("email");
-        assertThat(fields(new LoginRequest("alice", "p".repeat(User.PASSWORD_MAX_LENGTH + 1)))).containsExactly("password");
+        assertThat(fields(new LoginRequest("alice", "p".repeat(PasswordPolicy.MAX_LENGTH + 1)))).containsExactly("password");
     }
 
     @Test

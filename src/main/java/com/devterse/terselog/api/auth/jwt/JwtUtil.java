@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.jwt;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.constants.OAuthProvider;
 import com.devterse.terselog.api.auth.oauth.OAuthProfile;
 import io.jsonwebtoken.Claims;
@@ -13,10 +12,18 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
-import java.util.Set;
 
 @Component
 public class JwtUtil {
+
+    // Access Token 클레임
+    private static final String USER_ID = "userId";
+    private static final String TOKEN_VERSION = "tokenVersion";
+    // 소셜 로그인 가입 토큰 클레임
+    private static final String OAUTH_PROVIDER = "oauthProvider";
+    private static final String OAUTH_EMAIL = "oauthEmail";
+
+    private static final String BEARER_PREFIX = "Bearer ";  // 공백 주의!
 
     private final JwtProperties jwtProperties;
     // 파서는 불변·스레드 안전이므로 한 번 만들어 재사용한다
@@ -31,13 +38,12 @@ public class JwtUtil {
     public record AccessTokenClaims(Long userId, int tokenVersion) {
     }
 
-    public String createAccessToken(Long userId, Set<String> roles, int tokenVersion) {
+    public String createAccessToken(Long userId, int tokenVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(String.valueOf(userId))   // 이메일은 넣지 않는다(토큰은 누구나 디코드할 수 있다)
-                .claim(AuthConstants.USER_ID, userId)
-                .claim(AuthConstants.ROLES, roles)
-                .claim(AuthConstants.TOKEN_VERSION, tokenVersion)
+                .claim(USER_ID, userId)
+                .claim(TOKEN_VERSION, tokenVersion)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(jwtProperties.getAccessTtl())))
                 .signWith(jwtProperties.getSecretKey())
@@ -60,8 +66,8 @@ public class JwtUtil {
     public String createSignupToken(OAuthProfile profile, Duration ttl) {
         return Jwts.builder()
                 .subject(profile.providerUserId())
-                .claim(AuthConstants.OAUTH_PROVIDER, profile.provider().name())
-                .claim(AuthConstants.OAUTH_EMAIL, profile.verifiedEmail())
+                .claim(OAUTH_PROVIDER, profile.provider().name())
+                .claim(OAUTH_EMAIL, profile.verifiedEmail())
                 .expiration(Date.from(Instant.now().plus(ttl)))
                 .signWith(jwtProperties.getSecretKey())
                 .compact();
@@ -70,8 +76,8 @@ public class JwtUtil {
     /** 가입 토큰을 검증한다. 서명 불일치·만료·클레임 누락이면 JwtException */
     public OAuthProfile parseSignupToken(String token) throws JwtException {
         Claims claims = parseClaims(token);
-        String provider = claims.get(AuthConstants.OAUTH_PROVIDER, String.class);
-        String email = claims.get(AuthConstants.OAUTH_EMAIL, String.class);
+        String provider = claims.get(OAUTH_PROVIDER, String.class);
+        String email = claims.get(OAUTH_EMAIL, String.class);
         if (claims.getExpiration() == null || provider == null || email == null) {
             throw new MalformedJwtException("가입 토큰의 클레임이 없습니다.");
         }
@@ -86,8 +92,8 @@ public class JwtUtil {
         if (claims.getExpiration() == null) {
             throw new MalformedJwtException("exp 클레임이 없습니다.");
         }
-        Long userId = claims.get(AuthConstants.USER_ID, Long.class);
-        Integer tokenVersion = claims.get(AuthConstants.TOKEN_VERSION, Integer.class);
+        Long userId = claims.get(USER_ID, Long.class);
+        Integer tokenVersion = claims.get(TOKEN_VERSION, Integer.class);
         if (userId == null || tokenVersion == null) {
             throw new MalformedJwtException("userId 또는 tokenVersion 클레임이 없습니다.");
         }
@@ -99,10 +105,10 @@ public class JwtUtil {
      * (빈 토큰은 파서가 JwtException이 아닌 IllegalArgumentException을 던지므로 여기서 걸러낸다)
      */
     public static String resolveBearer(String value) {
-        if (value == null || !value.startsWith(AuthConstants.BEARER_PREFIX)) {
+        if (value == null || !value.startsWith(BEARER_PREFIX)) {
             return null;
         }
-        String token = value.substring(AuthConstants.BEARER_PREFIX.length());
+        String token = value.substring(BEARER_PREFIX.length());
         return token.isBlank() ? null : token;
     }
 }
