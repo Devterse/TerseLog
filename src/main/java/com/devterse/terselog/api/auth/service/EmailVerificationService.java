@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
 import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
@@ -36,6 +35,8 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Service
 public class EmailVerificationService {
+
+    private static final String RATE_KEY_PREFIX = "emailverify:";   // 횟수 제한 키(MailRequestRateLimiter)
 
     private final UserRepository userRepository;
     private final EmailVerificationTokenRepository tokenRepository;
@@ -119,7 +120,7 @@ public class EmailVerificationService {
         if (!mailer.isEmailVerificationAvailable()) {
             throw AuthException.emailVerificationUnavailable();
         }
-        if (!mailRequestRateLimiter.tryAcquire(AuthConstants.RATE_EMAIL_VERIFICATION_PREFIX, email, clientIp,
+        if (!mailRequestRateLimiter.tryAcquire(RATE_KEY_PREFIX, email, clientIp,
                 properties.emailRequestLimit(), properties.ipRequestLimit(), properties.requestWindow())) {
             throw AuthException.emailVerificationRateLimited();
         }

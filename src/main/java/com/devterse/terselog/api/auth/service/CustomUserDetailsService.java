@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.common.security.CustomUserDetails;
 import com.devterse.terselog.api.user.entity.User;
@@ -18,6 +17,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class CustomUserDetailsService implements UserDetailsService {
+
+    /** Spring Security 권한 접두사 */
+    public static final String ROLE_PREFIX = "ROLE_";
 
     private final UserRepository userRepository;
 
@@ -60,7 +62,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .tokenVersion(user.getTokenVersion())
                 .emailVerified(user.isEmailVerified())
                 .authorities(user.getRoles().stream()
-                        .map(role -> new SimpleGrantedAuthority(AuthConstants.ROLE_PREFIX + role.name()))
+                        .map(role -> new SimpleGrantedAuthority(ROLE_PREFIX + role.name()))
                         .collect(Collectors.toSet()))
                 .build();
     }

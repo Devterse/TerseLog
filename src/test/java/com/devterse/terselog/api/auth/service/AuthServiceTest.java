@@ -117,7 +117,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(anyString())).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(jwtUtil.createAccessToken(eq(1L), eq(Set.of("USER")), eq(4))).willReturn("access");
+        given(jwtUtil.createAccessToken(eq(1L), eq(4))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -145,7 +145,7 @@ class AuthServiceTest {
         given(loginAttemptRepository.tryAttempt(key)).willReturn(true);
         given(authenticationManager.authenticate(any()))
                 .willReturn(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
-        given(jwtUtil.createAccessToken(anyLong(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(anyLong(), anyInt())).willReturn("access");
         stubIssue();
 
         authService.login(new LoginRequest("alice", "pw"), IP, new MockHttpServletResponse());
@@ -243,7 +243,7 @@ class AuthServiceTest {
         Instant start = secondsAgo(Duration.ofDays(1));
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 5, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
-        given(jwtUtil.createAccessToken(eq(1L), eq(Set.of("USER")), eq(5))).willReturn("access");
+        given(jwtUtil.createAccessToken(eq(1L), eq(5))).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -262,7 +262,7 @@ class AuthServiceTest {
         Instant start = secondsAgo(ABSOLUTE_MAX.minusHours(1));
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, start)));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -287,7 +287,7 @@ class AuthServiceTest {
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
 
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), anyInt());
         InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -303,7 +303,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), anyInt());
                 InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -319,7 +319,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.refreshAccessToken("old", new MockHttpServletResponse()))
                 .satisfies(e -> assertCode(e, AuthCode.REFRESH_TOKEN_INVALID));
         verify(refreshTokenRepository, never()).issue(any(), any());
-        verify(jwtUtil, never()).createAccessToken(any(), any(), anyInt());
+        verify(jwtUtil, never()).createAccessToken(any(), anyInt());
                 InOrder order = inOrder(refreshTokenRepository);
         order.verify(refreshTokenRepository).rotateAndGetOwner(eq("old"), any(), any());
         order.verify(refreshTokenRepository).deleteRotated("old");
@@ -330,7 +330,7 @@ class AuthServiceTest {
     void refresh_success_keepsRotatedMark() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         stubIssue();
 
         authService.refreshAccessToken("old", new MockHttpServletResponse());
@@ -344,7 +344,7 @@ class AuthServiceTest {
     void refresh_saveFails_clearsMarkAndRethrows() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         RuntimeException redisDown = new RuntimeException("redis down");
         doThrow(redisDown).when(refreshTokenRepository).issue(any(), any());
 
@@ -391,7 +391,7 @@ class AuthServiceTest {
         AuthService service = new AuthService(jwtUtil, jwtProperties, customUserDetailsService, authenticationManager,
                 realRepository, loginAttemptRepository, userRepository, sessionRevocationService);
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         var result = service.refreshAccessToken("old", response);
@@ -425,7 +425,7 @@ class AuthServiceTest {
         given(refreshTokenRepository.findRotated("old"))
                 .willReturn(Optional.of(new RotatedToken(owner, Instant.now().minusSeconds(1))));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(5));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -526,7 +526,7 @@ class AuthServiceTest {
     void refresh_success_doesNotClearNewCookie() {
         given(refreshTokenRepository.rotateAndGetOwner(eq("old"), any(), any())).willReturn(Optional.of(new RefreshTokenOwner(1L, 0, Instant.now())));
         given(customUserDetailsService.loadUserById(1L)).willReturn(user(0));
-        given(jwtUtil.createAccessToken(any(), any(), anyInt())).willReturn("access");
+        given(jwtUtil.createAccessToken(any(), anyInt())).willReturn("access");
         stubIssue();
         MockHttpServletResponse response = new MockHttpServletResponse();
 

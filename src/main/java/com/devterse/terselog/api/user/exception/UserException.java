@@ -14,8 +14,8 @@ public class UserException extends CustomException {
         return new UserException(USER_NOT_FOUND);
     }
 
-    public static UserException duplicate() {
-        return new UserException(USER_NAME_DUPLICATE);
+    public static UserException emailDuplicate() {
+        return new UserException(USER_EMAIL_DUPLICATE);
     }
     public static UserException passwordIncorrect() {
         return new UserException(USER_PW_INCORRECT);

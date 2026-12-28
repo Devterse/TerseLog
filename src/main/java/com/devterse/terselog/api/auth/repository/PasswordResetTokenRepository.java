@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
@@ -22,6 +21,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PasswordResetTokenRepository {
 
+    static final String KEY_PREFIX = "pwreset:token:";
     private static final String SEPARATOR = ":";
 
     public record ResetTokenOwner(Long userId, int tokenVersion, String emailHash) {
@@ -59,6 +59,6 @@ public class PasswordResetTokenRepository {
     }
 
     private static String key(String token) {
-        return AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + OneTimeTokens.sha256Hex(token);
+        return KEY_PREFIX + OneTimeTokens.sha256Hex(token);
     }
 }

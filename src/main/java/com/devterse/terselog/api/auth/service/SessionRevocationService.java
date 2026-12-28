@@ -9,23 +9,16 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 회원의 세션(Access·Refresh Token)을 끊는다.
- * 호출부는 두 가지다.
+ * 회원의 세션(Access·Refresh Token)을 끊는다. 무효화는 항상 새 트랜잭션에서 해, 부르는 쪽 트랜잭션이 롤백돼도 남는다.
  * <ul>
+ *   <li>{@link #revokeAllSessions}: 모든 기기 로그아웃(AuthService.logoutAll). 동시 수정 충돌은 예외로 전파된다(409).</li>
  *   <li>{@link #revokeAllSessionsOrDeleteRefresh}: Refresh 재사용 탐지(AuthService.refresh)·비밀번호 변경 잠금(CredentialService).
- *       무효화를 TransactionTemplate(REQUIRES_NEW)으로 실행해, 호출한 쪽 트랜잭션이 예외로 롤백되어도 tokenVersion 증가가
- *       커밋되게 하고, 실패하면 Refresh Token만이라도 지운다(같은 클래스 안의 자기 호출이라 {@code @Transactional} 프록시 대신
- *       TransactionTemplate을 쓴다).</li>
- *   <li>{@link #revokeAllSessions}: 모든 기기 로그아웃(AuthService.logoutAll)이 프록시로 직접 부른다. 이때 메서드의
- *       {@code @Transactional}(REQUIRES_NEW)이 경계이고, 동시 수정 충돌은 예외로 전파된다(409). 클래스 안의 호출에는
- *       이 어노테이션이 적용되지 않는다.</li>
+ *       무효화에 실패하면 Refresh Token만이라도 지우고 예외를 던지지 않는다.</li>
  * </ul>
  */
 @Slf4j
@@ -34,7 +27,6 @@ public class SessionRevocationService {
 
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
-    // revokeAllSessionsOrDeleteRefresh가 같은 클래스의 revokeAllSessions를 새 트랜잭션으로 실행하는 데 쓴다(자기 호출은 프록시를 거치지 않음)
     private final TransactionTemplate requiresNew;
 
     public SessionRevocationService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository,
@@ -52,13 +44,12 @@ public class SessionRevocationService {
      *
      * @return 무효화했으면 true, 회원이 없거나 탈퇴해 아무것도 하지 않았으면 false
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean revokeAllSessions(Long userId) {
-        return userRepository.findByIdAndDeletedFalse(userId).map(user -> {
+        return Boolean.TRUE.equals(requiresNew.execute(status -> userRepository.findByIdAndDeletedFalse(userId).map(user -> {
             user.increaseTokenVersion();
             deleteRefreshTokensAfterCommit(userId);
             return true;
-        }).orElse(false);
+        }).orElse(false)));
     }
 
     /**
@@ -67,7 +58,7 @@ public class SessionRevocationService {
      */
     public void revokeAllSessionsOrDeleteRefresh(Long userId) {
         try {
-            if (Boolean.TRUE.equals(requiresNew.execute(status -> revokeAllSessions(userId)))) {
+            if (revokeAllSessions(userId)) {
                 log.warn("회원의 모든 세션 무효화: userId={}", userId);
             }
         } catch (RuntimeException e) {

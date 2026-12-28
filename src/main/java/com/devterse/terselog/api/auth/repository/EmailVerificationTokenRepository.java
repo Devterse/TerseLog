@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
@@ -20,6 +19,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class EmailVerificationTokenRepository {
 
+    static final String KEY_PREFIX = "emailverify:token:";
     private static final String SEPARATOR = ":";
 
     public record VerificationTokenOwner(Long userId, String emailHash) {
@@ -56,6 +56,6 @@ public class EmailVerificationTokenRepository {
     }
 
     private static String key(String token) {
-        return AuthConstants.REDIS_EMAIL_VERIFICATION_TOKEN_PREFIX + OneTimeTokens.sha256Hex(token);
+        return KEY_PREFIX + OneTimeTokens.sha256Hex(token);
     }
 }

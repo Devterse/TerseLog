@@ -7,8 +7,6 @@ import io.jsonwebtoken.MalformedJwtException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.Set;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -19,21 +17,21 @@ class JwtUtilTest {
     @Test
     @DisplayName("발급한 토큰에서 userId와 tokenVersion을 꺼낼 수 있다")
     void parseAccessToken() {
-        String token = jwtUtil.createAccessToken(7L, Set.of("USER"), 3);
+        String token = jwtUtil.createAccessToken(7L, 3);
 
         JwtUtil.AccessTokenClaims claims = jwtUtil.parseAccessToken(token);
 
         assertThat(claims.userId()).isEqualTo(7L);
         assertThat(claims.tokenVersion()).isEqualTo(3);
-        // 토큰은 누구나 디코드할 수 있으므로 이메일 대신 회원 id만 담는다
+        // 토큰은 누구나 디코드할 수 있으므로 이메일 대신 회원 id만 담는다. 권한은 요청마다 DB에서 읽으므로 담지 않는다
         String payload = new String(java.util.Base64.getUrlDecoder().decode(token.split("\\.")[1]), java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(payload).contains("\"sub\":\"7\"");
+        assertThat(payload).contains("\"sub\":\"7\"").doesNotContain("roles");
     }
 
     @Test
     @DisplayName("tokenVersion 0도 클레임으로 생성되고 파싱된다")
     void parseAccessToken_versionZero() {
-        String token = jwtUtil.createAccessToken(7L, Set.of("USER"), 0);
+        String token = jwtUtil.createAccessToken(7L, 0);
 
         assertThat(jwtUtil.parseAccessToken(token).tokenVersion()).isZero();
     }
@@ -70,7 +68,7 @@ class JwtUtilTest {
     @Test
     @DisplayName("위조되거나 형식이 틀린 토큰은 JwtException")
     void parseAccessToken_invalid() {
-        String token = jwtUtil.createAccessToken(7L, Set.of("USER"), 0);
+        String token = jwtUtil.createAccessToken(7L, 0);
 
         assertThatThrownBy(() -> jwtUtil.parseAccessToken(token + "x")).isInstanceOf(JwtException.class);
         assertThatThrownBy(() -> jwtUtil.parseAccessToken("garbage")).isInstanceOf(JwtException.class);

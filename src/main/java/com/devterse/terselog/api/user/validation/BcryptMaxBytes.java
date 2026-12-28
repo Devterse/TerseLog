@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.user.validation;
 
-import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -10,7 +10,6 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
-import java.nio.charset.StandardCharsets;
 
 /**
  * 평문 비밀번호의 UTF-8 바이트 수를 bcrypt 한계(72바이트) 이하로 제한한다.
@@ -22,7 +21,7 @@ import java.nio.charset.StandardCharsets;
 @Constraint(validatedBy = BcryptMaxBytes.Validator.class)
 public @interface BcryptMaxBytes {
 
-    String message() default "비밀번호가 너무 깁니다(UTF-8 기준 " + User.PASSWORD_MAX_BYTES + "바이트 이하).";
+    String message() default "비밀번호가 너무 깁니다(UTF-8 기준 " + PasswordPolicy.MAX_BYTES + "바이트 이하).";
 
     Class<?>[] groups() default {};
 
@@ -31,7 +30,7 @@ public @interface BcryptMaxBytes {
     class Validator implements ConstraintValidator<BcryptMaxBytes, String> {
         @Override
         public boolean isValid(String value, ConstraintValidatorContext context) {
-            return value == null || value.getBytes(StandardCharsets.UTF_8).length <= User.PASSWORD_MAX_BYTES;
+            return !PasswordPolicy.exceedsMaxBytes(value);
         }
     }
 }

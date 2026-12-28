@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.common.web.ClientIp;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -42,9 +41,12 @@ import java.util.List;
 @Repository
 public class AttemptLimitRepository {
 
-    public static final String MAX_FAILURES_KEY = "app.login.max-failures";
-    public static final String LOCK_DURATION_KEY = "app.login.lock-duration";
-    public static final String IP_MAX_FAILURES_KEY = "app.login.ip-max-failures";
+    // 키의 형식과 뜻은 위 클래스 주석에 있다
+    private static final String LOGIN_USER_PREFIX = "login:fail:user:";
+    private static final String LOGIN_EMAIL_PREFIX = "login:fail:email:";
+    private static final String LOGIN_IP_SEGMENT = ":ip:";
+    private static final String LOGIN_IP_PREFIX = "login:fail:ip:";
+    private static final String PASSWORD_CHANGE_PREFIX = "pwchange:fail:user:";
 
     // INCR과 TTL 설정을 원자적으로 실행한다. ARGV[3]이 SLIDING이면 허용된 시도마다 TTL을 다시 걸고(마지막 실패 기준 잠금),
     // 잠긴 뒤의 시도는 TTL을 늘리지 않는다. FIXED면 키가 처음 생길 때만 건다(고정 창).
@@ -79,9 +81,9 @@ public class AttemptLimitRepository {
     private final int ipMaxFailures;
 
     public AttemptLimitRepository(StringRedisTemplate redisTemplate,
-                                  @Value("${" + MAX_FAILURES_KEY + "}") int maxFailures,
-                                  @Value("${" + LOCK_DURATION_KEY + "}") Duration lockDuration,
-                                  @Value("${" + IP_MAX_FAILURES_KEY + "}") int ipMaxFailures) {
+                                  @Value("${app.login.max-failures}") int maxFailures,
+                                  @Value("${app.login.lock-duration}") Duration lockDuration,
+                                  @Value("${app.login.ip-max-failures}") int ipMaxFailures) {
         this.redisTemplate = redisTemplate;
         this.maxFailures = maxFailures;
         this.lockDuration = lockDuration;
@@ -91,19 +93,19 @@ public class AttemptLimitRepository {
     /** 회원을 찾았으면 id, 없으면 입력한 이메일의 해시에 클라이언트 IP를 붙여 잠금 키를 만든다 */
     public static String key(Long userId, String email, String clientIp) {
         String account = userId != null
-                ? AuthConstants.REDIS_LOGIN_FAILURE_USER_PREFIX + userId
-                : AuthConstants.REDIS_LOGIN_FAILURE_EMAIL_PREFIX + OneTimeTokens.emailHash(email);
-        return account + AuthConstants.REDIS_LOGIN_FAILURE_IP_SEGMENT + ClientIp.normalize(clientIp);
+                ? LOGIN_USER_PREFIX + userId
+                : LOGIN_EMAIL_PREFIX + OneTimeTokens.emailHash(email);
+        return account + LOGIN_IP_SEGMENT + ClientIp.normalize(clientIp);
     }
 
     /** 같은 IP의 모든 계정 시도를 합쳐 세는 키 */
     public static String ipKey(String clientIp) {
-        return AuthConstants.REDIS_LOGIN_FAILURE_IP_PREFIX + ClientIp.normalize(clientIp);
+        return LOGIN_IP_PREFIX + ClientIp.normalize(clientIp);
     }
 
     /** 현재 비밀번호 확인(비밀번호 변경·계정 변경·탈퇴 공용)의 시도 키. 로그인한 본인의 비밀번호만 확인하므로 회원 id로만 센다 */
     public static String passwordChangeKey(Long userId) {
-        return AuthConstants.REDIS_PASSWORD_CHANGE_FAILURE_USER_PREFIX + userId;
+        return PASSWORD_CHANGE_PREFIX + userId;
     }
 
     /**

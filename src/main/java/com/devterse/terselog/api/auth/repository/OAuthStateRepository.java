@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.constants.OAuthProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -20,6 +19,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class OAuthStateRepository {
 
+    private static final String KEY_PREFIX = "oauth:state:";
     private static final String SEPARATOR = ":";
     private static final long LOGIN = 0L;   // 회원 id는 1부터라 겹치지 않는다
 
@@ -52,6 +52,6 @@ public class OAuthStateRepository {
     }
 
     private static String key(String state) {
-        return AuthConstants.REDIS_OAUTH_STATE_PREFIX + OneTimeTokens.sha256Hex(state);
+        return KEY_PREFIX + OneTimeTokens.sha256Hex(state);
     }
 }

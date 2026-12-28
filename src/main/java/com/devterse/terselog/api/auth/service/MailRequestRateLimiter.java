@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.repository.OneTimeTokens;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.common.web.ClientIp;
@@ -24,6 +23,7 @@ import java.time.Duration;
 @Component
 public class MailRequestRateLimiter {
 
+    private static final String DAILY_KEY_PREFIX = "mail:day:ip:";
     private static final Duration WINDOW = Duration.ofDays(1);
 
     private final RateLimiter rateLimiter;
@@ -47,6 +47,6 @@ public class MailRequestRateLimiter {
 
     /** 하루 제한만 센다(이메일 변경: 로그인한 회원의 요청이라 기능별 제한이 없다) */
     public boolean tryAcquireDaily(String clientIp) {
-        return rateLimiter.tryAcquire(AuthConstants.RATE_MAIL_DAILY_IP_PREFIX + ClientIp.normalize(clientIp), ipDailyLimit, WINDOW);
+        return rateLimiter.tryAcquire(DAILY_KEY_PREFIX + ClientIp.normalize(clientIp), ipDailyLimit, WINDOW);
     }
 }

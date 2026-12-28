@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.dto.request;
 
 import com.devterse.terselog.api.common.text.TextUtil;
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -17,7 +18,7 @@ public class LoginRequest {
 
     @NotBlank(message = "패스워드를 입력해주세요.")
     // 길이 상한만 둔다(과대 입력 차단). 비밀번호 규칙(8~64자) 도입 전에 64자 넘게 가입한 회원은 로그인할 수 없다
-    @Size(max = User.PASSWORD_MAX_LENGTH, message = "패스워드는 {max}자 이하로 입력해주세요.")
+    @Size(max = PasswordPolicy.MAX_LENGTH, message = "패스워드는 {max}자 이하로 입력해주세요.")
     private final String password;
 
     @Builder

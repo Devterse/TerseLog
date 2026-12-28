@@ -5,6 +5,7 @@ import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.exception.AuthExceptionHandler;
 import com.devterse.terselog.api.auth.service.CredentialService;
 import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
+import com.devterse.terselog.api.user.constants.PasswordPolicy;
 import com.devterse.terselog.api.user.exception.UserException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -79,7 +80,7 @@ class CredentialControllerTest {
     @Test
     @DisplayName("currentPassword가 최대 길이를 넘으면 400(1001)이다")
     void withdraw_tooLongPassword() throws Exception {
-        String longPw = "a".repeat(com.devterse.terselog.api.user.entity.User.PASSWORD_MAX_LENGTH + 1);
+        String longPw = "a".repeat(PasswordPolicy.MAX_LENGTH + 1);
 
         mockMvc.perform(delete("/api/v1/users/5").contentType(MediaType.APPLICATION_JSON).content("{\"currentPassword\":\"" + longPw + "\"}"))
                 .andExpect(status().isBadRequest())

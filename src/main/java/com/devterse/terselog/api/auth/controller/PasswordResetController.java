@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.controller;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetRequest;
 import com.devterse.terselog.api.auth.service.PasswordResetService;
@@ -26,7 +25,7 @@ import static com.devterse.terselog.api.auth.constants.AuthCode.PASSWORD_RESET_S
 @Tag(name = "인증")
 @RestController
 @RequiredArgsConstructor
-@RequestMapping(AuthConstants.AUTH_BASE_PATH + "/password-reset")
+@RequestMapping("/api/v1/auth/password-reset")
 public class PasswordResetController {
 
     private final PasswordResetService passwordResetService;

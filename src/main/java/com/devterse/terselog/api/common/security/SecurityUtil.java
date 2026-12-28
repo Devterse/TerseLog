@@ -13,8 +13,8 @@ import java.util.Optional;
 public final class SecurityUtil {
 
     /**
-     * ADMIN 권한 이름. 권한은 auth가 {@code AuthConstants.ROLE_PREFIX + Role.name()}으로 만든다
-     * (CustomUserDetailsService). common은 user·auth를 모르므로 값을 여기 두고, 둘이 같은지는 SecurityUtilTest가 확인한다.
+     * ADMIN 권한 이름. 권한은 auth가 {@code CustomUserDetailsService.ROLE_PREFIX + Role.name()}으로 만든다.
+     * common은 user·auth를 모르므로 값을 여기 두고, 둘이 같은지는 SecurityUtilTest가 확인한다.
      */
     public static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 

@@ -29,13 +29,14 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    // Refresh Token 쿠키를 보내는 주소. AuthController의 주소와 같아야 /refresh, /logout에 전달된다
+    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
 
     private final JwtUtil jwtUtil;
     private final JwtProperties jwtProperties;
@@ -230,11 +231,7 @@ public class AuthService {
     }
 
     private AuthResponse issueTokens(CustomUserDetails user, Instant sessionStartedAt, HttpServletResponse response) {
-        // roles 클레임은 접두사 없는 Role 이름(USER, ADMIN)으로 담는다
-        Set<String> roles = user.getAuthorities().stream()
-                .map(authority -> authority.getAuthority().substring(AuthConstants.ROLE_PREFIX.length()))
-                .collect(Collectors.toSet());
-        String accessToken = jwtUtil.createAccessToken(user.getUserId(), roles, user.getTokenVersion());
+        String accessToken = jwtUtil.createAccessToken(user.getUserId(), user.getTokenVersion());
 
         // 절대 만료를 넘지 않게 Refresh TTL을 줄인다(세션 시작 + 최대 기간에 토큰·쿠키가 함께 만료된다)
         Duration untilAbsoluteExpiry = Duration.between(Instant.now(), sessionStartedAt.plus(jwtProperties.getRefreshAbsoluteMax()));
@@ -246,14 +243,14 @@ public class AuthService {
                 new RefreshTokenOwner(user.getUserId(), user.getTokenVersion(), sessionStartedAt), refreshTtl);
 
         ResponseCookie cookie = CookieUtil.createCookie(AuthConstants.REFRESH_TOKEN, refreshToken,
-                AuthConstants.AUTH_BASE_PATH, refreshTtl.toSeconds());
+                REFRESH_COOKIE_PATH, refreshTtl.toSeconds());
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
         return AuthResponse.of(accessToken);
     }
 
     private static void addRefreshCookieDeletion(HttpServletResponse response) {
-        response.addHeader(HttpHeaders.SET_COOKIE, CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, AuthConstants.AUTH_BASE_PATH).toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, CookieUtil.deleteCookie(AuthConstants.REFRESH_TOKEN, REFRESH_COOKIE_PATH).toString());
     }
 
     private static Duration min(Duration a, Duration b) {

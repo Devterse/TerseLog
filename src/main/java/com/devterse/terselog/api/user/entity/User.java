@@ -22,8 +22,11 @@ import java.util.regex.Pattern;
 public class User extends BaseEntity {
 
     // 공개 이름(작성자 표시): 한글·영문·숫자 2~20자. 로그인에 쓰는 이메일은 공개 응답에 내보내지 않는다
-    public static final int NICKNAME_MAX_LENGTH = 20;
-    public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{2,20}$";
+    private static final int NICKNAME_MIN_LENGTH = 2;
+    private static final int NICKNAME_MAX_LENGTH = 20;
+    public static final String NICKNAME_PATTERN = "^[가-힣a-zA-Z0-9]{" + NICKNAME_MIN_LENGTH + "," + NICKNAME_MAX_LENGTH + "}$";
+    public static final String NICKNAME_PATTERN_MESSAGE =
+            "닉네임은 한글·영문·숫자 " + NICKNAME_MIN_LENGTH + "~" + NICKNAME_MAX_LENGTH + "자로 입력해주세요.";
     // 운영자로 오해할 수 있어 관리자만 쓸 수 있는 닉네임. 앞뒤에 다른 글자를 붙여도 막되 badminton은 허용한다
     private static final Pattern RESERVED_NICKNAME =
             Pattern.compile("관리자|운영자|운영진|운영팀|어드민|admin(?!ton)|terselog", Pattern.CASE_INSENSITIVE);
@@ -33,12 +36,6 @@ public class User extends BaseEntity {
     private static final String WITHDRAWN_PREFIX = "deleted-";
     public static final int EMAIL_MAX_LENGTH = 255;
     public static final String NO_PASSWORD = "";
-    // 평문 비밀번호 정책. 길이(문자 수)는 MIN~MAX_LENGTH, 바이트 수는 bcrypt 입력 한도인 MAX_BYTES(UTF-8 기준) 이하로 제한한다.
-    // bcrypt는 72바이트까지만 해시에 반영하므로 문자 수 제한만으로는 부족하다(예: 한글 1자 = 3바이트).
-    // 가입·변경은 @BcryptMaxBytes 검증(400)으로, 로그인은 SecurityConfig.passwordEncoder()가 초과 입력을 불일치로 처리해 막는다.
-    public static final int PASSWORD_MIN_LENGTH = 8;
-    public static final int PASSWORD_MAX_LENGTH = 64;
-    public static final int PASSWORD_MAX_BYTES = 72;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

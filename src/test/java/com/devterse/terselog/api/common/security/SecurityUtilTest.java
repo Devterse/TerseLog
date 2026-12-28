@@ -53,7 +53,7 @@ class SecurityUtilTest {
     void adminAuthority_matchesAuthRoleFormat() {
         // common은 user·auth를 의존하지 않으므로 값을 따로 두고, 어긋나면 ADMIN 확인이 조용히 실패하지 않게 여기서 맞춘다
         assertThat(SecurityUtil.ADMIN_AUTHORITY)
-                .isEqualTo(com.devterse.terselog.api.auth.constants.AuthConstants.ROLE_PREFIX + Role.ADMIN.name());
+                .isEqualTo(com.devterse.terselog.api.auth.service.CustomUserDetailsService.ROLE_PREFIX + Role.ADMIN.name());
     }
 
     @Test

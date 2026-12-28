@@ -372,7 +372,7 @@ class CredentialServiceTest {
 
         assertThatThrownBy(() -> credentialService.changeAccount(1L, account("old"), "203.0.113.1"))
                 .isInstanceOfSatisfying(UserException.class,
-                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_NAME_DUPLICATE));
+                        e -> assertThat(e.getCodeData()).isEqualTo(UserCode.USER_EMAIL_DUPLICATE));
         assertThat(user.getEmail()).isEqualTo("a@a.com");
     }
 

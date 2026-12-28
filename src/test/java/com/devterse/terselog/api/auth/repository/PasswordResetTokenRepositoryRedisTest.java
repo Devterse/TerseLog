@@ -1,6 +1,5 @@
 package com.devterse.terselog.api.auth.repository;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
 import com.devterse.terselog.support.RedisTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -56,8 +55,8 @@ class PasswordResetTokenRepositoryRedisTest {
         String token = repository.issue(123L, 0, "user@example.com", Duration.ofMinutes(1));
         String expectedValue = "123:0:" + OneTimeTokens.emailHash("user@example.com");
         try {
-            assertThat(template.hasKey(AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + token)).isFalse();
-            var keys = template.keys(AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + "*");
+            assertThat(template.hasKey(PasswordResetTokenRepository.KEY_PREFIX + token)).isFalse();
+            var keys = template.keys(PasswordResetTokenRepository.KEY_PREFIX + "*");
             assertThat(keys).allSatisfy(k -> assertThat(k).doesNotContain(token));
             String hashedKey = keys.stream().filter(k -> expectedValue.equals(template.opsForValue().get(k))).findFirst().orElseThrow();
             assertThat(template.getExpire(hashedKey, TimeUnit.SECONDS)).isBetween(1L, 60L);
@@ -80,7 +79,7 @@ class PasswordResetTokenRepositoryRedisTest {
     void valueFormat_noPlainEmail() {
         String token = repository.issue(123L, 2, "Secret.User@Example.com", Duration.ofMinutes(1));
         try {
-            String key = AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + OneTimeTokens.sha256Hex(token);
+            String key = PasswordResetTokenRepository.KEY_PREFIX + OneTimeTokens.sha256Hex(token);
             String value = template.opsForValue().get(key);
             assertThat(value).matches("123:2:[0-9a-f]{64}");
             assertThat(value.toLowerCase()).doesNotContain("secret").doesNotContain("example");
@@ -105,7 +104,7 @@ class PasswordResetTokenRepositoryRedisTest {
     void legacyOrBrokenValue_isInvalidAndConsumed() {
         for (String value : new String[]{"1:0", "abc:0:" + "a".repeat(64), "1:x:" + "a".repeat(64), "1:0:a:b"}) {
             String token = "legacy-" + java.util.UUID.randomUUID();
-            String key = AuthConstants.REDIS_PASSWORD_RESET_TOKEN_PREFIX + OneTimeTokens.sha256Hex(token);
+            String key = PasswordResetTokenRepository.KEY_PREFIX + OneTimeTokens.sha256Hex(token);
             template.opsForValue().set(key, value, Duration.ofMinutes(1));
 
             assertThat(repository.consume(token)).as(value).isEmpty();

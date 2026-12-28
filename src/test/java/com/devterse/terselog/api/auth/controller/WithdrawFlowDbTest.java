@@ -75,7 +75,7 @@ class WithdrawFlowDbTest {
     }
 
     private String bearer(User u, Role role) {
-        return "Bearer " + jwtUtil.createAccessToken(u.getId(), Set.of(role.name()), u.getTokenVersion());
+        return "Bearer " + jwtUtil.createAccessToken(u.getId(), u.getTokenVersion());
     }
 
     private ResultActions withdraw(Long targetId, String token, String password) throws Exception {

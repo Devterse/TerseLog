@@ -59,6 +59,10 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class OAuthService {
 
+    // state 쿠키를 보내는 주소. OAuthController의 주소와 같아야 로그인·가입·탈퇴 요청에 전달된다
+    private static final String STATE_COOKIE_PATH = "/api/v1/auth/oauth";
+    private static final String RATE_KEY_PREFIX = "oauth:ip:";
+
     private final OAuthProperties properties;
     private final OAuthClient oauthClient;
     private final OAuthStateRepository stateRepository;
@@ -92,14 +96,14 @@ public class OAuthService {
 
     private OAuthStartResponse start(OAuthProvider provider, Long withdrawUserId, String clientIp, HttpServletResponse response) {
         requireEnabled(provider);
-        if (!rateLimiter.tryAcquire(AuthConstants.RATE_OAUTH_IP_PREFIX + ClientIp.normalize(clientIp),
+        if (!rateLimiter.tryAcquire(RATE_KEY_PREFIX + ClientIp.normalize(clientIp),
                 properties.getIpRequestLimit(), properties.getRequestWindow())) {
             throw AuthException.oauthRateLimited();
         }
         IssuedState issued = stateRepository.issue(provider, withdrawUserId, properties.getStateTtl());
         // 시작한 브라우저만 끝낼 수 있게 쿠키에도 둔다. 공격자가 자기 코드가 담긴 주소를 남에게 열게 해 자기 계정으로 로그인시키는 것을 막는다
         response.addHeader(HttpHeaders.SET_COOKIE, CookieUtil.createCookie(AuthConstants.OAUTH_STATE, issued.state(),
-                AuthConstants.OAUTH_BASE_PATH, properties.getStateTtl().toSeconds()).toString());
+                STATE_COOKIE_PATH, properties.getStateTtl().toSeconds()).toString());
         return OAuthStartResponse.of(oauthClient.authorizationUrl(provider, issued.state(), issued.codeVerifier()));
     }
 
@@ -135,7 +139,7 @@ public class OAuthService {
                 .filter(found -> !found.isDeleted()).findFirst()
                 .orElseThrow(() -> CustomException.of(ResponseCode.DATA_CONFLICT));
         if (!OneTimeTokens.isSameEmail(profile.verifiedEmail(), user.getEmail())) {
-            throw UserException.duplicate();   // DB가 악센트를 무시하고 찾은 다른 주소다. 연결하지 않고, 유니크 제약 때문에 가입도 할 수 없다
+            throw UserException.emailDuplicate();   // DB가 악센트를 무시하고 찾은 다른 주소다. 연결하지 않고, 유니크 제약 때문에 가입도 할 수 없다
         }
         if (!user.isEmailVerified()) {
             throw AuthException.oauthEmailNotVerified();
