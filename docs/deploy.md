@@ -26,6 +26,7 @@
 | 8 | 화면 배포 | `terselog.com`이 열림 |
 | 9 | 직접 가입해 보기 | 메일이 오고 글이 써짐 |
 | 10 | 백업 켜기 | 백업 폴더가 생김 |
+| 11 | 모니터링 붙이기(선택) | 텔레그램에 테스트 메시지가 옴 |
 
 버튼 이름은 2026년 12월에 각 서비스의 공식 문서에서 확인했습니다. 화면이 바뀌었으면 비슷한 이름을 찾으세요.
 
@@ -284,11 +285,99 @@ sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" .env.prod
 
 `restore`라고 입력해야 시작합니다. 되돌린 뒤에는 모두 다시 로그인해야 합니다.
 
-**서버를 새로 만들었을 때**: 2~7단계를 다시 한 뒤, Mac에 있는 백업을 올리고 위 명령을 실행합니다. DNS의 `api` 기록도 새 IP로 바꿉니다.
+**서버를 새로 만들었을 때**: 2~7단계를 다시 한 뒤, Mac에 있는 백업을 올리고 위 명령을 실행합니다. DNS의 `api` 기록도 새 IP로 바꿉니다. 모니터링을 쓰고 있었다면 11단계도 다시 합니다.
 
 ```bash
 rsync -av -e "ssh -i ~/.ssh/terselog.key" ~/terselog-backups/<백업 폴더> ubuntu@<새 서버IP>:terselog-backups/
 ```
+
+## 11. 모니터링 붙이기(TerseWatch)
+
+서버가 고장 나면 텔레그램으로 알려 주는 [TerseWatch](https://github.com/Devterse/TerseWatch)를 같은 서버에 설치합니다. 하지 않아도 서비스는 돌아갑니다. 1~9단계가 끝난 뒤에 하세요.
+
+**텔레그램 준비**: 텔레그램에서 `@BotFather`에게 `/newbot`을 보내 봇을 만들고 토큰을 비밀번호 관리 앱에 저장합니다. 대화방은 **나만 있는 곳**으로 하세요. DB가 막혔을 때 그 순간 실행 중이던 SQL이 알림에 담길 수 있고, 거기에 회원 이메일이 들어 있을 수 있습니다. 알림을 받을 대화방의 번호(chat ID)를 알아내는 방법은 [TerseWatch README의 "Telegram 봇 설정"](https://github.com/Devterse/TerseWatch#telegram-봇-설정)에 있습니다.
+
+**1) 프로그램 놓기**: TerseWatch는 직접 빌드합니다. **[Mac]** 에서 실행합니다(Go 필요). 서버에서 `uname -m`이 `aarch64`면 `arm64`, `x86_64`면 `amd64`입니다.
+
+```bash
+git clone https://github.com/Devterse/TerseWatch.git ~/TerseWatch && cd ~/TerseWatch   # 이미 있으면 cd와 git pull만
+GOOS=linux GOARCH=arm64 make build
+ssh -i ~/.ssh/terselog.key ubuntu@<서버IP> mkdir -p tersewatch-files
+scp -i ~/.ssh/terselog.key -r bin/tersewatch deploy config.example.yaml ubuntu@<서버IP>:tersewatch-files/
+```
+
+**2) 계정과 폴더 만들기**: **[서버]** 에서 실행합니다. 로그 폴더의 주인 `10001`은 앱이 쓰는 번호입니다.
+
+```bash
+cd ~/tersewatch-files
+sudo useradd --system --home-dir /var/lib/tersewatch --shell /usr/sbin/nologin tersewatch
+sudo install -m 0755 tersewatch /usr/local/bin/tersewatch
+sudo install -d -m 0750 -o root -g tersewatch /etc/tersewatch
+sudo install -d -m 0750 -o tersewatch -g tersewatch /var/lib/tersewatch
+sudo install -d -m 2750 -o 10001 -g tersewatch /var/log/terselog
+sudo test -e /etc/tersewatch/config.yaml || sudo install -m 0640 -o root -g tersewatch config.example.yaml /etc/tersewatch/config.yaml
+sudo test -e /etc/tersewatch/tersewatch.env || sudo install -m 0600 deploy/tersewatch.env.example /etc/tersewatch/tersewatch.env
+sudo install -m 0644 deploy/tersewatch.service /etc/systemd/system/
+```
+
+나중에 TerseWatch를 새 버전으로 바꿀 때는 1)과 2)를 다시 한 뒤 `sudo systemctl daemon-reload && sudo systemctl restart tersewatch`를 실행합니다. 이미 채워 둔 설정 파일은 그대로 남고, `useradd`가 이미 있다고 하는 것은 정상입니다.
+
+**3) TerseLog 쪽 켜기**: Redis와 앱이 한 번 다시 시작하므로 1분쯤 느려질 수 있습니다. 로그 폴더는 반드시 2)에서 만든 뒤에 적으세요. 폴더 주인이 10001이 아니면 앱은 켜져도 로그 파일이 생기지 않습니다.
+
+```bash
+cd ~/TerseLog/deploy
+sed -i -f - .env.prod <<EOF
+s|^TERSEWATCH_REDIS_PASSWORD=$|TERSEWATCH_REDIS_PASSWORD=$(openssl rand -hex 32)|
+s|^APP_LOG_DIR=$|APP_LOG_DIR=/var/log/terselog|
+EOF
+grep -cE '^(TERSEWATCH_REDIS_PASSWORD|APP_LOG_DIR)=.+' .env.prod   # 2가 나와야 합니다
+dc up -d --wait
+```
+
+2가 아니면 `.env.prod`가 옛 견본으로 만든 것이라 두 줄이 없습니다. `.env.prod` 맨 아래에 `TERSEWATCH_REDIS_PASSWORD=`와 `APP_LOG_DIR=`를 한 줄씩 넣고 다시 실행하세요.
+
+**4) DB에 읽기 전용 계정 만들기**: 비밀번호를 새로 만들어 계정과 TerseWatch 설정에 함께 넣습니다. 한 덩어리로 붙여 넣으세요. 중간에 실패하면 같은 덩어리를 다시 붙여 넣어도 됩니다.
+
+```bash
+cd ~/TerseLog/deploy
+DBPW=$(openssl rand -hex 32)
+REDISPW=$(grep '^TERSEWATCH_REDIS_PASSWORD=' .env.prod | cut -d= -f2)
+SQL=$(cat ~/tersewatch-files/deploy/mysql-readonly.sql)
+[ -n "$SQL" ] && echo "DROP USER IF EXISTS 'tersewatch'@'%';
+${SQL//CHANGE_ME/$DBPW}" \
+  | dc exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot' \
+  && sudo sed -i -f - /etc/tersewatch/tersewatch.env <<EOF && echo "계정 준비 완료"
+s|^MAIN_DB_DSN=.*|MAIN_DB_DSN=tersewatch:$DBPW@tcp(127.0.0.1:3306)/|
+s|^CACHE_REDIS_USERNAME=.*|CACHE_REDIS_USERNAME=tersewatch|
+s|^CACHE_REDIS_PASSWORD=.*|CACHE_REDIS_PASSWORD=$REDISPW|
+EOF
+unset DBPW REDISPW SQL
+```
+
+`계정 준비 완료`가 나오면 됩니다.
+
+**5) 컨테이너를 읽기만 하는 통로 켜기**
+
+```bash
+docker compose -f ~/tersewatch-files/deploy/docker-socket-proxy.compose.yml up -d
+```
+
+**6) 텔레그램 값 넣기**: `sudo nano /etc/tersewatch/tersewatch.env`에서 `TERSEWATCH_TELEGRAM_TOKEN=` 뒤에 봇 토큰을, `sudo nano /etc/tersewatch/config.yaml`에서 `chat_ids`에 대화방 번호를 넣습니다.
+
+**7) 점검하고 켜기**
+
+```bash
+sudo systemd-run --pipe --wait -p User=tersewatch -p EnvironmentFile=/etc/tersewatch/tersewatch.env \
+  /usr/local/bin/tersewatch check -config /etc/tersewatch/config.yaml -send-test
+```
+
+마지막 줄이 `0 FAIL`이고 텔레그램에 테스트 메시지가 오면 켭니다. `FAIL`이 있으면 그 줄에 이유가 적혀 있습니다.
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now tersewatch
+```
+
+켠 뒤 텔레그램에서 `/status`를 보내 답이 오는지 봅니다. TerseWatch는 서버 자체가 꺼지면 알릴 수 없으니, 서버가 꺼진 것까지 알고 싶으면 README의 하트비트(`HEALTHCHECK_URL`)도 켜세요.
 
 ---
 
@@ -393,6 +482,7 @@ dc logs --tail 50 caddy
 | 구글·GitHub 버튼이 안 보임 | `.env.prod`의 ID와 SECRET을 둘 다 넣었는지, `dc up -d --wait`를 다시 했는지 |
 | 구글에서 `redirect_uri_mismatch`, GitHub에서 redirect_uri 오류 | 등록한 콜백 주소가 위의 주소와 글자까지 같은지(끝의 `/`도 안 됩니다) |
 | 다녀오면 "지금은 이 방법으로 로그인할 수 없습니다" | `dc logs app`에 `error=invalid_client`가 있으면 SECRET을 잘못 넣은 것입니다 |
+| TerseWatch의 `check`에서 로그 파일이 `FAIL` | `/var/log/terselog`의 주인이 10001인지(`ls -ldn /var/log/terselog`). 고친 뒤 `dc restart app` |
 | 디스크가 가득 참 | `df -h /`, `du -sh ~/terselog-backups`, `docker image prune` |
 
 화면에 나온 오류 번호(traceId)가 있으면 `dc logs app | grep <번호>`로 그 요청의 기록을 바로 찾을 수 있습니다.
@@ -407,3 +497,4 @@ dc logs --tail 50 caddy
 - 진짜 https 인증서 발급, Resend의 실제 메일 발송
 - 진짜 구글·GitHub 로그인(가짜 구글·GitHub로만 확인했습니다)
 - 방문자의 실제 IP가 서버까지 전달되는지
+- TerseWatch의 systemd 설치와 진짜 텔레그램 알림(같은 설정으로 가짜 텔레그램에 보내는 것까지만 확인했습니다)

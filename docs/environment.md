@@ -106,14 +106,7 @@
 - 컨테이너 healthcheck는 전체 `health`가 아니라 `/actuator/health/liveness`로 한다. 전체 `health`는 DB·Redis가 DOWN이면 503이라, healthcheck에 쓰면 autoheal·`depends_on: service_healthy`와 엮일 때 Redis 장애가 앱 재시작·기동 대기로 번지고 fail-open 기능까지 막는다. 전체 `health`는 모니터링(TerseWatch)이 읽는다. 포트를 바꾸려면 `MANAGEMENT_SERVER_PORT`.
 - 로컬에서 앱을 여러 개 띄울 때: 관리 포트도 앱마다 다르게 준다(`--management.server.port=19081`, 필요 없으면 `-1`). 안 주면 모두 8081을 잡으려 해 두 번째 앱이 기동하지 못하고, `--server.port=8081`을 고르면 관리 포트와 같아져 Boot가 기동을 거부한다.
 - 테스트: `@SpringBootTest(webEnvironment = RANDOM_PORT)`는 Boot가 관리 포트를 임의 포트(0)로 바꾸므로 고정 8081을 잡지 않는다(`SpringBootTestRandomPortContextCustomizer`). MOCK 환경은 관리 서버를 띄우지 않는다.
-- TerseWatch 설정 예(`config.yaml`의 terselog 대상):
-  ```yaml
-  - name: terselog
-    type: http
-    http:
-      url: http://127.0.0.1:8081/actuator/health
-      actuator_base: http://127.0.0.1:8081/actuator
-  ```
+- TerseWatch는 `http://127.0.0.1:8081/actuator/health`와 `http://127.0.0.1:8081/actuator`를 읽는다. 나머지 연결은 "모니터링(TerseWatch)".
 
 ## 요청 추적 ID(traceId)
 - 목적: 사용자가 오류 화면의 ID를 알려 주면 그 요청의 로그를 바로 찾는다. 분산 추적(Micrometer Tracing·OpenTelemetry)은 쓰지 않는다(호출할 다른 서비스가 없고, 서블릿 필터 + MDC면 의존성 추가가 없다).
@@ -174,10 +167,10 @@
   |---|---|---|
   | caddy | `${HTTP_PORT:-80}`, `${HTTPS_PORT:-443}`(tcp·udp) | 외부에 여는 유일한 포트. 80은 https로 308 리다이렉트, 443/udp는 HTTP/3 |
   | app | 관리 포트만 `127.0.0.1:${MANAGEMENT_HOST_PORT:-8081}` | `127.0.0.1:` 접두사는 파일에 고정해 변수로 바꿀 수 없다("Actuator(관리 포트)"). 8080은 publish하지 않는다 |
-  | mariadb, redis | 없음 | 같은 네트워크의 app만 접속 |
+  | mariadb, redis | `127.0.0.1:${MARIADB_HOST_PORT:-3306}`, `127.0.0.1:${REDIS_HOST_PORT:-6379}` | 같은 서버의 모니터링용("모니터링(TerseWatch)"). app은 Docker 네트워크로 접속한다. 관리 포트처럼 `127.0.0.1:` 접두사를 지우지 않는다 |
 
   - 네트워크는 기본 네트워크 하나다(Caddy도 MariaDB·Redis에 닿는다). 나누면 범위가 줄지만 이 규모에서는 단순함을 택했다.
-- 볼륨: `mariadb-data`, `redis-data`(Redis 기본 RDB 스냅샷), `uploads`(`/app/uploads/images`, 이름 있는 볼륨이라 이미지의 소유권 10001을 처음에 복사한다), `caddy-data`(인증서·ACME 계정. 지우면 재발급되므로 발급 횟수 한도에 주의), `caddy-config`.
+- 볼륨: `mariadb-data`, `redis-data`(Redis 기본 RDB 스냅샷), `app-logs`(로그 파일을 켜지 않았을 때 붙는 빈 볼륨), `uploads`(`/app/uploads/images`, 이름 있는 볼륨이라 이미지의 소유권 10001을 처음에 복사한다), `caddy-data`(인증서·ACME 계정. 지우면 재발급되므로 발급 횟수 한도에 주의), `caddy-config`.
   - Redis는 RDB만 쓴다. 비정상 종료 시 마지막 스냅샷 뒤의 Refresh Token 등은 사라진다(재로그인). 정상 종료(`docker stop`)는 종료 때 스냅샷을 저장한다.
 - 헬스 체크:
   - app: `curl -fsS http://127.0.0.1:8081/actuator/health/liveness`(전체 health가 아니라 liveness, 이유는 "Actuator(관리 포트)").
@@ -206,7 +199,7 @@
   ```bash
   docker build -t ghcr.io/devterse/terselog:local .
   # 임시 env 파일(저장소 밖): 견본을 복사해 TERSELOG_TAG=local, API_DOMAIN=localhost(Caddy 내부 CA로 HTTPS),
-  #   HTTP_PORT=18080, HTTPS_PORT=18443, MANAGEMENT_HOST_PORT=18081, 비밀값 생성, 메일은 가짜 키
+  #   HTTP_PORT=18080, HTTPS_PORT=18443, MANAGEMENT_HOST_PORT=18081, MARIADB_HOST_PORT=13306, REDIS_HOST_PORT=16379, 비밀값 생성, 메일은 가짜 키
   docker compose -p terselog-prodtest --env-file <임시 env> -f deploy/compose.prod.yml up -d
   curl -sk https://localhost:18443/api/v1/boards                    # 200
   curl -s http://127.0.0.1:18081/actuator/health/liveness           # 200
@@ -215,13 +208,31 @@
   - 로컬은 HTTPS 포트가 443이 아니라 80 → https 리다이렉트가 `https://localhost/`(443)로 간다(서버에서는 문제없음).
 - 한계(미확인): 서버에서 Caddy가 실제 클라이언트 IP를 보는지(특히 IPv6, "프록시와 실제 IP"), Resend 실제 발송(위 "메일")은 배포 때 확인한다.
 
+## 모니터링(TerseWatch)
+같은 서버에서 systemd로 도는 [TerseWatch](https://github.com/Devterse/TerseWatch)가 운영 compose를 밖에서 읽는다. 설치 순서는 `docs/deploy.md` "11. 모니터링 붙이기"이고, 설정은 TerseWatch의 `config.example.yaml`이 이 compose에 맞춰져 있다. 아래 이름·포트·경로를 바꾸면 그 파일도 함께 고친다.
+
+| 읽는 것 | 연결 | 이 저장소에서 정하는 것 |
+|---|---|---|
+| 앱 상태·지표 | `127.0.0.1:8081/actuator` | "Actuator(관리 포트)" |
+| MariaDB | `127.0.0.1:3306`, 계정 `tersewatch`@`%` | TerseWatch의 `deploy/mysql-readonly.sql`로 만든다(`PROCESS`와 `performance_schema` 조회뿐, 서비스 테이블 권한 없음. 다만 `PROCESS`는 실행 중인 SQL 원문을 볼 수 있다). Docker를 거친 접속은 서버에 `172.x.0.1`로 보여 `@127.0.0.1` 계정은 거부된다 |
+| Redis | `127.0.0.1:6379`, 계정 `tersewatch` | `TERSEWATCH_REDIS_PASSWORD`가 있으면 compose가 읽기 전용 계정을 만든다. 비면 만들지 않는다 |
+| 로그의 `ERROR` | 서버 폴더의 `app.log` | `APP_LOG_DIR`(아래) |
+| 컨테이너 | 읽기 전용 socket proxy `127.0.0.1:2375` | 컨테이너 이름 `terselog-prod-<서비스>-1` |
+
+- Redis 계정을 `redis-server --user` 인자로 주는 이유: 설정 파일 없이 띄우므로 `ACL SETUSER`로 만든 계정은 재시작 때 사라지고 `ACL SAVE`·`CONFIG REWRITE`도 실패한다. 명령 목록은 TerseWatch의 `deploy/redis-acl.txt`와 같다.
+- `APP_LOG_DIR`(서버의 절대 경로): 있으면 콘솔 로그와 함께 그 폴더에 `app.log`를 남긴다. Docker의 json 로그는 root만 읽을 수 있어 모니터링 계정에 줄 수 없다. 비면 파일을 만들지 않는다.
+  - 폴더 소유자는 앱 사용자(UID 10001), 그룹은 `tersewatch`, 권한은 2750이다. 없는 폴더를 적으면 Docker가 root 소유로 만들어 로그 파일이 생기지 않는다(확인: 앱은 정상 기동하고 콘솔 로그도 남으며, 시작 로그에 `openFile(/app/logs/app.log,true) call failed`가 찍힌다).
+  - 회전은 Boot 기본(10MB마다, 7일)에 합계 200MB 상한을 더했다. 내용은 콘솔 로그와 같아 "로그" 규칙(개인정보·비밀값 없음)이 그대로 적용된다.
+- 개인정보: 장애 때 저장하는 증거에 실행 중이던 SQL이 들어가고 `/incident` 답장으로 텔레그램에 갈 수 있다. SQL에 이메일 같은 값이 있을 수 있으므로 알림 대화방은 운영자만 있는 곳으로 한다.
+- Redis는 `maxmemory`가 없어 TerseWatch가 사용률을 계산하지 못한다. 대신 컨테이너 메모리 제한 대비 사용률(`docker.mem_percent`)을 본다.
+
 ## 백업·복원
 사용법은 `docs/deploy.md` "백업"이다. 스크립트는 서버의 `deploy/`에서 운영 compose 그대로(프로젝트 `terselog-prod`) 동작한다.
 - `deploy/backup.sh`: `mariadb-dump --single-transaction`(InnoDB라 쓰기를 막지 않는다)과 `uploads` 볼륨 tar를 `$BACKUP_DIR/<UTC 시각>/`에 만든다. DB를 먼저 받는다(반대면 그 사이 올라온 이미지가 글에만 있을 수 있다). 임시 이름으로 만들고 덤프 마지막 줄 `Dump completed`와 tar를 확인한 뒤 이름을 바꾸며, 성공했을 때만 `KEEP_DAYS`(기본 7)가 지난 것을 지운다.
 - `deploy/restore.sh`: 백업이 온전한지 먼저 확인하고 app을 멈춘 뒤 DB를 다시 만들고 이미지를 바꾼다. 이어서 Redis를 비운다(`FLUSHALL`).
   - Redis를 비우는 이유: 백업 뒤에 가입한 회원의 id는 복원 뒤 새 회원이 다시 받을 수 있다. 남은 Refresh Token(`userId:tokenVersion`)이 그 새 회원의 것으로 통과할 수 있다.
   - 한계: 이미 발급된 Access Token은 만료(`app.jwt.access-ttl`)까지 같은 문제가 남는다. 그래서 `docs/deploy.md`는 복원 **전에** `.env.prod`의 `JWT_SECRET`을 바꾸게 한다(`restore.sh`가 마지막에 app을 새 값으로 다시 만들므로 옛 토큰이 통하는 틈이 없다).
-- 백업하지 않는 것: Redis(로그인·일회용 토큰·횟수 제한·반영 전 조회수), 인증서(Caddy가 다시 받는다), `.env.prod`(비밀값이라 따로 보관).
+- 백업하지 않는 것: Redis(로그인·일회용 토큰·횟수 제한·반영 전 조회수), 인증서(Caddy가 다시 받는다), 모니터링용 DB 계정(`docs/deploy.md` 11단계에서 다시 만든다), `.env.prod`(비밀값이라 따로 보관).
 - 한계: 이미지를 매번 통째로 담으므로 이미지가 많아지면 디스크를 (이미지 크기 × 보관 일수)만큼 쓴다. 서버 밖으로 보내는 것은 아직 수동이다.
 
 ## 이미지 배포(CD)

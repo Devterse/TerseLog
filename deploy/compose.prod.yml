@@ -1,6 +1,6 @@
 # 운영 compose(docs/environment.md "운영 compose"). 서버의 이 폴더에서 실행한다(--env-file은 항상 붙인다):
 #   docker compose --env-file .env.prod -f compose.prod.yml up -d
-# 외부에는 Caddy의 80/443만 연다. 앱(8080)·MariaDB·Redis는 publish하지 않고, 관리 포트(8081)는 호스트 127.0.0.1에만 연다.
+# 외부에는 Caddy의 80/443만 연다. 앱(8080)은 publish하지 않고, 관리 포트(8081)와 MariaDB·Redis는 같은 서버의 모니터링(TerseWatch)용으로 호스트 127.0.0.1에만 연다.
 name: terselog-prod   # 볼륨 이름 고정(없으면 폴더 이름이 프로젝트 이름이 되어 폴더를 바꾸면 데이터가 안 보인다)
 
 x-logging: &default-logging   # 로그 회전(Docker 기본 json-file은 무제한으로 쌓인다)
@@ -35,15 +35,27 @@ services:
         limits:
           memory: "${MARIADB_MEM_LIMIT:-512m}"
     logging: *default-logging
-    # ports 없음(같은 네트워크의 app만 접속)
+    ports:
+      # 모니터링용, 호스트 루프백에만. Docker publish는 ufw를 우회하므로 127.0.0.1: 접두사를 지우지 않는다
+      - "127.0.0.1:${MARIADB_HOST_PORT:-3306}:3306"
 
   redis:
     image: redis:7
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}   # 서버 비밀번호이자 헬스 체크 redis-cli의 인증값(명령행 인자로 넘기지 않는다)
+      TERSEWATCH_REDIS_PASSWORD: ${TERSEWATCH_REDIS_PASSWORD:-}   # 모니터링용 읽기 전용 계정(선택). 비면 계정을 만들지 않는다
     # $$ = compose 보간을 피해 컨테이너 셸이 펼친다. redis-server는 프로세스 제목을 바꿔 ps에 비밀번호가 보이지 않는다
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\""]
+    # tersewatch 계정의 명령 목록은 TerseWatch deploy/redis-acl.txt와 같다. ACL SETUSER로 만들면 재시작 때 사라져 실행 인자로 준다
+    command:
+      - sh
+      - -c
+      - |
+        set -- --requirepass "$$REDISCLI_AUTH"
+        if [ -n "$$TERSEWATCH_REDIS_PASSWORD" ]; then
+          set -- "$$@" --user tersewatch on ">$$TERSEWATCH_REDIS_PASSWORD" resetchannels '%R~*' -@all +ping +info '+slowlog|get' '+slowlog|len' +scan +pttl +select +hello +auth
+        fi
+        exec redis-server "$$@"
     volumes:
       - redis-data:/data   # 기본 RDB 스냅샷(save 3600 1 300 100 60 10000)
     healthcheck:
@@ -57,7 +69,8 @@ services:
         limits:
           memory: "${REDIS_MEM_LIMIT:-256m}"
     logging: *default-logging
-    # ports 없음
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"   # 모니터링용, 호스트 루프백에만(위 mariadb와 같다)
 
   app:
     # build는 두지 않는다(서버에는 소스가 없다). 로컬 검증은 이 이름으로 빌드한 이미지를 쓴다(docs/environment.md)
@@ -102,8 +115,12 @@ services:
       ADMIN_NICKNAME: ${ADMIN_NICKNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
+      # 로그 파일(선택, 모니터링용). APP_LOG_DIR이 비면 파일을 만들지 않고 콘솔 로그만 쓴다(docs/environment.md "모니터링(TerseWatch)")
+      LOGGING_FILE_NAME: ${APP_LOG_DIR:+/app/logs/app.log}
+      LOGGING_LOGBACK_ROLLINGPOLICY_TOTALSIZECAP: 200MB   # 회전된 파일의 합계 상한(기본은 무제한)
     volumes:
       - uploads:/app/uploads/images   # 이름 있는 볼륨은 이미지의 소유권(10001)을 처음에 복사한다
+      - ${APP_LOG_DIR:-app-logs}:/app/logs   # APP_LOG_DIR이 비면 쓰지 않는 빈 볼륨이 붙는다
     ports:
       # 관리 포트만, 호스트 루프백에만. Docker publish는 ufw를 우회하므로 127.0.0.1: 접두사를 지우지 않는다. 8080은 publish하지 않는다
       - "127.0.0.1:${MANAGEMENT_HOST_PORT:-8081}:8081"
@@ -144,5 +161,6 @@ volumes:
   mariadb-data:
   redis-data:
   uploads:
+  app-logs:
   caddy-data:
   caddy-config:
