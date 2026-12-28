@@ -58,7 +58,7 @@ write_env() {
   (umask 077; {
     # 견본의 값이 있는 줄을 그대로 쓰고, 뒤에서 확인용 값으로 덮는다(같은 이름은 마지막 값이 쓰인다)
     grep -E '^[A-Z_]+=.+' "$ROOT/deploy/.env.prod.example"
-    printf '%s\n' TERSELOG_TAG=verify API_DOMAIN=api.terselog.localhost HTTP_PORT=18080 HTTPS_PORT=18443 MANAGEMENT_HOST_PORT=18081 \
+    printf '%s\n' TERSELOG_TAG=verify API_DOMAIN=api.terselog.localhost HTTP_PORT=18080 HTTPS_PORT=18443 MANAGEMENT_HOST_PORT=18081 MARIADB_HOST_PORT=13306 REDIS_HOST_PORT=16379 \
       "MARIADB_PASSWORD=$(openssl rand -hex 32)" "MARIADB_ROOT_PASSWORD=$(openssl rand -hex 32)" "REDIS_PASSWORD=$(openssl rand -hex 32)" \
       "JWT_SECRET=$(openssl rand -base64 48)" "APP_CORS_ALLOWED_ORIGIN_PATTERNS=$BLOG" "APP_IMAGE_PUBLIC_BASE_URL=$API" \
       SPRING_MAIL_HOST=mailpit SPRING_MAIL_PORT=1025 "SPRING_MAIL_PASSWORD=$mail" \
