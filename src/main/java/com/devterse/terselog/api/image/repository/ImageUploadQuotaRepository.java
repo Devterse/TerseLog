@@ -20,9 +20,6 @@ import java.util.List;
 @Repository
 public class ImageUploadQuotaRepository {
 
-    public static final String DAILY_MAX_COUNT_KEY = "app.image.daily-max-count";
-    public static final String DAILY_MAX_BYTES_KEY = "app.image.daily-max-bytes";
-    public static final String QUOTA_WINDOW_KEY = "app.image.quota-window";
     private static final String KEY_PREFIX = "image:upload:";
     private static final String FIELD_COUNT = "count";
     private static final String FIELD_BYTES = "bytes";
@@ -59,9 +56,9 @@ public class ImageUploadQuotaRepository {
     private final Duration window;
 
     public ImageUploadQuotaRepository(StringRedisTemplate redisTemplate,
-                                      @Value("${" + DAILY_MAX_COUNT_KEY + "}") long maxCount,
-                                      @Value("${" + DAILY_MAX_BYTES_KEY + "}") DataSize maxBytes,
-                                      @Value("${" + QUOTA_WINDOW_KEY + "}") Duration window) {
+                                      @Value("${app.image.daily-max-count}") long maxCount,
+                                      @Value("${app.image.daily-max-bytes}") DataSize maxBytes,
+                                      @Value("${app.image.quota-window}") Duration window) {
         this.redisTemplate = redisTemplate;
         this.maxCount = maxCount;
         this.maxBytes = maxBytes.toBytes();

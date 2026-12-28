@@ -4,6 +4,7 @@ import com.devterse.terselog.api.common.security.SecurityCode;
 import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.image.constants.ImageCode;
+import com.devterse.terselog.api.image.constants.ImageType;
 import com.devterse.terselog.api.image.dto.response.ImageResponse;
 import com.devterse.terselog.api.image.entity.Image;
 import com.devterse.terselog.api.image.exception.ImageException;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -432,6 +435,17 @@ class ImageServiceTest {
                     .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
         }
         verifyNoInteractions(imageRepository, storage);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ImageType.class)
+    @DisplayName("업로드할 수 있는 모든 형식의 저장 이름은 삭제에서도 형식 검사를 통과한다")
+    void delete_acceptsEveryStoredExtension(ImageType type) {
+        String name = NAME.replace(".png", "." + type.getExtension());
+
+        assertThatThrownBy(() -> imageService.delete(name))
+                .satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
+        verify(imageRepository).findByStoredName(name);
     }
 
     @Test

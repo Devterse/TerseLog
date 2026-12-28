@@ -28,7 +28,6 @@ import java.util.List;
 @Repository
 public class PostViewRepository {
 
-    public static final String VIEW_DEDUP_TTL_KEY = "app.post.view-dedup-ttl";
     private static final String KEY_PREFIX = "post:view:";
     private static final String PENDING_PREFIX = KEY_PREFIX + "pending:";
     private static final String DIRTY_KEY = KEY_PREFIX + "dirty";
@@ -79,7 +78,7 @@ public class PostViewRepository {
     private final Duration ttl;
 
     public PostViewRepository(StringRedisTemplate redisTemplate,
-                              @Value("${" + VIEW_DEDUP_TTL_KEY + "}") Duration ttl) {
+                              @Value("${app.post.view-dedup-ttl}") Duration ttl) {
         this.redisTemplate = redisTemplate;
         this.ttl = ttl;
     }
