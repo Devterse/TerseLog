@@ -13,6 +13,7 @@ import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.event.PostDeletingEvent;
 import com.devterse.terselog.api.post.exception.PostException;
+import com.devterse.terselog.api.post.repository.PostDraftRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
@@ -33,6 +34,7 @@ public class PostService {
     private static final String VIEWER_IP_PREFIX = "ip:";
 
     private final PostRepository postRepository;
+    private final PostDraftRepository postDraftRepository;
     private final BoardRepository boardRepository;
     private final UserRepository userRepository;
     private final PostViewRepository postViewRepository;
@@ -75,7 +77,12 @@ public class PostService {
         return transaction.execute(status -> {
             User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
             Board board = findWritableBoard(boardId);
-            return postRepository.save(postCreate.toEntity(user, board)).getId();
+            Long postId = postRepository.save(postCreate.toEntity(user, board)).getId();
+            // 등록과 임시저장 삭제를 함께 커밋한다: 등록이 실패하면 쓰던 글이 남는다
+            if (postCreate.getDraftId() != null) {
+                postDraftRepository.deleteMine(postCreate.getDraftId(), userId);
+            }
+            return postId;
         });
     }
 

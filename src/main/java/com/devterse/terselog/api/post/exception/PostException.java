@@ -29,4 +29,14 @@ public class PostException extends CustomException {
     public static PostException createRateLimited() {
         return new PostException(POST_CREATE_RATE_LIMITED);
     }
+
+    // 없거나 남의 임시저장
+    public static PostException draftNotFound() {
+        return new PostException(POST_DRAFT_NOT_FOUND);
+    }
+
+    // 회원 한 명의 임시저장 개수 한도(PostDraft.MAX_PER_USER) 초과
+    public static PostException draftLimitExceeded() {
+        return new PostException(POST_DRAFT_LIMIT_EXCEEDED);
+    }
 }

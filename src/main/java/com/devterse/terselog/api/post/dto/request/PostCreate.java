@@ -20,12 +20,16 @@ public class PostCreate {
     @Size(max = Post.CONTENT_MAX_LENGTH, message = "내용은 {max}자 이하로 입력해주세요.")
     private final String content;
 
+    // 이어 쓰던 임시저장(선택). 글을 등록하면서 함께 지운다. 본인 것이 아니거나 이미 없으면 무시한다
+    private final Long draftId;
+
     @Builder
-    public PostCreate(String title, String content) {
+    public PostCreate(String title, String content, Long draftId) {
         // 앞뒤 공백만 있는 제목을 막고 목록에서 제목이 공백으로 밀리지 않게 검증 전에 앞뒤 공백을 지운다.
         // 본문은 들여쓰기·줄바꿈이 의미가 있을 수 있어 그대로 둔다
         this.title = TextUtil.strip(title);
         this.content = content;
+        this.draftId = draftId;
     }
 
     public Post toEntity(User user, Board board) {

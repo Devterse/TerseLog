@@ -53,6 +53,18 @@
 - 서비스가 **트랜잭션 밖에서 먼저** `check(userId)`를 부르고, DB 작업(게시판 확인·게시글 락·저장)만 `TransactionOperations`로 감싼다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게, `CLAUDE.md` "Redis 장애 정책"). 댓글 등록은 콜백의 첫 줄이 게시글 행 락(`lockById`)이다. 초과 시 429(`p013`·`c010`). 실패한 등록(없는 게시판 등)도 센다.
 - Redis 오류 시에는 허용한다(fail-open). 새 등록 API에 제한이 필요하면 같은 방식으로 도메인 래퍼를 둔다.
 
+## 임시저장
+- 쓰는 중인 **새 글**을 서버에 저장해 두고 이어 쓴다(`PostDraft`, `tb_post_draft`, `V16__post_draft.sql`). 공개된 글의 수정 내용은 임시저장하지 않는다.
+- API는 `/api/v1/drafts`(`PostDraftController`, 모두 로그인): 목록 `GET`, 등록 `POST`(201 + id), 조회·수정·삭제 `GET·PUT·DELETE /{draftId}`.
+- 본인 것만 다룬다. 남의 것은 ADMIN이라도 없는 것과 같이 404(`p018`)다.
+- 제목·본문은 빈 문자열이어도 되지만 필드는 필수다(빠지면 400). 길이 한도는 게시글과 같다. `boardId`는 고르지 않았으면 null이고(PUT에서 생략해도 null로 저장), 없는 게시판이면 404(`b003`)다. 글쓰기 권한은 저장할 때가 아니라 게시할 때 확인한다.
+- 회원마다 `PostDraft.MAX_PER_USER`(50)개까지이고 넘으면 409(`p019`)다(있던 것의 수정은 된다). 개수 확인과 저장 사이를 잠그지 않아 동시에 등록하면 조금 넘을 수 있다.
+- 목록은 최근에 저장한 순서로 모두 준다(한도가 있어 페이지를 나누지 않는다. 인덱스 `idx_post_draft_user_updated`). 본문 대신 게시글과 같은 규칙의 미리보기를 준다.
+- **게시**: 글 등록(`POST /boards/{boardId}/posts`)에 `draftId`를 함께 보내면 같은 트랜잭션에서 그 임시저장을 지운다. 등록이 실패하면 남는다. 본인 것이 아니거나 이미 없는 `draftId`는 무시하고 글만 등록한다.
+- 같은 임시저장을 두 곳에서 고치면 나중에 저장한 것이 남는다(버전을 비교하지 않는다).
+- 게시판을 지우면 그 게시판의 임시저장은 게시판 없이 남는다(FK `ON DELETE SET NULL`. 남의 임시저장이 게시판 삭제를 막지 않게).
+- 탈퇴하면 `PostDraftService.onUserWithdrawn`이 모두 지운다. 임시저장 본문에 있는 이미지는 고아 정리에서 지우지 않는다(`docs/image.md`).
+
 ## 게시글 삭제
 - 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
 - 순서: 댓글 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).

@@ -83,6 +83,7 @@ public class ImageService {
 
     /**
      * 이미지 삭제(올린 본인 또는 ADMIN). 게시글 본문에서 쓰는 이미지는 409로 막는다(글의 이미지가 깨지지 않게).
+     * 임시저장은 막지 않는다: 자동 저장 때문에 방금 올린 이미지를 글쓰기 화면에서 지울 수 없게 된다.
      * 파일을 먼저 지우고 기록을 지운다: 기록 삭제가 실패해도 다시 요청하면 끝난다(파일 삭제는 멱등).
      * 업로드 한도는 되돌리지 않는다(올렸다 지우기를 반복해 한도를 우회하지 못하게).
      */
@@ -91,7 +92,7 @@ public class ImageService {
         if (!SecurityUtil.isOwnerOrAdmin(image.getUserId())) {
             throw CustomException.of(SecurityCode.ACCESS_DENIED);
         }
-        if (referenceChecker.isReferenced(image.getStoredName())) {
+        if (referenceChecker.isUsedInPost(image.getStoredName())) {
             throw ImageException.inUse();
         }
         try {

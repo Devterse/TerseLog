@@ -13,6 +13,7 @@ import com.devterse.terselog.api.post.dto.request.PostSearch;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.exception.PostException;
+import com.devterse.terselog.api.post.repository.PostDraftRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.constants.Role;
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.verify;
 class PostServiceTest {
 
     @Mock PostRepository postRepository;
+    @Mock PostDraftRepository postDraftRepository;
     @Mock BoardRepository boardRepository;
     @Mock UserRepository userRepository;
     @Mock PostViewRepository postViewRepository;

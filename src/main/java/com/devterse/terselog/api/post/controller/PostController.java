@@ -48,7 +48,7 @@ public class PostController {
     }
 
     @PostMapping("/boards/{boardId}/posts")
-    @Operation(summary = "게시글 등록", description = "본문은 마크다운 원문이다(서버는 HTML을 거르지 않으며, 화면에 그릴 때 프론트가 거른다). data는 새 게시글 id.")
+    @Operation(summary = "게시글 등록", description = "본문은 마크다운 원문이다(서버는 HTML을 거르지 않으며, 화면에 그릴 때 프론트가 거른다). draftId(선택)를 주면 그 임시저장을 함께 지운다. data는 새 게시글 id.")
     public ResponseEntity<ResponseDto<Long>> save(@PathVariable Long boardId, @Valid @RequestBody PostCreate postCreate) {
         Long postId = postService.save(boardId, postCreate);
         return ResponseDto.of(POST_CREATED, postId).toResponseEntity();
