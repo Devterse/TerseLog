@@ -51,6 +51,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PostServiceTest {
@@ -287,6 +288,27 @@ class PostServiceTest {
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
         verify(postViewRepository, never()).recordView(any(), any());
         verify(postRepository, never()).addViewCount(any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("조회수를 올리지 않는 조회는 DB 값을 그대로 주고 조회 기록(Redis)을 남기지 않는다")
+    void getWithoutView_doesNotRecordView() {
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+
+        var response = postService.getWithoutView(100L);
+
+        assertThat(response.getViewCnt()).isEqualTo(5);
+        verifyNoInteractions(postViewRepository);
+    }
+
+    @Test
+    @DisplayName("조회수를 올리지 않는 조회도 없는 게시글이면 POST_NOT_FOUND다")
+    void getWithoutView_notFound() {
+        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> postService.getWithoutView(999L))
+                .isInstanceOfSatisfying(PostException.class,
+                        e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
     }
 
     private Board adminBoard() {

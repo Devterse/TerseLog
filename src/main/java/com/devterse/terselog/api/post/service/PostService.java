@@ -68,6 +68,12 @@ public class PostService {
         return detail.withViewCnt((int) Math.min(Integer.MAX_VALUE, detail.getViewCnt() + pending));
     }
 
+    // 조회수를 올리지 않는 조회(공유 미리보기를 만드는 화면 서버용). 사람이 본 것이 아니므로 조회 기록도 남기지 않는다
+    @Transactional(readOnly = true)
+    public PostResponse getWithoutView(Long postId) {
+        return postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
+    }
+
     // 횟수 제한(Redis)은 트랜잭션 밖에서 먼저 센다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). DB 작업만 트랜잭션으로 감싼다
     public Long save(Long boardId, PostCreate postCreate) {
         Long userId = SecurityUtil.getLoginUserId();
