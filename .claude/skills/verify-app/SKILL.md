@@ -56,7 +56,7 @@ $S/stack.sh down           # 정리(확인용 볼륨까지 삭제)
    - 순서: 두 번 누르거나, 뒤로 가거나, 다른 탭에서 먼저 바꾸면?
    - 동시: 두 사람이 같은 순간에 하면 개수와 상태가 맞나?
    - 권한: 비로그인·다른 회원·권한을 막 잃은 관리자가 직접 부르면?
-   - 고장: 처리 중에 Redis·DB·메일이 죽으면? `CLAUDE.md` "Redis 장애 정책" 표대로인가?
+   - 고장: 처리 중에 Redis·DB·메일이 죽으면? `docs/rules/data.md` "Redis 장애 정책" 표대로인가?
 3. `lib.js`를 불러 쓰는 임시 스크립트를 `$WORK`에 만들어 돌린다(예: `const { call, makeUser } = require('<저장소>/.claude/skills/verify-app/scripts/lib')`).
 4. 앞으로도 계속 확인할 가치가 있는 항목이면 스크립트에 넣자고 **제안**한다.
 
