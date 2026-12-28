@@ -315,16 +315,21 @@ sudo install -m 0755 tersewatch /usr/local/bin/tersewatch
 sudo install -d -m 0750 -o root -g tersewatch /etc/tersewatch
 sudo install -d -m 0750 -o tersewatch -g tersewatch /var/lib/tersewatch
 sudo install -d -m 2750 -o 10001 -g tersewatch /var/log/terselog
-sudo install -m 0640 -o root -g tersewatch config.example.yaml /etc/tersewatch/config.yaml
-sudo install -m 0600 deploy/tersewatch.env.example /etc/tersewatch/tersewatch.env
+sudo test -e /etc/tersewatch/config.yaml || sudo install -m 0640 -o root -g tersewatch config.example.yaml /etc/tersewatch/config.yaml
+sudo test -e /etc/tersewatch/tersewatch.env || sudo install -m 0600 deploy/tersewatch.env.example /etc/tersewatch/tersewatch.env
 sudo install -m 0644 deploy/tersewatch.service /etc/systemd/system/
 ```
+
+나중에 TerseWatch를 새 버전으로 바꿀 때는 1)과 2)를 다시 한 뒤 `sudo systemctl daemon-reload && sudo systemctl restart tersewatch`를 실행합니다. 이미 채워 둔 설정 파일은 그대로 남고, `useradd`가 이미 있다고 하는 것은 정상입니다.
 
 **3) TerseLog 쪽 켜기**: Redis와 앱이 한 번 다시 시작하므로 1분쯤 느려질 수 있습니다. 로그 폴더는 반드시 2)에서 만든 뒤에 적으세요. 폴더 주인이 10001이 아니면 앱은 켜져도 로그 파일이 생기지 않습니다.
 
 ```bash
 cd ~/TerseLog/deploy
-sed -i "s|^TERSEWATCH_REDIS_PASSWORD=$|TERSEWATCH_REDIS_PASSWORD=$(openssl rand -hex 32)|; s|^APP_LOG_DIR=$|APP_LOG_DIR=/var/log/terselog|" .env.prod
+sed -i -f - .env.prod <<EOF
+s|^TERSEWATCH_REDIS_PASSWORD=$|TERSEWATCH_REDIS_PASSWORD=$(openssl rand -hex 32)|
+s|^APP_LOG_DIR=$|APP_LOG_DIR=/var/log/terselog|
+EOF
 grep -cE '^(TERSEWATCH_REDIS_PASSWORD|APP_LOG_DIR)=.+' .env.prod   # 2가 나와야 합니다
 dc up -d --wait
 ```
@@ -337,14 +342,16 @@ dc up -d --wait
 cd ~/TerseLog/deploy
 DBPW=$(openssl rand -hex 32)
 REDISPW=$(grep '^TERSEWATCH_REDIS_PASSWORD=' .env.prod | cut -d= -f2)
-{ echo "DROP USER IF EXISTS 'tersewatch'@'%';"; sed "s/CHANGE_ME/$DBPW/" ~/tersewatch-files/deploy/mysql-readonly.sql; } \
+SQL=$(cat ~/tersewatch-files/deploy/mysql-readonly.sql)
+[ -n "$SQL" ] && echo "DROP USER IF EXISTS 'tersewatch'@'%';
+${SQL//CHANGE_ME/$DBPW}" \
   | dc exec -T mariadb sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -uroot' \
   && sudo sed -i -f - /etc/tersewatch/tersewatch.env <<EOF && echo "계정 준비 완료"
 s|^MAIN_DB_DSN=.*|MAIN_DB_DSN=tersewatch:$DBPW@tcp(127.0.0.1:3306)/|
 s|^CACHE_REDIS_USERNAME=.*|CACHE_REDIS_USERNAME=tersewatch|
 s|^CACHE_REDIS_PASSWORD=.*|CACHE_REDIS_PASSWORD=$REDISPW|
 EOF
-unset DBPW REDISPW
+unset DBPW REDISPW SQL
 ```
 
 `계정 준비 완료`가 나오면 됩니다.
