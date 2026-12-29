@@ -16,9 +16,9 @@ import com.devterse.terselog.api.auth.oauth.OAuthProperties;
 import com.devterse.terselog.api.auth.repository.OAuthStateRepository;
 import com.devterse.terselog.api.auth.repository.OAuthStateRepository.IssuedState;
 import com.devterse.terselog.api.auth.repository.OAuthStateRepository.OAuthState;
-import com.devterse.terselog.api.auth.repository.OneTimeTokens;
 import com.devterse.terselog.api.auth.repository.SocialAccountRepository;
 import com.devterse.terselog.api.auth.security.CookieUtil;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.common.constant.ResponseCode;
 import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
@@ -138,7 +138,7 @@ public class OAuthService {
         User user = userRepository.findAllByIdForUpdate(userId.stream().toList()).stream()
                 .filter(found -> !found.isDeleted()).findFirst()
                 .orElseThrow(() -> CustomException.of(ResponseCode.DATA_CONFLICT));
-        if (!OneTimeTokens.isSameEmail(profile.verifiedEmail(), user.getEmail())) {
+        if (!TokenHashUtil.isSameEmail(profile.verifiedEmail(), user.getEmail())) {
             throw UserException.emailDuplicate();   // DB가 악센트를 무시하고 찾은 다른 주소다. 연결하지 않고, 유니크 제약 때문에 가입도 할 수 없다
         }
         if (!user.isEmailVerified()) {

@@ -3,9 +3,9 @@ package com.devterse.terselog.api.auth.service;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
-import com.devterse.terselog.api.auth.repository.OneTimeTokens;
-import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
-import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository.ResetTokenOwner;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository.MailTokenOwner;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +35,7 @@ public class PasswordResetService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final PasswordResetTokenRepository tokenRepository;
+    private final MailTokenRepository tokenRepository;
     private final AuthMailer mailer;
     private final PasswordResetProperties properties;
     private final MailRequestRateLimiter mailRequestRateLimiter;
@@ -56,7 +56,7 @@ public class PasswordResetService {
             throw AuthException.passwordResetRateLimited();
         }
         userRepository.findByEmailAndDeletedFalse(email.strip())
-                .filter(user -> OneTimeTokens.isSameEmail(email, user.getEmail()))   // DB가 악센트를 무시하고 찾은 다른 주소에는 보내지 않는다
+                .filter(user -> TokenHashUtil.isSameEmail(email, user.getEmail()))   // DB가 악센트를 무시하고 찾은 다른 주소에는 보내지 않는다
                 .ifPresent(this::issueAndSend);
     }
 
@@ -67,7 +67,7 @@ public class PasswordResetService {
     private void issueAndSend(User user) {
         String token;
         try {
-            token = tokenRepository.issue(user.getId(), user.getTokenVersion(), user.getEmail(), properties.tokenTtl());
+            token = tokenRepository.issuePasswordReset(user.getId(), user.getTokenVersion(), user.getEmail(), properties.tokenTtl());
         } catch (DataAccessException e) {
             log.warn("비밀번호 재설정 토큰 발급 실패로 메일을 보내지 않음: userId={}, 원인={}", user.getId(), e.getClass().getName(), e);
             return;
@@ -77,7 +77,7 @@ public class PasswordResetService {
 
     // 토큰 소비(Redis)와 bcrypt 해시는 트랜잭션 밖에서 먼저 하고, 회원 확인·변경과 커밋 후 작업 등록만 트랜잭션으로 감싼다
     public void confirm(PasswordResetConfirm request) {
-        ResetTokenOwner owner = tokenRepository.consume(request.getToken()).orElseThrow(AuthException::passwordResetTokenInvalid);
+        MailTokenOwner owner = tokenRepository.consumePasswordReset(request.getToken()).orElseThrow(AuthException::passwordResetTokenInvalid);
         String encodedPassword = passwordEncoder.encode(request.getNewPassword());
         transaction.executeWithoutResult(status -> {
             User user = userRepository.findByIdAndDeletedFalse(owner.userId()).orElseThrow(AuthException::passwordResetTokenInvalid);

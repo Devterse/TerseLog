@@ -8,14 +8,17 @@ import com.devterse.terselog.api.comment.entity.Comment;
 import com.devterse.terselog.api.comment.exception.CommentException;
 import com.devterse.terselog.api.comment.repository.CommentRepository;
 import com.devterse.terselog.api.post.entity.Post;
+import com.devterse.terselog.api.post.event.PostDeletingEvent;
 import com.devterse.terselog.api.post.exception.PostException;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -135,6 +138,19 @@ public class CommentService {
         }
 
         postRepository.decrementCommentCount(postId, 1);   //댓글 수는 삭제되지 않은 댓글 수. 변경을 flush한 뒤 원자적으로 감소
+    }
+
+    /**
+     * 게시글을 지우기 전에 그 게시글의 댓글을 벌크 삭제한다(대댓글 → 부모 댓글 순서, FK 제약).
+     * 게시글 삭제 트랜잭션 안에서 동기로 실행한다(MANDATORY: 트랜잭션 밖 호출은 실패). 게시글 행 락은 발행한 쪽이 이미 잡았다.
+     * 댓글을 건별로 로드·삭제하지 않고, 벌크 삭제 전에 댓글 엔티티를 영속성 컨텍스트에 올리지 않는다
+     * (올려 두면 삭제된 게시글을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 날 수 있다).
+     */
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onPostDeleting(PostDeletingEvent event) {
+        commentRepository.deleteRepliesByPostId(event.postId());
+        commentRepository.deleteAllByPostId(event.postId());
     }
 
     //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다.

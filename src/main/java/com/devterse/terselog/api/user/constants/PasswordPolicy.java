@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * 평문 비밀번호 규칙. 길이(문자 수)는 MIN~MAX_LENGTH, 바이트 수는 MAX_BYTES(UTF-8 기준) 이하다.
  * bcrypt는 72바이트까지만 해시에 반영하므로 문자 수 제한만으로는 부족하다(예: 한글 1자 = 3바이트).
- * 가입·변경은 {@code @BcryptMaxBytes} 검증(400)으로, 로그인은 SecurityConfig.passwordEncoder()가 초과 입력을 불일치로 처리해 막는다.
+ * 가입·변경은 {@code @NewPassword} 검증(400)으로, 로그인은 SecurityConfig.passwordEncoder()가 초과 입력을 불일치로 처리해 막는다.
  */
 public final class PasswordPolicy {
 

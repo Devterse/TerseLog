@@ -67,7 +67,7 @@
 - 탈퇴하면 `PostDraftService.onUserWithdrawn`이 모두 지운다. 임시저장 본문에 있는 이미지는 고아 정리에서 지우지 않는다(`docs/image.md`).
 
 ## 게시글 삭제
-- 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentPostDeletionListener`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
+- 댓글은 벌크 DELETE(대댓글 → 부모 순)로 지운다. post는 `PostDeletingEvent`만 발행하고 comment의 `CommentService.onPostDeleting`(동기, `MANDATORY`)가 지운다(post는 comment를 모른다).
 - 순서: 댓글 → 게시글(FK 제약). 벌크 DELETE 전에는 댓글 엔티티를 영속성 컨텍스트에 올리지 않는다(Hibernate 7 flush 예외).
 
 ## 댓글 변경의 게시글 행 락

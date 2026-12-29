@@ -1,9 +1,9 @@
 package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
-import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
-import com.devterse.terselog.api.auth.repository.OneTimeTokens;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository.MailTokenOwner;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.event.UserJoinedEvent;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -39,7 +39,7 @@ public class EmailVerificationService {
     private static final String RATE_KEY_PREFIX = "emailverify:";   // 횟수 제한 키(MailRequestRateLimiter)
 
     private final UserRepository userRepository;
-    private final EmailVerificationTokenRepository tokenRepository;
+    private final MailTokenRepository tokenRepository;
     private final AuthMailer mailer;
     private final EmailVerificationProperties properties;
     private final MailRequestRateLimiter mailRequestRateLimiter;
@@ -49,7 +49,7 @@ public class EmailVerificationService {
     private final Executor taskExecutor;
 
     // @Qualifier를 생성자 인자에 붙이려고 생성자를 직접 쓴다(lombok.config에 copyableAnnotations 설정이 없다)
-    public EmailVerificationService(UserRepository userRepository, EmailVerificationTokenRepository tokenRepository,
+    public EmailVerificationService(UserRepository userRepository, MailTokenRepository tokenRepository,
                                     AuthMailer mailer, EmailVerificationProperties properties,
                                     MailRequestRateLimiter mailRequestRateLimiter,
                                     TransactionOperations transaction,
@@ -125,14 +125,14 @@ public class EmailVerificationService {
             throw AuthException.emailVerificationRateLimited();
         }
         userRepository.findByEmailAndDeletedFalse(email.strip())
-                .filter(user -> OneTimeTokens.isSameEmail(email, user.getEmail()))   // DB가 악센트를 무시하고 찾은 다른 주소에는 보내지 않는다
+                .filter(user -> TokenHashUtil.isSameEmail(email, user.getEmail()))   // DB가 악센트를 무시하고 찾은 다른 주소에는 보내지 않는다
                 .filter(user -> !user.isEmailVerified())
                 .ifPresent(user -> issueAndSend(user.getId(), user.getEmail()));
     }
 
     // 토큰 소비(Redis)는 트랜잭션 밖에서 먼저 하고, 회원 확인·인증 처리만 트랜잭션으로 감싼다
     public void confirm(String token) {
-        VerificationTokenOwner owner = tokenRepository.consume(token).orElseThrow(AuthException::emailVerificationTokenInvalid);
+        MailTokenOwner owner = tokenRepository.consumeEmailVerification(token).orElseThrow(AuthException::emailVerificationTokenInvalid);
         transaction.executeWithoutResult(status -> {
             User user = userRepository.findByIdAndDeletedFalse(owner.userId()).orElseThrow(AuthException::emailVerificationTokenInvalid);
             // 발급 뒤 이메일을 바꿨으면 옛 주소로 간 링크로 새 주소를 인증하지 못하게 한다
@@ -151,7 +151,7 @@ public class EmailVerificationService {
             return;
         }
         try {
-            String token = tokenRepository.issue(userId, email, properties.tokenTtl());
+            String token = tokenRepository.issueEmailVerification(userId, email, properties.tokenTtl());
             mailer.sendEmailVerification(userId, email, token);   // 비동기
         } catch (RuntimeException e) {
             log.error("이메일 인증 토큰 발급 실패: userId={}, 원인={}", userId, e.getClass().getSimpleName());

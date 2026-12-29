@@ -1,7 +1,7 @@
 package com.devterse.terselog.api.auth.dto.request;
 
 import com.devterse.terselog.api.user.constants.PasswordPolicy;
-import com.devterse.terselog.api.user.validation.BcryptMaxBytes;
+import com.devterse.terselog.api.user.validation.NewPassword;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
@@ -15,8 +15,7 @@ public class PasswordChange {
     private final String currentPassword;
 
     @NotBlank(message = "새 비밀번호를 입력해주세요.")
-    @Size(min = PasswordPolicy.MIN_LENGTH, max = PasswordPolicy.MAX_LENGTH, message = "비밀번호는 {min}자 이상 {max}자 이하로 입력해주세요.")
-    @BcryptMaxBytes
+    @NewPassword
     private final String newPassword;
 
     @Builder

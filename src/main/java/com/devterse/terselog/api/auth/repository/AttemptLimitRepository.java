@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.repository;
 
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.common.web.ClientIp;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -94,7 +95,7 @@ public class AttemptLimitRepository {
     public static String key(Long userId, String email, String clientIp) {
         String account = userId != null
                 ? LOGIN_USER_PREFIX + userId
-                : LOGIN_EMAIL_PREFIX + OneTimeTokens.emailHash(email);
+                : LOGIN_EMAIL_PREFIX + TokenHashUtil.emailHash(email);
         return account + LOGIN_IP_SEGMENT + ClientIp.normalize(clientIp);
     }
 

@@ -3,8 +3,7 @@ package com.devterse.terselog.api.config;
 import com.devterse.terselog.api.auth.dto.request.PasswordChange;
 import com.devterse.terselog.api.auth.dto.request.PasswordResetConfirm;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
-import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
-import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
 import com.devterse.terselog.api.auth.service.CredentialService;
 import com.devterse.terselog.api.auth.service.EmailVerificationService;
 import com.devterse.terselog.api.auth.service.PasswordResetService;
@@ -80,8 +79,7 @@ class RedisOutsideTransactionDbTest {
     @MockitoSpyBean CommentCreateRateLimiter commentCreateRateLimiter;
     @MockitoSpyBean UserJoinRateLimiter userJoinRateLimiter;
     @MockitoSpyBean RateLimiter rateLimiter;
-    @MockitoSpyBean PasswordResetTokenRepository passwordResetTokenRepository;
-    @MockitoSpyBean EmailVerificationTokenRepository emailVerificationTokenRepository;
+    @MockitoSpyBean MailTokenRepository mailTokenRepository;
     @MockitoSpyBean AttemptLimitRepository attemptLimitRepository;
 
     @Autowired PostService postService;
@@ -125,10 +123,10 @@ class RedisOutsideTransactionDbTest {
         record(commentCreateRateLimiter).check(anyLong());
         record(userJoinRateLimiter).check(anyString());
         record(rateLimiter).tryAcquire(anyString(), anyInt(), any(Duration.class));
-        record(passwordResetTokenRepository).issue(anyLong(), anyInt(), anyString(), any(Duration.class));
-        record(passwordResetTokenRepository).consume(anyString());
-        record(emailVerificationTokenRepository).issue(anyLong(), anyString(), any(Duration.class));
-        record(emailVerificationTokenRepository).consume(anyString());
+        record(mailTokenRepository).issuePasswordReset(anyLong(), anyInt(), anyString(), any(Duration.class));
+        record(mailTokenRepository).consumePasswordReset(anyString());
+        record(mailTokenRepository).issueEmailVerification(anyLong(), anyString(), any(Duration.class));
+        record(mailTokenRepository).consumeEmailVerification(anyString());
         record(attemptLimitRepository).attempt(anyString());
         record(attemptLimitRepository).reset(anyString());
     }
@@ -169,8 +167,8 @@ class RedisOutsideTransactionDbTest {
                 .password(PASSWORD).build(), randomIp());
 
         // 커밋 후 토큰 발급은 실행기 스레드에서 늦게 일어난다. 다음 테스트의 스파이 초기화와 겹치지 않게 호출될 때까지 기다린다
-        awaitCall("EmailVerificationTokenRepository.issue");
-        assertOnlyOutsideTransaction("UserJoinRateLimiter.check", "EmailVerificationTokenRepository.issue");
+        awaitCall("MailTokenRepository.issueEmailVerification");
+        assertOnlyOutsideTransaction("UserJoinRateLimiter.check", "MailTokenRepository.issueEmailVerification");
     }
 
     @Test
@@ -178,27 +176,27 @@ class RedisOutsideTransactionDbTest {
     void passwordReset_callsRedisOutsideTransaction() {
         passwordResetService.request(email, randomIp());
         // 서비스가 부른 호출만 검사하려고, 테스트가 토큰을 직접 발급하기 전에 먼저 확인하고 기록을 비운다
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "PasswordResetTokenRepository.issue");
-        calls.remove("PasswordResetTokenRepository.issue");
-        String token = passwordResetTokenRepository.issue(userId, currentTokenVersion(), email, Duration.ofMinutes(5));
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "MailTokenRepository.issuePasswordReset");
+        calls.remove("MailTokenRepository.issuePasswordReset");
+        String token = mailTokenRepository.issuePasswordReset(userId, currentTokenVersion(), email, Duration.ofMinutes(5));
         passwordResetService.confirm(PasswordResetConfirm.builder().token(token).newPassword("newpassword123!").build());
 
         // 알려진 한계(docs/auth.md "Refresh Token"): 커밋 후 시도 기록 초기화는 afterCommit에서 연결을 쥔 채 실행된다.
         // 유효한 일회용 토큰이 있어야 닿는 드문 경로라 그대로 두기로 했으므로 이 호출만 검사에서 뺀다
         calls.remove("AttemptLimitRepository.reset");
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "PasswordResetTokenRepository.consume");
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "MailTokenRepository.consumePasswordReset");
     }
 
     @Test
     @DisplayName("인증 메일 재발송·인증 확인의 Redis 호출(횟수 제한·토큰 발급·토큰 소비)은 트랜잭션 밖이다")
     void emailVerification_callsRedisOutsideTransaction() {
         emailVerificationService.resend(email, randomIp());
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "EmailVerificationTokenRepository.issue");
-        calls.remove("EmailVerificationTokenRepository.issue");
-        String token = emailVerificationTokenRepository.issue(userId, email, Duration.ofMinutes(5));
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "MailTokenRepository.issueEmailVerification");
+        calls.remove("MailTokenRepository.issueEmailVerification");
+        String token = mailTokenRepository.issueEmailVerification(userId, email, Duration.ofMinutes(5));
         emailVerificationService.confirm(token);
 
-        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "EmailVerificationTokenRepository.consume");
+        assertOnlyOutsideTransaction("RateLimiter.tryAcquire", "MailTokenRepository.consumeEmailVerification");
     }
 
     @Test

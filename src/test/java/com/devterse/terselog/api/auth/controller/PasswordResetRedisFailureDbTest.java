@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.auth.controller;
 
-import com.devterse.terselog.api.auth.repository.PasswordResetTokenRepository;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -45,7 +45,7 @@ class PasswordResetRedisFailureDbTest {
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
     @Autowired PasswordEncoder passwordEncoder;
-    @MockitoBean PasswordResetTokenRepository tokenRepository;
+    @MockitoBean MailTokenRepository tokenRepository;
     @MockitoBean JavaMailSender mailSender;
 
     private MvcResult requestReset(String email) throws Exception {
@@ -66,7 +66,7 @@ class PasswordResetRedisFailureDbTest {
         String s = UUID.randomUUID().toString().substring(0, 8);
         User user = userRepository.saveAndFlush(User.builder().email(s + "@fail.test").nickname("f" + s)
                 .password(passwordEncoder.encode("oldpassword1")).roles(Set.of(Role.USER)).build());
-        given(tokenRepository.issue(anyLong(), anyInt(), anyString(), any(Duration.class))).willThrow(new RedisConnectionFailureException("down"));
+        given(tokenRepository.issuePasswordReset(anyLong(), anyInt(), anyString(), any(Duration.class))).willThrow(new RedisConnectionFailureException("down"));
 
         // when
         MvcResult existing = requestReset(user.getEmail());
@@ -79,7 +79,7 @@ class PasswordResetRedisFailureDbTest {
         assertThat(existingBody).contains("\"a017\"");
         // traceId는 요청마다 다르므로 빼고 비교한다(계정 존재 여부와 무관한 값)
         assertThat(withoutTraceId(existingBody)).isEqualTo(withoutTraceId(unknown.getResponse().getContentAsString()));
-        verify(tokenRepository).issue(anyLong(), anyInt(), anyString(), any(Duration.class));
+        verify(tokenRepository).issuePasswordReset(anyLong(), anyInt(), anyString(), any(Duration.class));
         verify(mailSender, never()).send(any(org.springframework.mail.SimpleMailMessage.class));
     }
 
