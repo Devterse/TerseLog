@@ -4,6 +4,7 @@ import com.devterse.terselog.api.auth.constants.OAuthProvider;
 import com.devterse.terselog.api.auth.entity.SocialAccount;
 import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.oauth.OAuthProperties.Client;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.extern.slf4j.Slf4j;
@@ -20,11 +21,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Set;
 
 /**
@@ -63,7 +60,7 @@ public class OAuthClient {
                 .queryParam("code_challenge_method", "S256")
                 .queryParam("prompt", "select_account")
                 .encode()
-                .buildAndExpand(client.getClientId(), properties.redirectUri(provider), client.getScope(), state, challenge(codeVerifier))
+                .buildAndExpand(client.getClientId(), properties.redirectUri(provider), client.getScope(), state, TokenHashUtil.sha256Base64Url(codeVerifier))
                 .toUriString();
     }
 
@@ -151,15 +148,6 @@ public class OAuthClient {
     // 외부에서 온 값이라 오류 이름 모양일 때만 로그에 남긴다
     private static String printable(String error) {
         return error != null && error.matches("[a-z_]{1,50}") ? error : "알 수 없음";
-    }
-
-    private static String challenge(String codeVerifier) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256을 쓸 수 없습니다", e);   // 모든 JDK가 지원하므로 도달하지 않는다
-        }
     }
 
     private record TokenResponse(@JsonProperty("access_token") String accessToken, String error) {

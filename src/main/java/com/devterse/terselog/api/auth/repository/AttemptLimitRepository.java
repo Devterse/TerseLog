@@ -12,32 +12,18 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * 로그인·비밀번호 변경의 비밀번호 확인 시도 횟수(무작위 대입 방지용).
+ * 비밀번호 확인 시도 횟수(무작위 대입 방지, docs/auth.md "로그인 잠금"). 비교 전에 세고, 성공하면 초기화하거나 되돌린다.
  * <ul>
  *   <li>{@code login:fail:user:{userId}:ip:{ip}} → 있는 회원에 대한 그 IP의 시도 횟수(한도 {@code app.login.max-failures})</li>
- *   <li>{@code login:fail:email:{입력 해시}:ip:{ip}} → 없는 회원에 대한 그 IP의 시도 횟수(앞뒤 공백 제거 + 소문자의 SHA-256, 같은 한도.
- *       입력한 이메일을 Redis에 평문으로 남기지 않는다)</li>
- *   <li>{@code login:fail:ip:{ip}} → 그 IP의 모든 계정 실패 합계(한도 {@code app.login.ip-max-failures})</li>
+ *   <li>{@code login:fail:email:{입력 해시}:ip:{ip}} → 없는 회원에 대한 그 IP의 시도 횟수(같은 한도. 응답으로 계정 존재가 드러나지 않게)</li>
+ *   <li>{@code login:fail:ip:{ip}} → 그 IP의 모든 계정 시도 합계(한도 {@code app.login.ip-max-failures})</li>
+ *   <li>{@code pwchange:fail:user:{userId}} → 비밀번호 변경·계정 변경·탈퇴의 현재 비밀번호 확인(한도 {@code app.login.max-failures})</li>
  * </ul>
- * 회원 키에 IP를 넣어, 남의 이메일로 일부러 틀려도 공격자의 IP에서만 잠기고 본인은 다른 IP에서 로그인할 수 있게 한다.
- * IP를 넣으면 여러 이메일을 돌아가며 대입하는 공격은 회원 키로 막을 수 없으므로 IP 전체 한도를 함께 건다.
- * IP 키는 비교 전에 세고({@link #tryIpAttempt}), 로그인에 성공하거나 회원 키 잠금으로 비교 없이 거부하면 그 시도만 되돌린다({@link #undoIpAttempt}).
- * 성공해도 초기화하지 않아, 자기 계정 로그인 성공으로 다른 계정의 실패 합계를 지울 수 없다.
- * IP 키의 TTL은 고정 창이다(키가 처음 생길 때만 건다). 시도마다 TTL을 다시 걸면 NAT 뒤 여러 사용자의 성공·실패가
- * 이어지는 동안 실패 합계가 만료되지 않아 그 IP 전체가 잠긴다. 회원 키는 마지막 실패 기준(시도마다 다시 건다)이다.
- * 한계: 여러 IP(봇넷, IPv6 대역)를 쓰는 분산 대입은 막지 못한다.
+ * 회원 키에 IP를 넣어, 남의 이메일로 일부러 틀려도 공격자의 IP에서만 잠긴다. 여러 이메일을 돌아가며 대입하는 공격은 IP 합계로 막는다.
+ * 있는 회원은 입력값이 아니라 id로 센다. DB 정렬 규칙이 대소문자·뒤 공백·악센트를 무시하므로 입력값으로 세면 글자만 바꿔 우회할 수 있다.
  * <p>
- * 있는 회원은 id로 센다. DB 정렬 규칙(utf8mb4_unicode_ci)이 대소문자·뒤 공백·악센트를 무시하므로
- * 입력값으로 세면 같은 회원에 대해 키를 무한히 바꿔 제한을 우회할 수 있다.
- * 없는 회원도 같은 제한을 걸어, 같은 입력을 반복할 때 응답(429 여부)으로 계정 존재 여부가 드러나지 않게 한다.
- * 한계: 악센트 등 변형 입력을 바꿔 가며 보내면 있는 회원만 한 키로 모여 존재 여부를 추측할 수 있다
- * (회원가입의 이메일 중복 응답으로도 이미 알 수 있는 정보라 허용한다).
- * 비밀번호 비교 전에 시도를 먼저 세고({@link #tryAttempt}), 로그인에 성공하면 초기화한다.
- * <p>
- * 비밀번호 변경·계정 변경·탈퇴의 현재 비밀번호 확인도 같은 방식·같은 한도로 센다({@link #passwordChangeKey},
- * {@code pwchange:fail:user:{userId}}). 탈취한 Access Token으로 현재 비밀번호를 무작위 대입하는 것을 막는다.
- * 로그인 키와 분리해, 한쪽 잠금이 다른 쪽에 영향을 주지 않게 한다. 한도를 처음 넘으면 호출하는 쪽이
- * 그 회원의 모든 세션을 끊는다({@link AttemptResult#LOCKED_NOW}).
+ * 한계: 여러 IP(봇넷, IPv6 대역)를 쓰는 분산 대입은 막지 못한다. 악센트 등 변형 입력을 바꿔 가며 보내면 있는 회원만 한 키로 모여
+ * 존재 여부를 추측할 수 있다(회원가입의 이메일 중복 응답으로도 알 수 있는 정보라 허용한다).
  */
 @Repository
 public class AttemptLimitRepository {
@@ -49,9 +35,9 @@ public class AttemptLimitRepository {
     private static final String LOGIN_IP_PREFIX = "login:fail:ip:";
     private static final String PASSWORD_CHANGE_PREFIX = "pwchange:fail:user:";
 
-    // INCR과 TTL 설정을 원자적으로 실행한다. ARGV[3]이 SLIDING이면 허용된 시도마다 TTL을 다시 걸고(마지막 실패 기준 잠금),
-    // 잠긴 뒤의 시도는 TTL을 늘리지 않는다. FIXED면 키가 처음 생길 때만 건다(고정 창).
-    // 어느 쪽이든 TTL이 없는 키(새 키 또는 비정상 상태)는 영구 잠금이 되지 않게 TTL을 건다
+    // INCR과 TTL 설정을 원자적으로 실행한다. SLIDING(회원 키)은 허용된 시도마다 TTL을 다시 걸고, 잠긴 뒤에는 늘리지 않는다.
+    // FIXED(IP 키)는 처음 생길 때만 건다. 시도마다 늘리면 NAT 뒤 여러 사용자의 시도가 이어지는 동안 그 IP 전체가 잠긴다.
+    // 어느 쪽이든 TTL이 없는 키는 영구 잠금이 되지 않게 TTL을 건다
     private static final RedisScript<Long> ATTEMPT_SCRIPT = new DefaultRedisScript<>("""
             local count = redis.call('INCR', KEYS[1])
             if redis.call('PTTL', KEYS[1]) < 0
@@ -110,8 +96,8 @@ public class AttemptLimitRepository {
     }
 
     /**
-     * 비밀번호 비교 전에 시도를 하나 센다. 잠금 기간 안에서 max-failures번째 시도까지 허용하고,
-     * 그 다음 시도부터 false(잠금)를 돌려준다. 동시 요청도 INCR 결과로 순서가 정해져 한도를 넘지 못한다.
+     * 비밀번호 비교 전에 시도를 하나 센다. 한도까지 허용하고 그 다음 시도부터 false(잠금)다.
+     * 동시 요청도 INCR 결과로 순서가 정해져 한도를 넘지 못한다.
      */
     public boolean tryAttempt(String key) {
         return attempt(key) == AttemptResult.ALLOWED;
@@ -123,8 +109,8 @@ public class AttemptLimitRepository {
     }
 
     /**
-     * IP 전체 한도({@code app.login.ip-max-failures})로 시도를 하나 센다. 허용이면 true.
-     * TTL은 그 IP의 첫 시도부터 lock-duration인 고정 창이라, 시도가 이어져도 창이 끝나면 합계가 사라진다
+     * IP 전체 한도로 시도를 하나 센다. 허용이면 true. 성공해도 초기화하지 않고 {@link #undoIpAttempt}로 그 시도만 되돌린다
+     * (자기 계정 로그인 성공으로 다른 계정의 실패 합계를 지울 수 없게).
      */
     public boolean tryIpAttempt(String clientIp) {
         return toResult(count(ipKey(clientIp), ipMaxFailures, WINDOW_FIXED), ipMaxFailures) == AttemptResult.ALLOWED;

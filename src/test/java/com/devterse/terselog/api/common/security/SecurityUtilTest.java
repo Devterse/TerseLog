@@ -49,6 +49,16 @@ class SecurityUtilTest {
     }
 
     @Test
+    @DisplayName("isCurrentUser는 로그인한 본인만 true다(ADMIN이어도 남이면 false, id가 null이거나 미인증이면 false)")
+    void isCurrentUser_onlySelf() {
+        assertThat(SecurityUtil.isCurrentUser(1L)).isFalse();
+        TestAuth.login(1L, Role.ADMIN);
+        assertThat(SecurityUtil.isCurrentUser(1L)).isTrue();
+        assertThat(SecurityUtil.isCurrentUser(2L)).isFalse();
+        assertThat(SecurityUtil.isCurrentUser(null)).isFalse();
+    }
+
+    @Test
     @DisplayName("common의 ADMIN 권한 이름은 auth가 만드는 권한(ROLE_ 접두사 + Role.ADMIN)과 같다")
     void adminAuthority_matchesAuthRoleFormat() {
         // common은 user·auth를 의존하지 않으므로 값을 따로 두고, 어긋나면 ADMIN 확인이 조용히 실패하지 않게 여기서 맞춘다

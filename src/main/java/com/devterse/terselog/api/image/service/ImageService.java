@@ -71,12 +71,7 @@ public class ImageService {
             throw e;
         }
         try {
-            return ImageResponse.of(imageStorage.store(new ByteArrayInputStream(sanitized), filename));
-        } catch (IOException e) {
-            discardQuietly(image);
-            releaseQuietly(userId, sanitized.length);
-            log.error("이미지 저장 실패: {}", filename, e);
-            throw ImageException.uploadFailed();
+            return ImageResponse.of(store(sanitized, filename));
         } catch (RuntimeException e) {
             discardQuietly(image);
             releaseQuietly(userId, sanitized.length);
@@ -112,6 +107,15 @@ public class ImageService {
             throw ImageException.notFound();
         }
         return imageRepository.findByStoredName(filename).orElseThrow(ImageException::notFound);
+    }
+
+    private String store(byte[] content, String filename) {
+        try {
+            return imageStorage.store(new ByteArrayInputStream(content), filename);
+        } catch (IOException e) {
+            log.error("이미지 저장 실패: {}", filename, e);
+            throw ImageException.uploadFailed();
+        }
     }
 
     private void discardQuietly(Image image) {

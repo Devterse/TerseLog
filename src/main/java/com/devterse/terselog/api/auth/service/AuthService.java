@@ -48,13 +48,9 @@ public class AuthService {
     private final SessionRevocationService sessionRevocationService;
 
     /**
-     * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급.
-     * 비밀번호 비교에 쓴 해시와 같은 조회 결과(principal)의 tokenVersion으로 발급하고, 이메일 인증 여부도 그 결과로 판단한다.
+     * 로그인: 인증 후 Access Token은 응답 본문, Refresh Token은 HttpOnly 쿠키로 발급(docs/auth.md "로그인 잠금").
+     * tokenVersion과 이메일 인증 여부는 비밀번호 비교에 쓴 조회 결과(principal)의 값을 쓴다.
      * 다시 조회하면 비교 도중 비밀번호가 바뀐 경우 옛 비밀번호로 새 버전의 토큰을 받을 수 있다.
-     * <p>
-     * 시도는 비밀번호 비교 전에 두 키로 센다: 같은 IP의 전체 시도(IP 한도)와 같은 IP의 이 계정 시도(회원 한도).
-     * 회원 키에 IP를 넣어 남의 이메일로 일부러 틀려도 공격자의 IP에서만 잠긴다. 있는 회원·없는 회원을 같게 처리해
-     * 응답으로 계정 존재 여부가 드러나지 않는다.
      */
     public AuthResponse login(LoginRequest request, String clientIp, HttpServletResponse response) {
         String email = request.getEmail();
@@ -78,8 +74,7 @@ public class AuthService {
         attemptLimitRepository.reset(attemptKey);
         attemptLimitRepository.undoIpAttempt(clientIp);
         CustomUserDetails principal = (CustomUserDetails) authentication.getPrincipal();
-        // 이메일을 인증하지 않은 회원은 토큰을 주지 않는다. 비밀번호가 맞은 뒤에만 알려 주므로 인증 여부로 계정 존재가 드러나지 않는다.
-        // 인증 여부도 비밀번호 비교에 쓴 같은 조회 결과(principal)로 판단한다(tokenVersion과 같은 이유, 다시 조회하지 않는다)
+        // 비밀번호가 맞은 뒤에만 알려 주므로 인증 여부로 계정 존재가 드러나지 않는다
         if (!principal.isEmailVerified()) {
             throw AuthException.emailNotVerified();
         }
@@ -99,19 +94,13 @@ public class AuthService {
     }
 
     /**
-     * Access Token 갱신: 기존 Refresh Token은 폐기하고 새로 발급(Rotation).
-     * Refresh Token 발급 시점의 tokenVersion이 회원의 현재 버전과 다르면(비밀번호 변경 등) 거부한다.
-     * 비밀번호 변경·탈퇴의 일괄 삭제는 DB 커밋 후(afterCommit)에 실행되므로, 커밋과 삭제 사이에 발급된 토큰은 이 버전 비교로 막는다.
-     * 회원이 없으면(탈퇴와 경쟁한 토큰) 계정 존재 여부를 드러내지 않도록 404 대신 같은 401로 응답한다.
-     * <p>
-     * 폐기한 토큰은 {@code refresh:used:{토큰 해시}}로 표시하고, 표시된 토큰이 grace 뒤에 다시 오면(탈취 징후) 그 회원의 모든 세션을 끊는다
-     * (tokenVersion 증가로 Access Token까지). 표시는 GETDEL과 같은 Lua 실행 안에서 남기고, 이후 검증에 실패하면 지운다.
-     * 최초 로그인 시각(세션 시작)은 로테이션해도 유지하고, {@code app.jwt.refresh-absolute-max}가 지나면 재로그인하게 한다.
-     * 401이면 쓸 수 없는 Refresh 쿠키를 지운다(Path {@code /api/v1/auth}).
-     * <p>
-     * 표시된 토큰이 grace 안에 다시 오면 새 토큰을 또 발급한다. 갱신 응답이 오기 전에 새로고침하면 브라우저가 새 쿠키를 못 받아
-     * 옛 쿠키로 다시 오는데(여러 탭의 동시 갱신도 같다), 거부하면 로그인이 풀리기 때문이다. 회원·버전·절대 만료를 똑같이 검증하고,
-     * 로그아웃한 세션이면 거부한다. 이때의 401은 쿠키를 지우지 않는다(다른 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게).
+     * Access Token 갱신: 기존 Refresh Token은 폐기하고 새로 발급(Rotation). 상세 규칙은 docs/auth.md "Refresh Token".
+     * <ul>
+     *   <li>폐기한 토큰이 grace 안에 다시 오면 새 토큰을 또 발급한다(응답을 받기 전 새로고침, 여러 탭의 동시 갱신).</li>
+     *   <li>grace 뒤에 다시 오면 탈취로 보고 그 회원의 모든 세션을 끊는다.</li>
+     *   <li>회원 없음·버전 불일치·절대 만료는 이유를 구분하지 않고 같은 401이다.</li>
+     * </ul>
+     * 401이면 Refresh 쿠키를 지운다. 단 grace 안의 거부는 지우지 않는다(다른 요청이 심은 새 쿠키를 늦게 도착한 이 응답이 지우지 않게).
      */
     public AuthResponse refreshAccessToken(String refreshToken, HttpServletResponse response) {
         Optional<AuthResponse> issued;
@@ -129,44 +118,42 @@ public class AuthService {
         if (refreshToken == null) {
             throw AuthException.refreshTokenInvalid();
         }
-        // GETDEL로 조회와 폐기를 한 번에 처리해, 같은 토큰의 동시 요청 중 하나만 성공한다.
-        // 폐기 표시도 같은 Lua 실행 안에서 남긴다. 따로 남기면 그 사이 같은 쿠키로 온 동시 요청이 값도 표시도 못 보고
-        // 일반 401로 쿠키를 지워, 먼저 성공한 요청이 심은 새 쿠키까지 지운다
+        // 조회·폐기·폐기 표시를 Redis에서 한 번에 처리해, 같은 토큰의 동시 요청 중 하나만 성공하고 나머지는 표시를 본다
         Instant now = Instant.now();
         Optional<RefreshTokenOwner> found;
         try {
             found = refreshTokenRepository.rotateAndGetOwner(refreshToken, now, jwtProperties.getRefreshTtl());
         } catch (DataAccessException e) {
-            // 스크립트는 Redis에서 실행됐는데 응답만 잃었을 수 있다(타임아웃). 표시가 남으면 grace 뒤 재시도를 재사용으로 판단해
-            // 현재 세션까지 끊으므로 지운다. 요청은 그대로 실패시킨다(Refresh는 fail-closed)
+            // 실행됐는데 응답만 잃었을 수 있다. 표시가 남으면 grace 뒤 재시도를 탈취로 판단하므로 지우고, 요청은 실패시킨다(fail-closed)
             clearRotatedMark(refreshToken, e);
             throw e;
         }
         if (found.isEmpty()) {
-            Optional<RotatedToken> rotated = refreshTokenRepository.findRotated(refreshToken);
-            if (rotated.isEmpty()) {
-                throw AuthException.refreshTokenInvalid();
-            }
-            // 폐기 직후(grace 안)의 재사용은 응답을 못 받았거나 동시에 갱신한 경우로 보고 다시 발급한다. 폐기 시각은 그대로라 grace가 늘어나지 않는다
-            if (now.isBefore(rotated.get().rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
-                return reissueWithinGrace(rotated.get().owner(), now, response);
-            }
-            // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
-            Long userId = rotated.get().owner().userId();
-            log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
-            sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
-            throw AuthException.refreshTokenReused();
+            return handleRotatedToken(refreshToken, now, response);
         }
         RefreshTokenOwner owner = found.get();
         try {
             CustomUserDetails user = loadValidUser(owner, now);
             return Optional.of(issueTokens(user, owner.sessionStartedAt(), response));
         } catch (RuntimeException e) {
-            // 로테이션하지 못한 토큰의 표시는 지운다. 이미 무효인 토큰(버전 불일치·탈퇴·절대 만료)이나 일시 오류로 실패한 토큰이
-            // grace 뒤에 다시 왔을 때 재사용으로 판단해 그 회원의 현재 세션까지 끊지 않게 한다
+            // 로테이션하지 못한 토큰의 표시는 지운다. 남으면 grace 뒤 재시도를 탈취로 판단해 현재 세션까지 끊는다
             clearRotatedMark(refreshToken, e);
             throw e;
         }
+    }
+
+    // 살아 있는 토큰이 아닐 때: 폐기 표시가 있으면 grace 안은 재발급, grace 뒤는 탈취로 처리하고, 표시도 없으면 모르는 토큰이다
+    private Optional<AuthResponse> handleRotatedToken(String refreshToken, Instant now, HttpServletResponse response) {
+        RotatedToken rotated = refreshTokenRepository.findRotated(refreshToken).orElseThrow(AuthException::refreshTokenInvalid);
+        // 폐기 시각은 바꾸지 않으므로 다시 발급해도 grace가 늘어나지 않는다
+        if (now.isBefore(rotated.rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
+            return reissueWithinGrace(rotated.owner(), now, response);
+        }
+        // 탈취자가 이미 받은 Access Token도 버전 불일치로 막는다
+        Long userId = rotated.owner().userId();
+        log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
+        sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
+        throw AuthException.refreshTokenReused();
     }
 
     private Optional<AuthResponse> reissueWithinGrace(RefreshTokenOwner owner, Instant now, HttpServletResponse response) {
@@ -220,8 +207,7 @@ public class AuthService {
     }
 
     /**
-     * 모든 기기에서 로그아웃. tokenVersion을 올려 모든 Access Token(이 요청의 토큰 포함)을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다
-     * ({@link SessionRevocationService#revokeAllSessions}, 자체 트랜잭션). 동시 수정 충돌은 409(1003)로 응답되고 아무것도 바뀌지 않는다.
+     * 모든 기기에서 로그아웃. 이 요청의 Access Token도 무효가 된다. 동시 수정 충돌은 409(1003)이고 아무것도 바뀌지 않는다.
      */
     public void logoutAll(HttpServletResponse response) {
         Long userId = SecurityUtil.getLoginUserId();

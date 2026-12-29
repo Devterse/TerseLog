@@ -20,17 +20,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.concurrent.Executor;
 
 /**
- * 가입 이메일 인증. 이메일 소유를 확인하기 전에는 로그인할 수 없다(AuthService.login, 403 a022).
+ * 가입 이메일 인증(docs/auth.md "가입 이메일 인증"). 이메일 소유를 확인하기 전에는 로그인할 수 없다(AuthService.login, 403 a022).
  * 남의 이메일·없는 이메일로 가입해 그 주소로 비밀번호 재설정 메일이 가는 것을 막는다.
- * <ol>
- *   <li>발송: 가입(UserJoinedEvent)·이메일 변경 트랜잭션이 커밋된 뒤 토큰 발급과 메일 발송을 비동기로 한다(롤백되면 보내지 않는다).</li>
- *   <li>재발송: 이메일을 받아 인증이 필요한 활성 회원이면 메일을 보낸다. 가입 여부와 관계없이 같은 응답을 주고, IP·이메일별로 요청 수를 제한한다.</li>
- *   <li>확인: 메일의 토큰으로 인증 처리한다. 발급 뒤 이메일을 바꿨으면 쓸 수 없다.</li>
- * </ol>
  * {@code app.email-verification.required=false}면 가입 즉시 인증된 것으로 보고 메일을 보내지 않는다.
- * <p>
- * 한계: 남이 내 이메일로 먼저 가입하면(인증 전) 같은 이메일로 가입할 수 없다. 이때는 비밀번호 재설정으로 그 계정을 가져올 수 있다
- * (재설정 메일 확인도 이메일 인증으로 본다, PasswordResetService.confirm).
  */
 @Slf4j
 @Service
@@ -94,9 +86,8 @@ public class EmailVerificationService {
         sendAfterCommit(user.getId(), user.getEmail());
     }
 
-    // 커밋 후 발송이 실패해도 요청은 성공으로 끝난다(회원은 재발송을 요청할 수 있다). 롤백되면 보내지 않는다.
-    // afterCommit은 트랜잭션이 DB 연결을 아직 놓기 전에 실행되므로(Hibernate 연결 해제 모드 HOLD), 여기서 Redis를 직접 부르면
-    // Redis 장애 때 공개 API(가입)가 타임아웃 동안 연결을 쥔다. 토큰 발급은 실행기로 넘기고 바로 돌아온다
+    // 발송이 실패해도 요청은 성공으로 끝난다(회원은 재발송을 요청할 수 있다). afterCommit은 DB 연결을 놓기 전에 실행되므로
+    // Redis를 직접 부르지 않고 실행기로 넘긴다(Redis 장애 때 공개 API인 가입이 연결을 쥐지 않게)
     private void sendAfterCommit(Long userId, String email) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -110,8 +101,7 @@ public class EmailVerificationService {
         });
     }
 
-    // 트랜잭션을 걸지 않는다: 횟수 제한·토큰 발급(Redis)을 DB 연결 없이 한다. 회원 조회는 리포지토리 호출 한 번이고,
-    // 엔티티는 id·email·emailVerified(기본 컬럼)만 읽는다
+    // 트랜잭션을 걸지 않는다: 횟수 제한·토큰 발급(Redis)을 DB 연결 없이 한다
     public void resend(String email, String clientIp) {
         if (!properties.required()) {
             return;   // 인증을 요구하지 않으면 보낼 메일이 없다(모든 회원이 인증 상태)

@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
  * 서버를 여러 대 띄우거나 컨테이너를 다시 만들면 파일이 사라질 수 있으므로 운영에서는 볼륨을 붙이거나 외부 저장소를 쓴다.
  * <p>
  * 응답 URL은 app.image.public-base-url이 있으면 그 주소를 앞에 붙인 절대 주소(예: {@code https://api.example.com/images/x.jpg}),
- * 비어 있으면 서버 기준 경로({@code /images/x.jpg})다. 프론트와 API의 도메인이 다르면(blog./api.) 절대 주소가 있어야 본문의 이미지가 보인다.
+ * 비어 있으면 서버 기준 경로({@code /images/x.jpg})다. 프론트와 API의 도메인이 다르면(terselog.com, api.terselog.com) 절대 주소가 있어야 본문의 이미지가 보인다.
  */
 @Component
 public class LocalImageStorage implements ImageStorage {
