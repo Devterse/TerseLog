@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.repository;
 
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -18,7 +19,7 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
- * Refresh Token 저장소. 토큰 원문은 쿠키로만 보내고 Redis에는 SHA-256 해시(hex)만 둔다({@link OneTimeTokens},
+ * Refresh Token 저장소. 토큰 원문은 쿠키로만 보내고 Redis에는 SHA-256 해시(hex)만 둔다({@link TokenHashUtil},
  * Redis가 유출돼도 Refresh 쿠키를 만들 수 없게). 공개 메서드는 원문을 받아 입구에서 한 번만 해시하고, 키·회원 집합 멤버는 모두 해시다.
  * <ul>
  *   <li>{@code refresh:{SHA-256(token) hex}} → {@code "{userId}:{tokenVersion}:{세션 시작 epoch초}"} (토큰별 TTL). 버전은 발급 시점의 회원 tokenVersion,
@@ -54,17 +55,14 @@ public class RefreshTokenRepository {
             return current
             """, Long.class);
 
-    // 로테이션: 토큰 값을 GETDEL하고, 값이 RefreshTokenOwner 형식("{userId}:{tokenVersion}:{세션 시작 epoch초}", 부호 허용 정수 셋)이면
-    // 같은 실행 안에서 폐기 표시(refresh:used)를 남기고 값을 돌려준다. 표시 값은 RotatedToken 형식("{폐기 epoch밀리초}:{토큰 값}")이다.
-    // 값이 없으면 nil, 형식이 깨졌으면 표시 없이 빈 문자열이다(Java에서 표시를 지우는 왕복과 그 실패 틈을 두지 않는다).
+    // 로테이션: 토큰 값을 GETDEL하고, 같은 실행 안에서 폐기 표시(refresh:used)를 남기고 값을 돌려준다(값이 없으면 nil).
+    // 표시 값은 RotatedToken 형식("{폐기 epoch밀리초}:{토큰 값}")이다. 토큰 값의 형식은 확인하지 않는다:
+    // 깨진 값의 표시는 findRotated도 읽지 못해 재사용이 아니라 없는 토큰으로 처리된다.
     // 두 명령 사이에 같은 토큰으로 온 동시 요청이 값도 표시도 못 보고 일반 401(쿠키 삭제)이 되는 틈을 없앤다
     private static final RedisScript<String> ROTATE_SCRIPT = new DefaultRedisScript<>("""
             local value = redis.call('GETDEL', KEYS[1])
             if not value then
                 return nil
-            end
-            if not string.match(value, '^[+-]?%d+:[+-]?%d+:[+-]?%d+$') then
-                return ''
             end
             redis.call('SET', KEYS[2], ARGV[1] .. ':' .. value, 'PX', ARGV[2])
             return value
@@ -127,8 +125,8 @@ public class RefreshTokenRepository {
      * 정리 도중 동시에 추가된 토큰은 읽은 멤버에 없으므로 지워지지 않는다.
      */
     public String issue(RefreshTokenOwner owner, Duration ttl) {
-        String refreshToken = OneTimeTokens.newToken();
-        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
+        String refreshToken = TokenHashUtil.newToken();
+        String tokenHash = TokenHashUtil.sha256Hex(refreshToken);
         String userKey = userKey(owner.userId());
         removeExpiredTokens(userKey);
         redisTemplate.opsForValue().set(tokenKey(tokenHash), owner.toValue(), ttl);
@@ -143,15 +141,9 @@ public class RefreshTokenRepository {
      * 무효이고, Set 자체도 TTL로 사라진다.
      */
     public Optional<RefreshTokenOwner> deleteAndGetOwner(String refreshToken) {
-        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
+        String tokenHash = TokenHashUtil.sha256Hex(refreshToken);
         Optional<RefreshTokenOwner> owner = Optional.ofNullable(redisTemplate.opsForValue().getAndDelete(tokenKey(tokenHash)))
-                .flatMap(value -> {
-                    Optional<RefreshTokenOwner> parsed = RefreshTokenOwner.parse(value);
-                    if (parsed.isEmpty()) {
-                        log.warn("Refresh Token 값 형식 오류로 무효 처리");
-                    }
-                    return parsed;
-                });
+                .flatMap(RefreshTokenRepository::parseOwner);
         owner.ifPresent(o -> redisTemplate.opsForSet().remove(userKey(o.userId()), tokenHash));
         return owner;
     }
@@ -161,32 +153,21 @@ public class RefreshTokenRepository {
      * 폐기 표시({@code refresh:used:{토큰 해시}} → {@code "{rotatedAt epoch밀리초}:{토큰 값}"}, TTL {@code usedTtl})를 남긴다.
      * 같은 토큰이 grace 안에 다시 오면 재발급에, grace 뒤에 오면 탈취 징후로 보고 회원의 Refresh Token을 모두 끊는 데 쓴다. TTL은 Refresh TTL과 같게 둔다
      * (그 뒤에는 원래 토큰도 만료됐을 시점이라 표시가 필요 없다).
-     * 값의 형식이 맞지 않으면 표시를 남기지 않고 빈 값을 돌려준다(표시 없이 무효 처리하던 동작과 같게).
+     * 값의 형식이 맞지 않으면 빈 값을 돌려준다.
      * <p>
      * 표시를 남긴 뒤에는 Redis 오류로 예외를 던지지 않는다. 호출한 쪽은 예외면 표시를 지우지 못하므로, 남은 표시 때문에
      * grace 뒤 재시도가 재사용으로 판정되어 모든 세션이 끊길 수 있다. 회원 Set의 SREM은 실패해도 해가 없다
      * (토큰 값은 이미 지웠고, Set 멤버는 다음 저장의 만료 멤버 정리와 Set TTL로 사라진다).
      */
     public Optional<RefreshTokenOwner> rotateAndGetOwner(String refreshToken, Instant rotatedAt, Duration usedTtl) {
-        String tokenHash = OneTimeTokens.sha256Hex(refreshToken);
+        String tokenHash = TokenHashUtil.sha256Hex(refreshToken);
         String value = redisTemplate.execute(ROTATE_SCRIPT, List.of(tokenKey(tokenHash), usedKey(tokenHash)),
                 String.valueOf(rotatedAt.toEpochMilli()), String.valueOf(usedTtl.toMillis()));
         if (value == null) {
             return Optional.empty();
         }
-        if (value.isEmpty()) {
-            log.warn("Refresh Token 값 형식 오류로 무효 처리");
-            return Optional.empty();
-        }
-        Optional<RefreshTokenOwner> owner = RefreshTokenOwner.parse(value);
+        Optional<RefreshTokenOwner> owner = parseOwner(value);
         if (owner.isEmpty()) {
-            // Lua 형식 검사는 통과했지만 범위를 넘는 값(정수 범위 초과 등). 우리가 쓴 값에는 없으므로 표시만 지우고 무효로 본다
-            log.warn("Refresh Token 값 형식 오류로 무효 처리");
-            try {
-                redisTemplate.delete(usedKey(tokenHash));
-            } catch (DataAccessException e) {
-                log.warn("Refresh Token 폐기 표시 삭제 실패: {}", e.getClass().getSimpleName());
-            }
             return owner;
         }
         try {
@@ -199,12 +180,12 @@ public class RefreshTokenRepository {
 
     /** 폐기 표시 삭제. 표시한 뒤 검증(회원·버전·절대 만료)에 실패해 로테이션하지 못한 토큰에 쓴다 */
     public void deleteRotated(String refreshToken) {
-        redisTemplate.delete(usedKey(OneTimeTokens.sha256Hex(refreshToken)));
+        redisTemplate.delete(usedKey(TokenHashUtil.sha256Hex(refreshToken)));
     }
 
     /** 로테이션으로 폐기된 토큰이면 소유 정보와 폐기 시각. 표시가 없거나 형식이 맞지 않으면 빈 값 */
     public Optional<RotatedToken> findRotated(String refreshToken) {
-        return Optional.ofNullable(redisTemplate.opsForValue().get(usedKey(OneTimeTokens.sha256Hex(refreshToken))))
+        return Optional.ofNullable(redisTemplate.opsForValue().get(usedKey(TokenHashUtil.sha256Hex(refreshToken))))
                 .flatMap(RotatedToken::parse);
     }
 
@@ -258,6 +239,14 @@ public class RefreshTokenRepository {
         if (expired.length > 0) {
             redisTemplate.opsForSet().remove(userKey, expired);
         }
+    }
+
+    private static Optional<RefreshTokenOwner> parseOwner(String value) {
+        Optional<RefreshTokenOwner> owner = RefreshTokenOwner.parse(value);
+        if (owner.isEmpty()) {
+            log.warn("Refresh Token 값 형식 오류로 무효 처리");
+        }
+        return owner;
     }
 
     // 인자는 토큰 원문이 아니라 해시다(공개 메서드 입구에서 한 번 계산한다)

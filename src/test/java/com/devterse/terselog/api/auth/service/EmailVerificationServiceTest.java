@@ -2,8 +2,8 @@ package com.devterse.terselog.api.auth.service;
 
 import com.devterse.terselog.api.auth.constants.AuthCode;
 import com.devterse.terselog.api.auth.exception.AuthException;
-import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository;
-import com.devterse.terselog.api.auth.repository.EmailVerificationTokenRepository.VerificationTokenOwner;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository.MailTokenOwner;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.event.UserJoinedEvent;
@@ -36,13 +36,13 @@ class EmailVerificationServiceTest {
     static final String IP = "203.0.113.7";
 
     @Mock UserRepository userRepository;
-    @Mock EmailVerificationTokenRepository tokenRepository;
+    @Mock MailTokenRepository tokenRepository;
     @Mock AuthMailer mailer;
     @Mock RateLimiter rateLimiter;
 
     private EmailVerificationService service(boolean required) {
         EmailVerificationProperties properties = new EmailVerificationProperties(required, "https://blog.example.com/verify-email",
-                "no-reply@example.com", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
+                Duration.ofHours(24), 3, 10, Duration.ofHours(1));
         return new EmailVerificationService(userRepository, tokenRepository, mailer, properties,
                 new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), Runnable::run);
     }
@@ -69,7 +69,7 @@ class EmailVerificationServiceTest {
     void onUserJoined_sendsAfterCommit() {
         TransactionSynchronizationManager.initSynchronization();
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
-        given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
+        given(tokenRepository.issueEmailVerification(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service(true).onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
         verifyNoInteractions(tokenRepository);
@@ -84,11 +84,11 @@ class EmailVerificationServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         java.util.List<Runnable> queued = new java.util.ArrayList<>();
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
-                new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
+                new EmailVerificationProperties(true, "https://blog.example.com/verify-email",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
                 new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(), queued::add);
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
-        given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
+        given(tokenRepository.issueEmailVerification(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service.onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
         runAfterCommit();
@@ -103,7 +103,7 @@ class EmailVerificationServiceTest {
     void onUserJoined_executorRejects_swallowed() {
         TransactionSynchronizationManager.initSynchronization();
         EmailVerificationService service = new EmailVerificationService(userRepository, tokenRepository, mailer,
-                new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "no-reply@example.com",
+                new EmailVerificationProperties(true, "https://blog.example.com/verify-email",
                         Duration.ofHours(24), 3, 10, Duration.ofHours(1)),
                 new MailRequestRateLimiter(rateLimiter, 20), TransactionOperations.withoutTransaction(),
                 task -> { throw new java.util.concurrent.RejectedExecutionException("full"); });
@@ -131,7 +131,7 @@ class EmailVerificationServiceTest {
     void afterCommit_redisFailure_swallowed() {
         TransactionSynchronizationManager.initSynchronization();
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
-        given(tokenRepository.issue(any(), anyString(), any())).willThrow(new IllegalStateException("redis down"));
+        given(tokenRepository.issueEmailVerification(any(), anyString(), any())).willThrow(new IllegalStateException("redis down"));
 
         service(true).onUserJoined(new UserJoinedEvent(1L, "a@a.com"));
         runAfterCommit();
@@ -145,7 +145,7 @@ class EmailVerificationServiceTest {
         TransactionSynchronizationManager.initSynchronization();
         User user = user(1L, "new@a.com", false);
         given(mailer.isEmailVerificationAvailable()).willReturn(true);
-        given(tokenRepository.issue(1L, "new@a.com", Duration.ofHours(24))).willReturn("tok");
+        given(tokenRepository.issueEmailVerification(1L, "new@a.com", Duration.ofHours(24))).willReturn("tok");
 
         service(true).onEmailChanged(user);
         runAfterCommit();
@@ -164,7 +164,7 @@ class EmailVerificationServiceTest {
         given(userRepository.findByEmailAndDeletedFalse("a@a.com")).willReturn(Optional.of(user(1L, "a@a.com", false)));
         given(userRepository.findByEmailAndDeletedFalse("b@a.com")).willReturn(Optional.of(user(2L, "b@a.com", true)));
         given(userRepository.findByEmailAndDeletedFalse("c@a.com")).willReturn(Optional.empty());
-        given(tokenRepository.issue(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
+        given(tokenRepository.issueEmailVerification(1L, "a@a.com", Duration.ofHours(24))).willReturn("tok");
 
         EmailVerificationService service = service(true);
         service.resend(" a@a.com ", IP);
@@ -172,7 +172,7 @@ class EmailVerificationServiceTest {
         service.resend("c@a.com", IP);
 
         verify(mailer).sendEmailVerification(1L, "a@a.com", "tok");
-        verify(tokenRepository, times(1)).issue(any(), anyString(), any());
+        verify(tokenRepository, times(1)).issueEmailVerification(any(), anyString(), any());
     }
 
     @Test
@@ -231,24 +231,24 @@ class EmailVerificationServiceTest {
     @DisplayName("확인: 토큰이 맞으면 인증하고, 발급 뒤 이메일을 바꿨거나 탈퇴했으면 a025(400)이다")
     void confirm() {
         User user = user(1L, "a@a.com", false);
-        VerificationTokenOwner owner = mock(VerificationTokenOwner.class);
+        MailTokenOwner owner = mock(MailTokenOwner.class);
         given(owner.userId()).willReturn(1L);
-        given(tokenRepository.consume("ok")).willReturn(Optional.of(owner));
+        given(tokenRepository.consumeEmailVerification("ok")).willReturn(Optional.of(owner));
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.of(user));
         given(owner.issuedFor("a@a.com")).willReturn(true);
 
         service(true).confirm("ok");
         assertThat(user.isEmailVerified()).isTrue();
 
-        VerificationTokenOwner stale = mock(VerificationTokenOwner.class);
+        MailTokenOwner stale = mock(MailTokenOwner.class);
         given(stale.userId()).willReturn(1L);
         given(stale.issuedFor("a@a.com")).willReturn(false);
-        given(tokenRepository.consume("stale")).willReturn(Optional.of(stale));
+        given(tokenRepository.consumeEmailVerification("stale")).willReturn(Optional.of(stale));
         assertThatThrownBy(() -> service(true).confirm("stale"))
                 .isInstanceOfSatisfying(AuthException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(AuthCode.EMAIL_VERIFICATION_TOKEN_INVALID));
 
-        given(tokenRepository.consume("gone")).willReturn(Optional.empty());
+        given(tokenRepository.consumeEmailVerification("gone")).willReturn(Optional.empty());
         assertThatThrownBy(() -> service(true).confirm("gone")).isInstanceOf(AuthException.class);
     }
 }

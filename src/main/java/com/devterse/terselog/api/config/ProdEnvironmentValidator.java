@@ -38,11 +38,10 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     static final String LOCAL_EXAMPLE_ADMIN_PASSWORD = "terselog-local-admin";
     // SMTP를 줬는데 비밀번호 재설정 링크·보내는 사람이 없으면 재설정이 조용히 503이 되므로 기동을 막는다. 링크에는 토큰이 담기므로 https만 허용한다
     static final String MAIL_HOST_KEY = "spring.mail.host";
+    static final String MAIL_FROM_KEY = "app.mail.from";
     static final String PASSWORD_RESET_LINK_BASE_KEY = "app.password-reset.link-base";
-    static final String PASSWORD_RESET_MAIL_FROM_KEY = "app.password-reset.mail-from";
     static final String EMAIL_VERIFICATION_REQUIRED_KEY = "app.email-verification.required";
     static final String EMAIL_VERIFICATION_LINK_BASE_KEY = "app.email-verification.link-base";
-    static final String EMAIL_VERIFICATION_MAIL_FROM_KEY = "app.email-verification.mail-from";
     static final String OAUTH_REDIRECT_BASE_KEY = "app.oauth.redirect-base";
     private static final String HTTPS_PREFIX = "https://";
 
@@ -117,7 +116,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         List<String> missing = new ArrayList<>();
         if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) missing.add("SPRING_MAIL_HOST");
         if (isMissing(linkBase)) missing.add("APP_EMAIL_VERIFICATION_LINK_BASE");
-        if (isMissing(binder.bind(EMAIL_VERIFICATION_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
+        if (isMissing(binder.bind(MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
         if (!missing.isEmpty()) {
             throw new IllegalStateException("이메일 인증(APP_EMAIL_VERIFICATION_REQUIRED, 기본 true)에 필요한 환경변수 누락: "
                     + String.join(", ", missing) + " (메일 없이 운영하려면 APP_EMAIL_VERIFICATION_REQUIRED=false)");
@@ -134,7 +133,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         String linkBase = binder.bind(PASSWORD_RESET_LINK_BASE_KEY, String.class).orElse(null);
         List<String> missing = new ArrayList<>();
         if (isMissing(linkBase)) missing.add("APP_PASSWORD_RESET_LINK_BASE");
-        if (isMissing(binder.bind(PASSWORD_RESET_MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
+        if (isMissing(binder.bind(MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
         if (!missing.isEmpty()) {
             throw new IllegalStateException("SPRING_MAIL_HOST를 지정하면 함께 필요한 환경변수 누락: " + String.join(", ", missing));
         }

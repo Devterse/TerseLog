@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.repository;
 
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.support.RedisTestSupport;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
@@ -100,7 +101,7 @@ class RefreshTokenRepositoryRedisTest {
     }
 
     private static String h(String token) {
-        return OneTimeTokens.sha256Hex(token);
+        return TokenHashUtil.sha256Hex(token);
     }
 
     private String token() {
@@ -269,8 +270,8 @@ class RefreshTokenRepositoryRedisTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"7:2", "a:b:c", "1:2:3:4", "", "1:2:", ":2:3", "1: 2:3"})
-    @DisplayName("rotateAndGetOwner: 값 형식이 깨졌으면 빈 값이고 토큰 키는 지워지며 used 키는 만들어지지 않는다")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"7:2", "a:b:c", "1:2:3:4", "", "1:2:", ":2:3", "1: 2:3", "99999999999999999999:1:1"})
+    @DisplayName("rotateAndGetOwner: 값 형식이 깨졌으면 빈 값이고 토큰 키는 지워지며, 다시 와도 재사용으로 판정되지 않는다")
     void rotateAndGetOwner_malformed(String raw) {
         String t = token();
         usedTokens.add(h(t));
@@ -278,11 +279,11 @@ class RefreshTokenRepositoryRedisTest {
 
         assertThat(repository.rotateAndGetOwner(t, Instant.now(), Duration.ofMinutes(5))).isEmpty();
         assertThat(template.hasKey("refresh:" + h(t))).isFalse();
-        assertThat(template.hasKey("refresh:used:" + h(t))).isFalse();
+        assertThat(repository.findRotated(t)).isEmpty();
     }
 
     @Test
-    @DisplayName("rotateAndGetOwner: 부호 있는 값(+{userId}:3:...)도 Lua와 Java가 함께 받아들인다")
+    @DisplayName("rotateAndGetOwner: 부호 있는 값(+{userId}:3:...)도 받아들인다")
     void rotateAndGetOwner_signedValue() {
         String t = token();
         usedTokens.add(h(t));

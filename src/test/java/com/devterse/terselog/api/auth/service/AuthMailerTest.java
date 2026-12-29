@@ -21,17 +21,23 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 class AuthMailerTest {
 
-    PasswordResetProperties resetProps = new PasswordResetProperties("https://blog.example.com/password-reset", "reset@example.com",
+    static final String FROM = "no-reply@example.com";
+
+    PasswordResetProperties resetProps = new PasswordResetProperties("https://blog.example.com/password-reset",
             Duration.ofMinutes(30), 3, 10, Duration.ofHours(1));
     EmailVerificationProperties verifyProps = new EmailVerificationProperties(true, "https://blog.example.com/verify-email",
-            "verify@example.com", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
+            Duration.ofHours(24), 3, 10, Duration.ofHours(1));
     JavaMailSender sender = mock(JavaMailSender.class);
 
-    @SuppressWarnings("unchecked")
     private AuthMailer mailer(JavaMailSender available, PasswordResetProperties reset, EmailVerificationProperties verify) {
+        return mailer(available, reset, verify, FROM);
+    }
+
+    @SuppressWarnings("unchecked")
+    private AuthMailer mailer(JavaMailSender available, PasswordResetProperties reset, EmailVerificationProperties verify, String from) {
         ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
         given(provider.getIfAvailable()).willReturn(available);
-        return new AuthMailer(provider, reset, verify);
+        return new AuthMailer(provider, reset, verify, from);
     }
 
     private SimpleMailMessage sent() {
@@ -46,19 +52,19 @@ class AuthMailerTest {
         mailer(sender, resetProps, verifyProps).sendPasswordReset(1L, "user@example.com", "TOKEN123");
 
         SimpleMailMessage message = sent();
-        assertThat(message.getFrom()).isEqualTo("reset@example.com");
+        assertThat(message.getFrom()).isEqualTo(FROM);
         assertThat(message.getTo()).containsExactly("user@example.com");
         assertThat(message.getSubject()).isEqualTo(AuthMailer.PASSWORD_RESET_SUBJECT);
         assertThat(message.getText()).contains("https://blog.example.com/password-reset?token=TOKEN123").contains("30분");
     }
 
     @Test
-    @DisplayName("이메일 인증 메일: 인증용 보내는 사람·제목·링크·유효 시간(시간 단위)을 담아 보낸다")
+    @DisplayName("이메일 인증 메일: 보내는 사람·제목·링크·유효 시간(시간 단위)을 담아 보낸다")
     void sendEmailVerification() {
         mailer(sender, resetProps, verifyProps).sendEmailVerification(2L, "user@example.com", "TOKEN456");
 
         SimpleMailMessage message = sent();
-        assertThat(message.getFrom()).isEqualTo("verify@example.com");
+        assertThat(message.getFrom()).isEqualTo(FROM);
         assertThat(message.getTo()).containsExactly("user@example.com");
         assertThat(message.getSubject()).isEqualTo(AuthMailer.EMAIL_VERIFICATION_SUBJECT);
         assertThat(message.getText()).contains("https://blog.example.com/verify-email?token=TOKEN456").contains("24시간");
@@ -92,14 +98,18 @@ class AuthMailerTest {
         assertThat(mailer(null, resetProps, verifyProps).isPasswordResetAvailable()).isFalse();
         assertThat(mailer(null, resetProps, verifyProps).isEmailVerificationAvailable()).isFalse();
 
-        PasswordResetProperties noResetLink = new PasswordResetProperties("", "reset@example.com", Duration.ofMinutes(30), 3, 10, Duration.ofHours(1));
+        PasswordResetProperties noResetLink = new PasswordResetProperties("", Duration.ofMinutes(30), 3, 10, Duration.ofHours(1));
         AuthMailer onlyVerify = mailer(sender, noResetLink, verifyProps);
         assertThat(onlyVerify.isPasswordResetAvailable()).isFalse();
         assertThat(onlyVerify.isEmailVerificationAvailable()).isTrue();
 
-        EmailVerificationProperties noFrom = new EmailVerificationProperties(true, "https://blog.example.com/verify-email", "", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
-        AuthMailer onlyReset = mailer(sender, resetProps, noFrom);
+        EmailVerificationProperties noVerifyLink = new EmailVerificationProperties(true, "", Duration.ofHours(24), 3, 10, Duration.ofHours(1));
+        AuthMailer onlyReset = mailer(sender, resetProps, noVerifyLink);
         assertThat(onlyReset.isPasswordResetAvailable()).isTrue();
         assertThat(onlyReset.isEmailVerificationAvailable()).isFalse();
+
+        AuthMailer noFrom = mailer(sender, resetProps, verifyProps, " ");
+        assertThat(noFrom.isPasswordResetAvailable()).as("보내는 사람은 두 용도가 함께 쓴다").isFalse();
+        assertThat(noFrom.isEmailVerificationAvailable()).isFalse();
     }
 }

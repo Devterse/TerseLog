@@ -2,13 +2,13 @@ package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RefreshTokenOwner;
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository.RotatedToken;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.SetOperations;
@@ -33,11 +33,11 @@ class RefreshTokenRepositoryTest {
     @Mock ValueOperations<String, String> valueOps;
     @Mock SetOperations<String, String> setOps;
 
-    static final String TOK = OneTimeTokens.sha256Hex("tok");
-    static final String H_A = OneTimeTokens.sha256Hex("a");
-    static final String H_B = OneTimeTokens.sha256Hex("b");
-    static final String H_C = OneTimeTokens.sha256Hex("c");
-    static final String H_NONE = OneTimeTokens.sha256Hex("none");
+    static final String TOK = TokenHashUtil.sha256Hex("tok");
+    static final String H_A = TokenHashUtil.sha256Hex("a");
+    static final String H_B = TokenHashUtil.sha256Hex("b");
+    static final String H_C = TokenHashUtil.sha256Hex("c");
+    static final String H_NONE = TokenHashUtil.sha256Hex("none");
     static final Instant START = Instant.ofEpochSecond(1_700_000_000L);
 
     RefreshTokenRepository repository;
@@ -57,7 +57,7 @@ class RefreshTokenRepositoryTest {
         String token = repository.issue(new RefreshTokenOwner(5L, 3, START), ttl);
 
         assertThat(token).hasSize(43).matches("[A-Za-z0-9_-]+");
-        String hash = OneTimeTokens.sha256Hex(token);
+        String hash = TokenHashUtil.sha256Hex(token);
         verify(valueOps).set("refresh:" + hash, "5:3:1700000000", ttl);
         verify(valueOps, never()).set(eq("refresh:" + token), anyString(), any(Duration.class));
         verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
@@ -131,37 +131,15 @@ class RefreshTokenRepositoryTest {
         verify(redisTemplate, never()).delete(anyString());
     }
 
-    @Test
-    @DisplayName("rotateAndGetOwner는 Lua가 형식 오류로 빈 문자열을 돌려주면(표시 없음) 빈 값이고 Set·delete를 호출하지 않는다")
-    void rotateAndGetOwner_luaRejectedMalformed() {
+    @ParameterizedTest
+    @ValueSource(strings = {"", "5:3", "99999999999999999999:1:1"})
+    @DisplayName("rotateAndGetOwner는 값의 형식이 틀리거나 범위를 넘으면 빈 값이고 Set을 건드리지 않는다")
+    void rotateAndGetOwner_malformed(String value) {
         given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
-                .willReturn("");
+                .willReturn(value);
 
         assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
         verifyNoInteractions(setOps);
-        verify(redisTemplate, never()).delete(anyString());
-    }
-
-    @Test
-    @DisplayName("rotateAndGetOwner는 Lua는 통과했지만 Java 파싱이 실패하는 값(범위 초과)이면 표시를 지우고 빈 값이다")
-    void rotateAndGetOwner_javaParseFails_deletesMark() {
-        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
-                .willReturn("99999999999999999999:1:1");
-
-        assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty();
-        verify(redisTemplate).delete("refresh:used:" + TOK);
-        verifyNoInteractions(setOps);
-    }
-
-    @Test
-    @DisplayName("rotateAndGetOwner는 표시 삭제가 DataAccessException을 던져도 예외 없이 빈 값이다")
-    void rotateAndGetOwner_javaParseFails_deleteFails() {
-        given(redisTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(), any()))
-                .willReturn("99999999999999999999:1:1");
-        given(redisTemplate.delete("refresh:used:" + TOK)).willThrow(new org.springframework.data.redis.RedisConnectionFailureException("down"));
-
-        org.assertj.core.api.Assertions.assertThatCode(() -> assertThat(repository.rotateAndGetOwner("tok", Instant.now(), Duration.ofDays(7))).isEmpty())
-                .doesNotThrowAnyException();
     }
 
     @Test

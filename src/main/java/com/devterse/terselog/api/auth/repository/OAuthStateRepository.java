@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.repository;
 
 import com.devterse.terselog.api.auth.constants.OAuthProvider;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
@@ -34,7 +35,7 @@ public class OAuthStateRepository {
     private final StringRedisTemplate redisTemplate;
 
     public IssuedState issue(OAuthProvider provider, Long withdrawUserId, Duration ttl) {
-        IssuedState issued = new IssuedState(OneTimeTokens.newToken(), OneTimeTokens.newToken());
+        IssuedState issued = new IssuedState(TokenHashUtil.newToken(), TokenHashUtil.newToken());
         String value = provider + SEPARATOR + (withdrawUserId == null ? LOGIN : withdrawUserId) + SEPARATOR + issued.codeVerifier();
         redisTemplate.opsForValue().set(key(issued.state()), value, ttl);
         return issued;
@@ -52,6 +53,6 @@ public class OAuthStateRepository {
     }
 
     private static String key(String state) {
-        return KEY_PREFIX + OneTimeTokens.sha256Hex(state);
+        return KEY_PREFIX + TokenHashUtil.sha256Hex(state);
     }
 }

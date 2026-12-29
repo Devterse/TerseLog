@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.auth.repository;
+package com.devterse.terselog.api.auth.security;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -9,20 +9,20 @@ import java.util.HexFormat;
 import java.util.Locale;
 
 /**
- * 메일 링크용 일회용 토큰(비밀번호 재설정·이메일 인증). 원문은 메일로만 보내고 저장소에는 SHA-256 해시만 둔다
- * (Redis가 유출돼도 링크를 만들 수 없게). Refresh Token도 같은 도구로 만들고 원문 대신 해시를 키로 쓴다
- * (원문은 쿠키로만 보낸다, {@link RefreshTokenRepository}).
+ * 추측할 수 없는 토큰 만들기와, Redis에 원문 대신 둘 해시(토큰·이메일) 계산.
+ * 토큰 원문은 메일 링크·쿠키로만 보내고 Redis에는 SHA-256 해시만 둔다(Redis가 유출돼도 링크나 쿠키를 만들 수 없게).
+ * 비밀번호 재설정·이메일 인증·Refresh Token·소셜 로그인 state가 함께 쓴다.
  */
-public final class OneTimeTokens {
+public final class TokenHashUtil {
 
     private static final int TOKEN_BYTES = 32;   // 256비트
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private OneTimeTokens() {
+    private TokenHashUtil() {
     }
 
     /** URL에 그대로 넣을 수 있는 Base64URL(패딩 없음, 43자) 토큰 */
-    static String newToken() {
+    public static String newToken() {
         byte[] bytes = new byte[TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -46,7 +46,7 @@ public final class OneTimeTokens {
         return emailHash(email).equals(emailHash(other));
     }
 
-    static String sha256Hex(String value) {
+    public static String sha256Hex(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {

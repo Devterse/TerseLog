@@ -14,7 +14,7 @@ public final class AuthConstants {
     // 소셜 로그인 state 쿠키 이름
     public static final String OAUTH_STATE = "oauthState";
 
-    // OneTimeTokens로 만든 값(메일 링크의 토큰, 소셜 로그인 state)을 돌려받는 요청의 길이 상한. 발급 값은 43자(Base64URL 256비트)이고,
+    // TokenHashUtil로 만든 값(메일 링크의 토큰, 소셜 로그인 state)을 돌려받는 요청의 길이 상한. 발급 값은 43자(Base64URL 256비트)이고,
     // 상한은 큰 입력을 해시하지 않게 하는 여유값이다
     public static final int ONE_TIME_TOKEN_MAX_LENGTH = 100;
 

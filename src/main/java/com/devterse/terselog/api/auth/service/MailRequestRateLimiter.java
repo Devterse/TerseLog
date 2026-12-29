@@ -1,6 +1,6 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.repository.OneTimeTokens;
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.common.web.ClientIp;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +41,7 @@ public class MailRequestRateLimiter {
      */
     public boolean tryAcquire(String keyPrefix, String email, String clientIp, int emailLimit, int ipLimit, Duration window) {
         return rateLimiter.tryAcquire(keyPrefix + "ip:" + ClientIp.normalize(clientIp), ipLimit, window)
-                && rateLimiter.tryAcquire(keyPrefix + "email:" + OneTimeTokens.emailHash(email), emailLimit, window)
+                && rateLimiter.tryAcquire(keyPrefix + "email:" + TokenHashUtil.emailHash(email), emailLimit, window)
                 && tryAcquireDaily(clientIp);
     }
 
