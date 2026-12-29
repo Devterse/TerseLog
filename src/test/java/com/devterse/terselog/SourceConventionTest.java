@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -31,7 +32,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 바이트코드에 남지 않아 {@link ArchitectureTest}가 볼 수 없는 것(메서드 길이, 주석, 반복된 코드, 문구)을 소스에서 검사한다.
+ * 바이트코드에 남지 않아 {@link ArchitectureTest}가 볼 수 없는 것(상수만 가져다 쓰는 의존, 메서드 길이, 주석, 반복된 코드, 문구)을 소스에서 검사한다.
  * 기준과 이유는 docs/rules/structure.md "소스 검사". 실패하면 기준을 늘리지 말고 코드를 고친다.
  */
 class SourceConventionTest {
@@ -41,6 +42,9 @@ class SourceConventionTest {
     private static final int MAX_COMMENT_LINES = 15;
     private static final int DUPLICATE_LINES = 6;
     private static final Pattern MEMBER_REFERENCE = Pattern.compile("\\b([A-Z]\\w+)[.#]([a-z]\\w*)\\b(?![./]\\w)");
+    /** 다른 클래스를 가리키는 전체 이름(import, import static, 코드 안의 전체 이름). 1: 패키지, 2: 첫 클래스 이름 */
+    private static final Pattern API_REFERENCE =
+            Pattern.compile(Pattern.quote(ArchitectureTest.API) + "([a-z]+)\\.(?:[a-z]\\w*\\.)*([A-Z]\\w*|\\*)");
 
     /** 파일 → 줄 */
     private static final Map<Path, List<String>> SOURCES = new HashMap<>();
@@ -55,6 +59,38 @@ class SourceConventionTest {
             CLASSES.put(name.substring(name.lastIndexOf('.') + 1), name);
         }
         assertThat(SOURCES).as("검사할 소스").hasSizeGreaterThan(100);
+    }
+
+    @Test
+    @DisplayName("소스의 import와 전체 이름도 계층표 방향으로만 의존한다(상수는 컴파일하면 값만 남아 ArchitectureTest가 못 본다)")
+    void sourceReferencesFollowDependencyTable() {
+        Path api = MAIN.resolve(ArchitectureTest.API.replace('.', '/'));
+        List<String> violations = new ArrayList<>();
+        int references = 0;
+        for (Map.Entry<Path, List<String>> source : SOURCES.entrySet()) {
+            if (!source.getKey().startsWith(api)) {
+                continue;
+            }
+            String from = api.relativize(source.getKey()).getName(0).toString();
+            for (String line : source.getValue()) {
+                Matcher matcher = API_REFERENCE.matcher(isCode(line) ? line.replace(commentOf(line), "") : "");
+                while (matcher.find()) {
+                    references++;
+                    String to = matcher.group(1);
+                    if (!to.equals(from) && !ArchitectureTest.ALLOWED_DEPENDENCIES.getOrDefault(from, Set.of()).contains(to)
+                            && !isAcceptedException(source.getKey(), matcher.group(2))) {
+                        violations.add(source.getKey().getFileName() + ": " + from + " → " + matcher.group());
+                    }
+                }
+            }
+        }
+        assertThat(references).as("검사한 참조").isGreaterThan(100);
+        assertThat(violations).isEmpty();
+    }
+
+    // ArchitectureTest의 ignoreDependency와 같은 인정된 예외(게시판 삭제 전 글 존재 확인)
+    private static boolean isAcceptedException(Path from, String to) {
+        return from.endsWith("board/service/BoardService.java") && to.equals("PostRepository");
     }
 
     @Test
