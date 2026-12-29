@@ -143,19 +143,7 @@ public class AuthService {
             throw e;
         }
         if (found.isEmpty()) {
-            Optional<RotatedToken> rotated = refreshTokenRepository.findRotated(refreshToken);
-            if (rotated.isEmpty()) {
-                throw AuthException.refreshTokenInvalid();
-            }
-            // 폐기 직후(grace 안)의 재사용은 응답을 못 받았거나 동시에 갱신한 경우로 보고 다시 발급한다. 폐기 시각은 그대로라 grace가 늘어나지 않는다
-            if (now.isBefore(rotated.get().rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
-                return reissueWithinGrace(rotated.get().owner(), now, response);
-            }
-            // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
-            Long userId = rotated.get().owner().userId();
-            log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
-            sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
-            throw AuthException.refreshTokenReused();
+            return handleRotatedToken(refreshToken, now, response);
         }
         RefreshTokenOwner owner = found.get();
         try {
@@ -167,6 +155,20 @@ public class AuthService {
             clearRotatedMark(refreshToken, e);
             throw e;
         }
+    }
+
+    // 살아 있는 토큰이 아닐 때: 폐기 표시가 있으면 grace 안은 재발급, grace 뒤는 탈취로 처리하고, 표시도 없으면 모르는 토큰이다
+    private Optional<AuthResponse> handleRotatedToken(String refreshToken, Instant now, HttpServletResponse response) {
+        RotatedToken rotated = refreshTokenRepository.findRotated(refreshToken).orElseThrow(AuthException::refreshTokenInvalid);
+        // 폐기 직후(grace 안)의 재사용은 응답을 못 받았거나 동시에 갱신한 경우로 보고 다시 발급한다. 폐기 시각은 그대로라 grace가 늘어나지 않는다
+        if (now.isBefore(rotated.rotatedAt().plus(jwtProperties.getRefreshReuseGrace()))) {
+            return reissueWithinGrace(rotated.owner(), now, response);
+        }
+        // grace 뒤의 재사용은 탈취로 보고 그 회원의 모든 세션을 끊는다(탈취자가 이미 받은 Access Token도 버전 불일치로 막는다)
+        Long userId = rotated.owner().userId();
+        log.warn("폐기된 Refresh Token 재사용 탐지: userId={}", userId);
+        sessionRevocationService.revokeAllSessionsOrDeleteRefresh(userId);
+        throw AuthException.refreshTokenReused();
     }
 
     private Optional<AuthResponse> reissueWithinGrace(RefreshTokenOwner owner, Instant now, HttpServletResponse response) {
