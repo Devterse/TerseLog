@@ -22,6 +22,8 @@
 
 **2. 실수는 규칙으로 남긴다.** 사용자가 지적했거나 스스로 발견한 실수(틀린 가정, 잘못된 보고, 빠뜨린 확인, 잘못 쓴 스크립트)는 **같은 변경에서** `.claude/analysis-procedure.md` 6장 "실수 기록"에 한 줄(상황·원인·규칙·확인 방법)을 추가하고, 무엇을 기록했는지 보고한다. 같은 원인이 두 번째면 아래 목록에 한 줄로 올린다(비슷한 줄이 있으면 합친다).
 
+**3. 바꾼 것 때문에 낡거나 겹치게 된 것을 같은 변경에서 정리한다.** 기능·이름·조건을 바꾸면 그것을 말하는 주석·문서·설정 설명을 `git grep`으로 찾아 고치고, 새로 쓰는 계산·검사가 이미 있는지 먼저 찾아 그것을 쓴다. 코드 정리 분석은 `.claude/analysis-procedure.md` 8장 점검표로 하고, 알고도 미룬 것은 사용자에게 말하고 그 목록에 적는다.
+
 반복된 실수(시작 전과 보고 전에 지금 작업에 대입해 본다):
 - 라이브러리·DB·프레임워크의 동작을 **추측하지 않는다**. 실제로 쓸 버전으로 실행해 확인한다.
 - 코드의 동작·응답 코드·이름을 **기억으로 쓰지 않는다**. 그 파일을 열어 보고 쓴다.
@@ -95,7 +97,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 - A가 바뀔 때 B·C도 정리해야 하면 A는 도메인 이벤트만 발행하고 B·C가 같은 트랜잭션의 동기 `@EventListener`로 스스로 정리한다.
 - 간결함, 유지보수 용이, 가독성, 직관성을 지키고 **과한 추상화와 과한 분산을 하지 않는다**.
 
-**자동 검사와 예외**: `ArchitectureTest`(ArchUnit)가 계층 방향·순환·코드 규칙을 검사한다. 실패하면 코드를 고친다. **위반을 숨기는 변경은 금지**다: 동결 기록(`src/test/resources/archunit_store/`)의 삭제 외 추가·변경, `allowStoreCreation`·`refreeze` 켜기, `archunit.` 시스템 속성으로 덮어쓰기. 검사 목록과 인정된 예외는 `docs/rules/structure.md`에 있다.
+**자동 검사와 예외**: `ArchitectureTest`(ArchUnit)가 계층 방향·순환·코드 규칙을 검사한다. `SourceConventionTest`는 메서드·주석 길이, 없는 이름을 가리키는 설명, 반복된 코드를 검사한다. 실패하면 코드를 고친다. **위반을 숨기는 변경은 금지**다: `SourceConventionTest`의 기준 완화, 동결 기록(`src/test/resources/archunit_store/`)의 삭제 외 추가·변경, `allowStoreCreation`·`refreeze` 켜기, `archunit.` 시스템 속성으로 덮어쓰기. 검사 목록과 인정된 예외는 `docs/rules/structure.md`에 있다.
 
 ## 코드 규칙
 상세와 이유는 `docs/rules/`에 있다. 아래는 어기면 버그나 보안 문제가 되는 것만 모은 것이다.
@@ -168,7 +170,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 
 | 바꾼 것 | 확인할 것 |
 |---|---|
-| 모든 변경 | 맨 앞 "작업할 때 항상 할 것" 1의 표(전체 테스트 등), CI 통과, 계층표에 맞는 위치, 범위 밖 코드 미수정, 확인하지 못한 것을 보고 |
+| 모든 변경 | 이번 변경으로 낡은 설명·중복 없음, 맨 앞 "작업할 때 항상 할 것" 1의 표(전체 테스트 등), CI 통과, 계층표에 맞는 위치, 범위 밖 코드 미수정, 확인하지 못한 것을 보고 |
 | 엔드포인트 | 자원 URL·메서드·상태 코드, `SecurityConfig` matcher와 `EndpointAccessDbTest`, 본인·ADMIN 확인, 권한 필드 없음, `@Valid`, `@Operation`(공개면 `@SecurityRequirements`), 계약 호환성 |
 | 응답 코드 | 도메인 `XxxCode`에 추가, 기존 코드 재사용·의미 변경 없음 |
 | 엔티티·스키마 | 새 `V{n}`, ENUM이면 `MODIFY`, NOT NULL 추가 시 DEFAULT, 목록 쿼리면 인덱스와 `EXPLAIN` |

@@ -62,6 +62,13 @@
     - `noStringQueries`: Spring Data `@Query`(JPQL·네이티브 문자열 쿼리) 금지(`docs/rules/data.md` "엔티티 / JPA"의 문자열 쿼리 금지 규칙).
     - `noLockAnnotation`: Spring Data `@Lock` 금지(락 쿼리는 QueryDSL `setLockMode`, 같은 규칙).
     - `noRedisCallsInTransactionalMethods`: Spring `@Transactional` 메서드(클래스 수준 포함)와 그 메서드가 부르는 같은 클래스의 private 메서드(람다 본문 포함)에서 Redis 접근 클래스(`org.springframework.data.redis`에 직접 의존하는 클래스, `*RateLimiter`) 호출 금지(규칙 원본은 `docs/rules/data.md` "Redis 장애 정책"). 사각지대(메서드 참조, 익명 클래스·afterCommit, 이벤트 리스너·다른 빈을 거친 호출, 같은 클래스의 private이 아닌 메서드를 거친 호출(프록시를 거치지 않아 같은 트랜잭션에서 실행되지만 규칙은 private만 따라간다), `@Transactional`이 없는 메서드의 `TransactionOperations` 콜백, `jakarta.transaction.Transactional`·메타 어노테이션으로 건 트랜잭션)는 사람이 확인한다.
+    - `hashingOnlyInTokenHashUtil`: `MessageDigest`는 `TokenHashUtil`만 쓴다(같은 해시 코드의 반복 금지).
+- **소스 검사**: 바이트코드에 남지 않는 것은 `src/test/java/com/devterse/terselog/SourceConventionTest.java`가 `src/main/java`의 소스로 검사한다(동결 없음).
+  - 메서드 본문은 코드 30줄 이하(빈 줄·주석 제외), 이어진 주석은 15줄 이하(긴 설명은 `docs/`에 쓰고 가리킨다).
+  - 주석과 `docs/`·`CLAUDE.md`가 `클래스.멤버` 꼴로 가리키는 우리 메서드·필드는 실제로 있어야 한다(이름을 바꾸면 설명도 고친다).
+  - 같은 코드가 6줄 이상 두 곳에 반복되지 않는다(`dto` 제외: 필드가 같아도 API마다 따로 바뀐다).
+  - 문구는 "패스워드"가 아니라 "비밀번호"로 쓴다.
+  - 걸리면 숫자를 늘리거나 줄을 합쳐 피하지 말고 코드를 나누거나 합친다. 못 잡는 것(이름은 맞지만 내용이 낡은 설명, 모양이 다른 중복, 짧은 반복, 어색한 흐름)은 `.claude/analysis-procedure.md` 8장 점검표로 사람이 본다.
 - 기존 위반은 ArchUnit 동결(Freeze)로 `src/test/resources/archunit_store/`에 기록한다(2026-12-14 정리 후 계층 규칙의 기록은 비어 있다). 새 위반은 바로 실패하고, 기존 위반을 고치면 기록에서 자동으로 빠진다(빠진 기록 변경은 함께 커밋한다). 생성자 인자 목록과 줄 번호는 비교에서 무시하므로, 위반 클래스에 허용된 의존을 추가해도 실패하지 않는다.
 - **위반을 숨기는 변경 금지**: 동결 기록의 **삭제 외 모든 추가·변경**, `archunit.properties`의 `allowStoreCreation`·`refreeze`를 켜는 변경, `build.gradle` 등에서 `archunit.` 시스템 속성으로 이 설정을 덮어쓰는 변경은 하지 않는다. 리뷰에서는 "반드시 수정"이다.
 - 테스트가 실패하면 코드를 고친다. 원칙상 정당한 예외라고 판단되면(`.claude/analysis-procedure.md` 4-5) `ArchitectureTest`에 이유를 주석으로 단 명시적 예외로 넣고 이 절에도 적는다.
