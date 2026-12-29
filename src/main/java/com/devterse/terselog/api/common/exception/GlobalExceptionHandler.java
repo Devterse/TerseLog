@@ -117,7 +117,7 @@ public class GlobalExceptionHandler {
                     .headers(errorResponse.getHeaders())
                     .body(ResponseDto.of(codeData));
         }
-        // 로그 줄은 고정 문구 + 클래스명으로 남긴다(예전처럼 메시지를 한 줄 더 찍지 않음). 진단을 위해 예외 객체를 넘기므로
+        // 로그 줄은 고정 문구 + 클래스명으로 남긴다. 진단을 위해 예외 객체를 넘기므로
         // 스택 첫 줄·Caused by에는 예외 메시지가 그대로 남는다(500은 원인 파악이 우선)
         log.error("[{}] 처리되지 않은 예외: {}", INTERNAL_ERROR.getCode(), ex.getClass().getName(), ex);
         return toResponse(INTERNAL_ERROR);

@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 회원의 세션(Access·Refresh Token)을 끊는다. 무효화는 항상 새 트랜잭션에서 해, 부르는 쪽 트랜잭션이 롤백돼도 남는다.
  * <ul>
  *   <li>{@link #revokeAllSessions}: 모든 기기 로그아웃(AuthService.logoutAll). 동시 수정 충돌은 예외로 전파된다(409).</li>
- *   <li>{@link #revokeAllSessionsOrDeleteRefresh}: Refresh 재사용 탐지(AuthService.refresh)·비밀번호 변경 잠금(CredentialService).
+ *   <li>{@link #revokeAllSessionsOrDeleteRefresh}: Refresh 재사용 탐지(AuthService.refreshAccessToken)·비밀번호 변경 잠금(CredentialService).
  *       무효화에 실패하면 Refresh Token만이라도 지우고 예외를 던지지 않는다.</li>
  * </ul>
  */
@@ -39,8 +39,6 @@ public class SessionRevocationService {
 
     /**
      * tokenVersion을 올려 기존 Access Token을 무효화하고, 커밋 후 Refresh Token을 일괄 삭제한다.
-     * 일괄 삭제 전에 /refresh로 저장된 토큰은 저장된 버전 불일치로 거부된다(AuthService).
-     * 회원이 없거나 탈퇴했으면 아무것도 하지 않는다.
      *
      * @return 무효화했으면 true, 회원이 없거나 탈퇴해 아무것도 하지 않았으면 false
      */
@@ -73,7 +71,6 @@ public class SessionRevocationService {
 
     /**
      * 회원이 탈퇴하면 커밋 후 Refresh Token을 일괄 삭제한다(Access Token은 탈퇴 시 tokenVersion 증가로 이미 무효).
-     * 탈퇴 트랜잭션 안에서 동기로 실행되므로 롤백되면 삭제하지 않는다.
      */
     @EventListener
     public void onUserWithdrawn(UserWithdrawnEvent event) {
@@ -82,7 +79,6 @@ public class SessionRevocationService {
 
     /**
      * 관리자 권한이 회수되면 커밋 후 Refresh Token을 일괄 삭제한다(Access Token은 회수 시 tokenVersion 증가로 이미 무효).
-     * 역할 변경 트랜잭션 안에서 동기로 실행되므로 롤백되면 삭제하지 않는다.
      */
     @EventListener
     public void onUserAdminRevoked(UserAdminRevokedEvent event) {
@@ -91,8 +87,7 @@ public class SessionRevocationService {
 
     /**
      * 회원의 Refresh Token 일괄 삭제를 현재 트랜잭션의 커밋 후로 미룬다. 롤백되면 실행하지 않는다(세션이 끊기지 않는다).
-     * 새 트랜잭션을 열지 않으므로 트랜잭션 안에서 호출해야 한다(비밀번호 변경·탈퇴·관리자 권한 회수·{@link #revokeAllSessions}).
-     * 삭제에 실패해도 /refresh의 토큰 버전 비교(tokenVersion 증가)와 회원 없음 401(탈퇴)로 막히므로 커밋된 요청을 실패시키지 않는다.
+     * 트랜잭션 안에서 불러야 한다. 삭제에 실패하거나 커밋과 삭제 사이에 새로 발급된 토큰은 갱신 때 버전 비교로 막힌다.
      */
     public void deleteRefreshTokensAfterCommit(Long userId) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

@@ -59,7 +59,6 @@ public final class PostPreview {
     /**
      * 본문 앞 {@link #SOURCE_LENGTH}자(코드 포인트)에서 마크다운 기호를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄여
      * 앞 {@link #MAX_LENGTH}자(코드 포인트)를 돌려준다. 이모지 등 서로게이트 쌍은 반으로 자르지 않는다.
-     * 앞부분 자르기는 예전 목록 쿼리의 DB {@code SUBSTRING(content, 1, 1000)}(utf8mb4, 코드 포인트 단위)과 같은 결과다.
      */
     public static String from(String content) {
         String text = WHITESPACE.matcher(toPlainText(headCodePoints(content, SOURCE_LENGTH))).replaceAll(" ").strip();

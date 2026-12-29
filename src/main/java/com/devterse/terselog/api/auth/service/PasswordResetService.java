@@ -19,12 +19,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 
 /**
- * 비밀번호 재설정(비밀번호를 잊은 회원). 자격 증명 관리라 auth에 둔다.
- * <ol>
- *   <li>요청: 이메일을 받아 가입된 활성 회원이면 재설정 토큰을 만들고 메일을 보낸다. 가입 여부와 관계없이 같은 응답을 준다(계정 존재 노출 방지).
- *       같은 IP·같은 이메일의 요청 수를 고정 창으로 제한한다(메일 폭탄·대량 조회 방지).</li>
- *   <li>확인: 메일의 토큰과 새 비밀번호를 받아 비밀번호를 바꾸고, 비밀번호 변경과 같이 모든 세션을 끊는다.</li>
- * </ol>
+ * 비밀번호 재설정(비밀번호를 잊은 회원, docs/auth.md "비밀번호 재설정").
+ * 요청은 가입 여부와 관계없이 같은 응답을 주고(계정 존재 노출 방지), 확인은 비밀번호 변경과 같이 모든 세션을 끊는다.
  */
 @Slf4j
 @Service
@@ -44,8 +40,7 @@ public class PasswordResetService {
     // Redis 호출이 있는 메서드(confirm)에서 DB 작업만 감싼다(Boot가 구성한 transactionTemplate 빈, 기본 전파·격리)
     private final TransactionOperations transaction;
 
-    // 트랜잭션을 걸지 않는다: 횟수 제한·토큰 발급(Redis)을 DB 연결 없이 한다. 회원 조회는 리포지토리 호출 한 번이고,
-    // 엔티티는 id·email·tokenVersion(기본 컬럼)만 읽는다
+    // 트랜잭션을 걸지 않는다: 횟수 제한·토큰 발급(Redis)을 DB 연결 없이 한다
     public void request(String email, String clientIp) {
         // 설정이 없으면 이메일과 관계없이 같은 503이라 가입 여부는 드러나지 않는다
         if (!mailer.isPasswordResetAvailable()) {
@@ -81,10 +76,8 @@ public class PasswordResetService {
         String encodedPassword = passwordEncoder.encode(request.getNewPassword());
         transaction.executeWithoutResult(status -> {
             User user = userRepository.findByIdAndDeletedFalse(owner.userId()).orElseThrow(AuthException::passwordResetTokenInvalid);
-            // 발급 뒤 비밀번호 변경·재설정·모든 기기 로그아웃 등으로 버전이 바뀌었으면 쓸 수 없다
-            // 발급 뒤 이메일을 바꿨으면 옛 주소로 간 링크는 쓸 수 없다(계정 변경은 tokenVersion을 올리지 않으므로 따로 확인한다).
-            // 안 막으면 확인하지 않은 새 이메일이 인증되고, 이메일을 바꾼 뒤에도 옛 메일함의 링크로 계정을 가져갈 수 있다.
-            // 응답은 다른 무효 토큰과 같은 a018이다(이유를 드러내지 않음)
+            // 발급 뒤 비밀번호(버전)나 이메일이 바뀌었으면 쓸 수 없다. 이메일을 안 막으면 확인하지 않은 새 이메일이 인증되고,
+            // 이메일을 바꾼 뒤에도 옛 메일함의 링크로 계정을 가져갈 수 있다
             if (user.getTokenVersion() != owner.tokenVersion() || !owner.issuedFor(user.getEmail())) {
                 throw AuthException.passwordResetTokenInvalid();
             }
