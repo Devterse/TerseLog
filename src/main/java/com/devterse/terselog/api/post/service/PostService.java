@@ -117,7 +117,7 @@ public class PostService {
             throw PostException.deleteForbidden();
         }
         // 딸린 행을 벌크 삭제한 뒤 게시글을 지운다(댓글 -> 게시글 순서, FK 제약).
-        // 댓글은 comment가 이 이벤트를 받아 같은 트랜잭션에서 지운다(CommentPostDeletionListener, post는 comment를 모른다).
+        // 댓글은 comment가 이 이벤트를 받아 같은 트랜잭션에서 지운다(CommentService.onPostDeleting, post는 comment를 모른다).
         // 벌크 삭제 전에 이 트랜잭션에서 댓글 엔티티를 영속성 컨텍스트에 올리지 않는다.
         // 올려 두면 삭제된 게시글을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 날 수 있다(벌크 DELETE는 영속성 컨텍스트를 갱신하지 않음)
         eventPublisher.publishEvent(new PostDeletingEvent(postId));

@@ -1,7 +1,6 @@
 package com.devterse.terselog.api.post.service;
 
 import com.devterse.terselog.api.comment.service.CommentCreateRateLimiter;
-import com.devterse.terselog.api.comment.service.CommentPostDeletionListener;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
@@ -51,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentPostDeletionListener.class, CommentService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentService.class})
 class PostEditConcurrencyDbTest {
 
     static final int LIKERS = 8;

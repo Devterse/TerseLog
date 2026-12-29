@@ -11,7 +11,7 @@
 | 서비스 | 구체 클래스 `XxxService` 하나로 둔다(도메인 CRUD·흐름 전용 모두). 인터페이스는 구현이 여러 개이거나, 교체가 확실하거나, 계층 방향을 지키려고 의존을 뒤집을 때만 둔다(과한 추상화 금지) | `PostService`, `PasswordResetService`, `SessionRevocationService`, 인터페이스: `ImageStorage` + `LocalImageStorage`(교체), `ImageReferenceChecker`(image가 post를 모르게 config가 구현을 조립) |
 | 리포지토리 | JPA는 `XxxRepository` + (QueryDSL이 필요하면) `XxxRepositoryCustom` + `XxxRepositoryImpl`. Redis 저장소는 구체 클래스 `XxxRepository` | `PostRepositoryImpl`, `RefreshTokenRepository`, `PostViewRepository` |
 | 응답 코드·예외 | 도메인별 `XxxCode`(enum), `XxxException`(정적 팩토리는 상황 이름: `notFound()`, `accessDenied()`) | `PostCode`, `PostException.notFound()` |
-| 이벤트·리스너 | 이벤트는 일어난 일(과거형·진행형) `{대상}{사건}Event`. 리스너 메서드는 `on{사건}`(이벤트 이름에서 `Event`를 뺀 것)이고, 받는 쪽에 그 일을 맡을 서비스가 있으면 그 서비스의 메서드로, 없을 때만 전용 클래스 `{받는 쪽}{사건}Listener`를 둔다 | `UserWithdrawnEvent`, `PostDeletingEvent`, `SessionRevocationService.onUserWithdrawn`, `CommentPostDeletionListener` |
+| 이벤트·리스너 | 이벤트는 일어난 일(과거형·진행형) `{대상}{사건}Event`. 리스너 메서드는 `on{사건}`(이벤트 이름에서 `Event`를 뺀 것)이고, 받는 쪽에 그 일을 맡을 서비스가 있으면 그 서비스의 메서드로, 없을 때만 전용 클래스 `{받는 쪽}{사건}Listener`를 둔다 | `UserWithdrawnEvent`, `PostDeletingEvent`, `SessionRevocationService.onUserWithdrawn`, `CommentService.onPostDeleting` |
 | 설정 클래스 | 조립은 `XxxConfig`(config 패키지), 설정값 묶음은 `XxxProperties`(`@ConfigurationProperties`) | `SecurityConfig`, `PasswordResetProperties` |
 | 테스트 | `{대상}Test`, DB 필요 `{대상}DbTest`(전체 컨텍스트를 띄워 DB를 쓰면 Redis도 써도 `DbTest`), DB 없이 Redis만 `{대상}RedisTest` | `PostServiceTest`, `PostConcurrencyDbTest`, `RefreshTokenRepositoryRedisTest` |
 
