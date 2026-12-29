@@ -157,19 +157,19 @@ class UserRequestValidationTest {
     }
 
     @Test
-    @DisplayName("null은 NotBlank만, 빈 문자열은 NotBlank와 Size만 위반이고 BcryptMaxBytes는 위반하지 않는다")
+    @DisplayName("null은 NotBlank만, 빈 문자열은 NotBlank와 Size만 위반이고 NewPassword는 위반하지 않는다")
     void bcryptBytes_nullAndEmpty() {
         assertThat(messages(join("a@t.com", null))).containsExactly("password:NotBlank");
         assertThat(messages(join("a@t.com", "")))
-                .doesNotContain("password:BcryptMaxBytes")
+                .doesNotContain("password:NewPassword")
                 .contains("password:NotBlank");
     }
 
     @Test
-    @DisplayName("ASCII 73자는 Size와 BcryptMaxBytes가 모두 위반이다")
+    @DisplayName("ASCII 73자는 Size와 NewPassword가 모두 위반이다")
     void bcryptBytes_ascii73() {
         assertThat(messages(join("a@t.com", of(73))))
-                .containsExactlyInAnyOrder("password:Size", "password:BcryptMaxBytes");
+                .containsExactlyInAnyOrder("password:Size", "password:NewPassword");
     }
 
     @Test
