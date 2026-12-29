@@ -21,7 +21,7 @@ public interface PostRepositoryCustom {
     Optional<Long> lockById(Long id);
 
     // 카운터 원자 UPDATE. 반환값은 갱신된 행 수(없는 글이면 0)
-    int addViewCount(Long id, int delta);
+    int incrementViewCount(Long id);
 
     int incrementCommentCount(Long id);
 

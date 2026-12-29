@@ -51,7 +51,7 @@ public class PostResponse {
         this.updateAt = updateAt;
     }
 
-    /** viewCnt만 바꾼 사본(DB 값에 아직 반영되지 않은 Redis 증가분을 더할 때) */
+    /** viewCnt만 바꾼 사본(DB에서 읽은 뒤 이번 조회를 더할 때) */
     public PostResponse withViewCnt(int viewCnt) {
         return new PostResponse(id, title, content, viewCnt, commentCnt, board, user, createAt, updateAt);
     }

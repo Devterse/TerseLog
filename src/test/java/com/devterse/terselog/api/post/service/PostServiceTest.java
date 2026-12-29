@@ -37,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import org.springframework.data.domain.PageRequest;
@@ -47,7 +48,6 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -195,10 +195,11 @@ class PostServiceTest {
     }
 
     @Test
-    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, 응답 조회수는 DB 값 + 반환된 증가분(이번 조회 포함)이다")
-    void get_firstView_addsPending() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
+    @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, DB 조회수를 1 올린 뒤 이번 조회를 더해 응답한다")
+    void get_firstView_increments() {
+        given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.incrementViewCount(100L)).willReturn(1);
 
         var response = postService.get(100L, "1.2.3.4");
 
@@ -206,53 +207,52 @@ class PostServiceTest {
         assertThat(response.getViewCnt()).isEqualTo(6);
         InOrder order = inOrder(postRepository, postViewRepository);
         order.verify(postRepository).findDetailById(100L);
-        order.verify(postViewRepository).recordView(100L, "ip:1.2.3.4");
-        verify(postRepository, never()).existsById(any());
+        order.verify(postViewRepository).recordFirstView(100L, "ip:1.2.3.4");
+        order.verify(postRepository).incrementViewCount(100L);
     }
 
     @Test
-    @DisplayName("중복 조회도 DB 값 + 아직 반영되지 않은 증가분을 응답한다")
-    void get_repeatView_returnsDbPlusPending() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(3L);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
-
-        var response = postService.get(100L, "1.2.3.4");
-
-        assertThat(response.getViewCnt()).isEqualTo(8);
-    }
-
-    @Test
-    @DisplayName("Redis 장애(recordView가 0)면 DB 값 그대로 응답한다")
-    void get_redisDown_returnsDbValue() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(0L);
+    @DisplayName("첫 조회가 아니면(Redis 장애 포함) DB에 쓰지 않고 DB 값 그대로 응답한다")
+    void get_repeatView_returnsDbValue() {
+        given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(false);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
 
         var response = postService.get(100L, "1.2.3.4");
 
         assertThat(response.getViewCnt()).isEqualTo(5);
+        verify(postRepository, never()).incrementViewCount(any());
     }
 
     @Test
-    @DisplayName("get은 DB에 조회수를 더하지 않는다(Redis에만 쌓는다)")
-    void get_doesNotWriteViewCountToDb() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
+    @DisplayName("조회수 올리기가 실패해도 글은 DB 값 그대로 보여 준다")
+    void get_incrementFails_returnsPost() {
+        given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.incrementViewCount(100L)).willThrow(new CannotAcquireLockException("lock"));
 
-        postService.get(100L, "1.2.3.4");
+        assertThat(postService.get(100L, "1.2.3.4").getViewCnt()).isEqualTo(5);
+    }
 
-        verify(postRepository, never()).addViewCount(any(), anyInt());
+    @Test
+    @DisplayName("읽은 뒤 글이 지워져 올린 행이 없으면 읽은 값 그대로 응답한다")
+    void get_deletedMeanwhile_returnsReadValue() {
+        given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
+        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.incrementViewCount(100L)).willReturn(0);
+
+        assertThat(postService.get(100L, "1.2.3.4").getViewCnt()).isEqualTo(5);
     }
 
     @Test
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
-        given(postViewRepository.recordView(100L, "user:7")).willReturn(1L);
+        given(postViewRepository.recordFirstView(100L, "user:7")).willReturn(true);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponses.detail(post)));
         TestAuth.login(7L, Role.USER);
 
         postService.get(100L, "1.2.3.4");
 
-        verify(postViewRepository).recordView(100L, "user:7");
+        verify(postViewRepository).recordFirstView(100L, "user:7");
     }
 
     @ParameterizedTest
@@ -260,24 +260,25 @@ class PostServiceTest {
     @ValueSource(strings = {" ", ""})
     @DisplayName("비로그인 조회에서 IP가 null·공백이면 조회 기록 키는 ip:unknown이다")
     void get_blankIp_usesUnknown(String clientIp) {
-        given(postViewRepository.recordView(100L, "ip:unknown")).willReturn(1L);
+        given(postViewRepository.recordFirstView(100L, "ip:unknown")).willReturn(true);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.incrementViewCount(100L)).willReturn(1);
 
         var response = postService.get(100L, clientIp);
 
         assertThat(response.getViewCnt()).isEqualTo(6);
-        verify(postViewRepository).recordView(100L, "ip:unknown");
+        verify(postViewRepository).recordFirstView(100L, "ip:unknown");
     }
 
     @Test
     @DisplayName("비로그인 조회에서 IP의 앞뒤 공백은 지우고 기록 키를 만든다")
     void get_ipWithSpaces_isStripped() {
-        given(postViewRepository.recordView(100L, "ip:1.2.3.4")).willReturn(1L);
+        given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
         given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
 
         postService.get(100L, " 1.2.3.4 ");
 
-        verify(postViewRepository).recordView(100L, "ip:1.2.3.4");
+        verify(postViewRepository).recordFirstView(100L, "ip:1.2.3.4");
     }
 
     @Test
@@ -288,8 +289,8 @@ class PostServiceTest {
         assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(PostCode.POST_NOT_FOUND));
-        verify(postViewRepository, never()).recordView(any(), any());
-        verify(postRepository, never()).addViewCount(any(), anyInt());
+        verify(postViewRepository, never()).recordFirstView(any(), any());
+        verify(postRepository, never()).incrementViewCount(any());
     }
 
     @Test

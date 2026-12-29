@@ -232,7 +232,7 @@
 - `deploy/restore.sh`: 백업이 온전한지 먼저 확인하고 app을 멈춘 뒤 DB를 다시 만들고 이미지를 바꾼다. 이어서 Redis를 비운다(`FLUSHALL`).
   - Redis를 비우는 이유: 백업 뒤에 가입한 회원의 id는 복원 뒤 새 회원이 다시 받을 수 있다. 남은 Refresh Token(`userId:tokenVersion`)이 그 새 회원의 것으로 통과할 수 있다.
   - 한계: 이미 발급된 Access Token은 만료(`app.jwt.access-ttl`)까지 같은 문제가 남는다. 그래서 `docs/deploy.md`는 복원 **전에** `.env.prod`의 `JWT_SECRET`을 바꾸게 한다(`restore.sh`가 마지막에 app을 새 값으로 다시 만들므로 옛 토큰이 통하는 틈이 없다).
-- 백업하지 않는 것: Redis(로그인·일회용 토큰·횟수 제한·반영 전 조회수), 인증서(Caddy가 다시 받는다), 모니터링용 DB 계정(`docs/deploy.md` 11단계에서 다시 만든다), `.env.prod`(비밀값이라 따로 보관).
+- 백업하지 않는 것: Redis(로그인·일회용 토큰·횟수 제한·조회 기록), 인증서(Caddy가 다시 받는다), 모니터링용 DB 계정(`docs/deploy.md` 11단계에서 다시 만든다), `.env.prod`(비밀값이라 따로 보관).
 - 한계: 이미지를 매번 통째로 담으므로 이미지가 많아지면 디스크를 (이미지 크기 × 보관 일수)만큼 쓴다. 서버 밖으로 보내는 것은 아직 수동이다.
 
 ## 이미지 배포(CD)

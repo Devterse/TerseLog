@@ -62,7 +62,7 @@ class PostEditConcurrencyDbTest {
     @Autowired TransactionTemplate tx;
     @Autowired PostService postService;
     @Autowired CommentService commentService;
-    @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행(조회수 반영은 PostRepository.addViewCount로 직접 한다)
+    @MockitoBean PostViewRepository postViewRepository;   // Redis 없이 실행(조회수는 PostRepository.incrementViewCount로 직접 한다)
     @Autowired PostRepository postRepository;
     @MockitoBean PostCreateRateLimiter postCreateRateLimiter;
     @MockitoBean CommentCreateRateLimiter commentCreateRateLimiter;
@@ -136,12 +136,12 @@ class PostEditConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("게시글 수정이 조회수 반영(addViewCount)과 동시에 실행돼도 모두 성공하고 view_cnt는 반영한 합과 같다(유실 없음)")
-    void editWithViewCountFlush() throws Exception {
+    @DisplayName("게시글 수정이 조회수 올리기(incrementViewCount)와 동시에 실행돼도 모두 성공하고 view_cnt는 올린 횟수와 같다(유실 없음)")
+    void editWithViewCountIncrement() throws Exception {
         // given
         List<Long> users = new ArrayList<>();
         List<Runnable> tasks = new ArrayList<>();
-        AtomicInteger views = new AtomicInteger();   // 반영한 증가분의 합
+        AtomicInteger views = new AtomicInteger();   // 올린 횟수
         users.add(userIds.get(0));
         tasks.add(() -> {
             for (int r = 0; r < EDITS; r++) {
@@ -152,9 +152,8 @@ class PostEditConcurrencyDbTest {
             users.add(userIds.get(i));
             tasks.add(() -> {
                 for (int r = 0; r < VIEWS_PER_THREAD; r++) {
-                    int delta = 1 + r % 3;
-                    tx.executeWithoutResult(s -> assertThat(postRepository.addViewCount(postId, delta)).isEqualTo(1));
-                    views.addAndGet(delta);
+                    tx.executeWithoutResult(s -> assertThat(postRepository.incrementViewCount(postId)).isEqualTo(1));
+                    views.incrementAndGet();
                 }
             });
         }

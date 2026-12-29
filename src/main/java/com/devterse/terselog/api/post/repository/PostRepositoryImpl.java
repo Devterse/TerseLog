@@ -90,13 +90,12 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .fetchOne());
     }
 
-    // Redis에 모아 둔 조회수 증가분을 반영한다(PostViewCountFlusher). DB에서 원자적으로 더하므로 다른 카운터 갱신과 섞여도 누락이 없다.
-    // 반영 트랜잭션은 엔티티를 읽지 않으므로 flush·clear가 필요 없다
+    // DB에서 원자적으로 더하므로 다른 카운터 갱신과 섞여도 누락이 없다. 부르는 트랜잭션이 엔티티를 읽지 않으므로 flush·clear가 필요 없다
     @Override
-    public int addViewCount(Long id, int delta) {
+    public int incrementViewCount(Long id) {
         return Math.toIntExact(jpaQueryFactory
                 .update(post)
-                .set(post.viewCnt, post.viewCnt.add(delta))
+                .set(post.viewCnt, post.viewCnt.add(1))
                 .where(post.id.eq(id))
                 .execute());
     }

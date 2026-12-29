@@ -7,6 +7,7 @@ import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.service.CommentService;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
+import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -44,6 +46,9 @@ import static com.devterse.terselog.api.board.entity.QBoard.board;
 import static com.devterse.terselog.api.comment.entity.QComment.comment;
 import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 
 /**
  * 같은 게시글에 대한 동시 요청(댓글 등록·좋아요)이 데드락 없이 모두 성공하는지 실제 MariaDB로 확인한다.
@@ -206,5 +211,39 @@ class PostConcurrencyDbTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("같은 글의 첫 조회와 댓글 등록이 동시에 몰려도 모두 성공하고 조회수·댓글 수가 요청 수와 같다")
+    void concurrentFirstViewsAndComments() throws Exception {
+        given(postViewRepository.recordFirstView(anyLong(), anyString())).willReturn(true);
+
+        long failures = runConcurrently(r -> {
+            postService.get(postId, "1.2.3.4");
+            commentService.addComment(postId, CommentCreate.builder().content("c" + r).build());
+        });
+
+        assertThat(failures).isZero();
+        em.clear();
+        Post saved = em.find(Post.class, postId);
+        assertThat(saved.getViewCnt()).isEqualTo(THREADS * REQUESTS_PER_THREAD);
+        assertThat(saved.getCommentCnt()).isEqualTo(THREADS * REQUESTS_PER_THREAD);
+    }
+
+    @Test
+    @DisplayName("다른 작업이 게시글 행을 오래 잠가 조회수를 못 올려도 글은 보여 준다")
+    void firstView_whileRowLocked_returnsPost() {
+        given(postViewRepository.recordFirstView(anyLong(), anyString())).willReturn(true);
+
+        PostResponse response = tx.execute(s -> {
+            postRepository.findByIdForUpdate(postId).orElseThrow();
+            // 다른 연결에서 조회한다. 행 락 대기 상한(innodb_lock_wait_timeout)까지 기다린 뒤 조회수만 포기한다
+            return CompletableFuture.supplyAsync(() -> postService.get(postId, "1.2.3.4")).join();
+        });
+
+        assertThat(response.getTitle()).isEqualTo("t");
+        assertThat(response.getViewCnt()).isZero();
+        em.clear();
+        assertThat(em.find(Post.class, postId).getViewCnt()).isZero();
     }
 }
