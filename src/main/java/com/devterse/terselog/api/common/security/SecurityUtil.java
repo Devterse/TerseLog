@@ -33,12 +33,7 @@ public final class SecurityUtil {
 
     /** 로그인한 사용자 본인인지(본인만 허용할 때) */
     public static boolean isCurrentUser(Long userId) {
-        try {
-            Long currentUserId = getLoginUserId();
-            return currentUserId != null && currentUserId.equals(userId);
-        } catch (CustomException e) {
-            return false;
-        }
+        return findLoginUserId().filter(loginUserId -> loginUserId.equals(userId)).isPresent();
     }
 
     /** 리소스의 소유자이거나 ADMIN인지(수정·삭제 권한 검사용) */

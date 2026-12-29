@@ -272,7 +272,7 @@ class ImageServiceTest {
     }
 
     @Test
-    @DisplayName("저장이 런타임 예외로 실패해도 release하고 그 예외를 그대로 던진다")
+    @DisplayName("저장이 런타임 예외로 실패해도 기록을 지우고 release하고 그 예외를 그대로 던진다")
     void upload_storeRuntimeFailure_releases() throws Exception {
         given(quota.tryReserve(eq(USER_ID), anyLong())).willReturn(true);
         IllegalStateException failure = new IllegalStateException("boom");
@@ -280,6 +280,7 @@ class ImageServiceTest {
 
         assertThatThrownBy(() -> imageService.upload(file(png(8, 8)))).isSameAs(failure);
 
+        verify(imageRepository).delete(any(Image.class));
         verify(quota).release(eq(USER_ID), anyLong());
     }
 
