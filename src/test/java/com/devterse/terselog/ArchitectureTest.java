@@ -1,5 +1,6 @@
 package com.devterse.terselog;
 
+import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.board.service.BoardService;
 import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.repository.PostRepository;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -51,7 +53,7 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
  * CLAUDE.md "패키지 구조 규칙"과 "자동 검사와 예외"의 규칙을 테스트로 강제한다. 모든 도메인 패키지에 적용된다.
  * <ul>
  *   <li>패키지 구조: 소속, 계층 방향, 도메인 패키지 순환, 엔티티 → DTO 금지</li>
- *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}(상태는 {@code ResponseDto.toResponseEntity()}로만), 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL), 트랜잭션 안 Redis 호출 금지</li>
+ *   <li>코드 규칙: {@code LocalDateTime.now()}·표준 출력 금지, 해시 계산은 한 곳에만, 엔티티 setter 금지, 컨트롤러 응답은 {@code ResponseEntity<ResponseDto<T>>}(상태는 {@code ResponseDto.toResponseEntity()}로만), 문자열 쿼리({@code @Query})·{@code @Lock} 금지(QueryDSL), 트랜잭션 안 Redis 호출 금지</li>
  * </ul>
  * <p>
  * 계층표는 순환이 없는 방향 그래프이므로, 표에 있는 패키지끼리 새 순환이 생기려면 표에 없는(금지된) 의존이 반드시 생기고
@@ -152,6 +154,13 @@ class ArchitectureTest {
     static final ArchRule noLocalDateTimeNow =
             noClasses().should().callMethod(LocalDateTime.class, "now")
                     .as("인자 없는 LocalDateTime.now()를 쓰지 않는다(UTC 기준: UtcTime.now() 사용)");
+
+    /** 해시 계산을 여러 클래스에 되풀이하지 않는다. 필요한 형식은 {@code TokenHashUtil}에 추가한다. */
+    @ArchTest
+    static final ArchRule hashingOnlyInTokenHashUtil =
+            noClasses().that().doNotBelongToAnyOf(TokenHashUtil.class)
+                    .should().dependOnClassesThat().belongToAnyOf(MessageDigest.class)
+                    .as("해시 계산(MessageDigest)은 TokenHashUtil 한 곳에만 둔다");
 
     /** 로그는 {@code @Slf4j}로 남긴다. */
     @ArchTest
