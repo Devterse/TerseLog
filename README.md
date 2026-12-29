@@ -10,7 +10,7 @@
 | Framework | Spring Boot 4.2.1, Spring Security 7 |
 | 인증 | JWT (jjwt 0.13.0) Access Token + Redis Refresh Token (HttpOnly 쿠키) |
 | DB / ORM | MariaDB, Spring Data JPA (Hibernate 7), QueryDSL 7.8 (OpenFeign), Flyway, p6spy |
-| Cache | Redis (Jedis) — Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 버퍼 |
+| Cache | Redis (Jedis) — Refresh Token·일회용 토큰 저장, 횟수 제한·잠금, 조회수 중복 방지 |
 | JSON | Jackson 3 |
 | API 문서 | springdoc-openapi 3.3 (Swagger UI) |
 | 모니터링 | Spring Boot Actuator (내부 전용 관리 포트: health·info·metrics) |

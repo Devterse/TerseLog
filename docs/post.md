@@ -14,7 +14,7 @@
 - 게시판별 목록은 `GET /api/v1/boards/{boardId}/posts`(공개), 등록은 `POST /api/v1/boards/{boardId}/posts`(로그인 회원, 글쓰기 권한은 위 절)다. 컨트롤러는 자원(게시글)의 도메인인 post의 `PostController`에 있다.
 - 게시글 조회(`findDetailById`)와 목록, 댓글·대댓글 목록은 프로젝션(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 읽는다. 목록 뒤에 붙이는 값(대댓글 수 `withReplyCount`)은 서비스가 사본으로 채운다. 없는 게시판의 목록은 빈 목록이 아니라 404(`b003`)다.
 - 게시판 목록 쿼리(`PostRepositoryImpl.getList`)는 OFFSET(`(page-1)×size`)이 기준값 `app.post.list-deferred-join-offset`(기본 1000, 페이지 크기 10이면 101페이지부터) **미만이면 한 쿼리**(프로젝션 + 게시판·작성자 조인 + 조건·정렬·OFFSET/LIMIT, SQL은 게시판 존재 확인 + 목록 + count(첫 페이지이거나 결과가 1건 이상이면서 페이지 크기보다 적으면 생략)), **이상이면 두 단계(지연 조인)** 다. 앞쪽 페이지는 버리는 행이 적어 두 단계로 얻는 것이 없고 SQL 왕복만 늘기 때문이다(항상 두 단계일 때 1페이지 처리량 1,588 → 1,463 req/s(-7.9%), 900페이지 25.7 → 1,120 req/s, VU 50 3회 중앙값. 측정은 1·900페이지만 해서 경계값 1000은 추정). 0이면 모든 페이지를 두 단계로 읽고 음수면 기동에 실패한다. 두 단계: ① 조인 없이 조건·정렬·OFFSET/LIMIT으로 그 페이지의 id만 고르고(정렬마다 `(board_id, 정렬 기준, id)` 인덱스만 읽는 커버링: 최근순 `idx_post_board_created`, 댓글·조회순 `idx_post_board_comment_cnt`·`idx_post_board_view_cnt`), ② 고른 id만 `IN`(+ 같은 게시판 조건)으로 다시 읽으며 게시판·작성자를 조인해 프로젝션하고 같은 정렬(정렬 기준 + `id DESC`)로 정렬한다. id가 없으면 ②를 생략한다. 깊은 페이지에서 버리는 행의 전체 행 읽기와 조인을 없애기 위함이다(글 1만 건 게시판 900페이지: 한 쿼리 ANALYZE 176ms, id 고르기 1.6ms). QueryDSL JPA는 FROM 서브쿼리를 지원하지 않아 쿼리를 나누므로 두 단계 목록 요청의 SQL은 게시판 존재 확인 + id 고르기 + 본 조회 + count(같은 기준을 ①의 id 결과에 적용, 생략하면 전체 개수는 offset + id 수)다. 전체 개수와 마지막 여부는 ①의 id 결과 기준으로 계산한다. ①과 ② 사이에 글이 지워지거나 다른 게시판으로 옮겨지면 그 페이지 항목만 페이지 크기보다 덜 차고 전체 개수·마지막 여부는 ① 기준이다(단, 마지막 페이지에서는 `PageImpl`이 전체 개수를 offset + 받은 항목 수로 맞추므로 지워진 만큼 줄어 보이고, 마지막 여부는 그대로다), 카운터 정렬은 ②가 그 시점 값으로 다시 정렬한다(같은 페이지 안 순서만 바뀔 수 있음).
-- 정렬 3종(`PostSortType`: 최근순 `RECENT`, 댓글순 `COMMENT`, 조회순 `HITS`)은 모두 게시판 조건 + 정렬 기준 + `id` 복합 인덱스를 역방향으로 읽어 filesort 없이, 검색어가 없으면 페이지만큼만 읽는다(검색어가 있으면 맞는 행이 페이지만큼 찰 때까지 인덱스 순서로 읽는다). 카운터 정렬 인덱스(`V10__post_counter_sort_indexes.sql`)가 생기기 전에는 카운터 정렬(당시 좋아요·댓글·조회순)이 게시판의 모든 행을 읽어 filesort했다(글 1만 건 게시판 1페이지 좋아요순 VU 50에서 약 22 req/s, 같은 1페이지 최신순 1,641 req/s. ANALYZE 1만 행 읽기 365ms → 10행). 대가로 `comment_cnt`의 원자 UPDATE(댓글 등록·삭제)마다 보조 인덱스 항목이 옮겨지고, `view_cnt`는 반영 주기(`PostViewCountFlusher`)마다 옮겨진다. 측정(VU 50, 3회 중앙값, 좋아요가 있던 때): 1페이지 좋아요순 22.2 → 1,533.7, 댓글순 1,607.5, 조회순 1,576.6 req/s(인덱스 전 좋아요순과 같은 구조), 같은 구조의 카운터 UPDATE 쓰기(좋아요·취소) 793.0 → 808.0 req/s(편차 범위, 데드락 0)로 쓰기 비용은 측정되지 않을 만큼 작았다.
+- 정렬 3종(`PostSortType`: 최근순 `RECENT`, 댓글순 `COMMENT`, 조회순 `HITS`)은 모두 게시판 조건 + 정렬 기준 + `id` 복합 인덱스를 역방향으로 읽어 filesort 없이, 검색어가 없으면 페이지만큼만 읽는다(검색어가 있으면 맞는 행이 페이지만큼 찰 때까지 인덱스 순서로 읽는다). 카운터 정렬 인덱스(`V10__post_counter_sort_indexes.sql`)가 생기기 전에는 카운터 정렬(당시 좋아요·댓글·조회순)이 게시판의 모든 행을 읽어 filesort했다(글 1만 건 게시판 1페이지 좋아요순 VU 50에서 약 22 req/s, 같은 1페이지 최신순 1,641 req/s. ANALYZE 1만 행 읽기 365ms → 10행). 대가로 `comment_cnt`(댓글 등록·삭제)와 `view_cnt`(첫 조회)의 원자 UPDATE마다 보조 인덱스 항목이 옮겨진다. 측정(VU 50, 3회 중앙값, 좋아요가 있던 때): 1페이지 좋아요순 22.2 → 1,533.7, 댓글순 1,607.5, 조회순 1,576.6 req/s(인덱스 전 좋아요순과 같은 구조), 같은 구조의 카운터 UPDATE 쓰기(좋아요·취소) 793.0 → 808.0 req/s(편차 범위, 데드락 0)로 쓰기 비용은 측정되지 않을 만큼 작았다.
 - 좋아요 기능은 2026-12-20에 제거했다(블로그에 필요 없다는 결정). `V12__drop_likes.sql`이 `tb_post_like`, `idx_post_board_like_cnt`, `tb_post.like_cnt`를 지운다(MariaDB는 컬럼 DROP 때 그 컬럼을 포함한 복합 인덱스를 지우지 않고 줄여 남기므로 인덱스를 먼저 지운다). 응답 코드 `p010`·`p011`은 재사용하지 않는다.
 - 게시글 목록(게시판 목록)의 미리보기(`preview`, 최대 `PostPreview.MAX_LENGTH` 100자)는 **글 등록·수정 때 한 번 계산해** `tb_post.preview`(VARCHAR(100), NOT NULL)에 저장하고, 목록 쿼리는 본문 대신 이 컬럼만 읽는다(목록 요청마다 정규식을 돌리지 않게). `Post` 생성자와 `edit()`가 content와 함께 계산하므로 미리보기는 항상 현재 본문에서 나온 값이다.
 - 생성 규칙(`post.preview.PostPreview.from`): 본문 앞 `PostPreview.SOURCE_LENGTH`(1,000자, 코드 포인트 기준)만 입력으로 써서 마크다운 기호(제목·인용·목록·강조·코드 블록·이미지·링크 주소·표)를 걷어내고, 줄바꿈·연속 공백을 한 칸으로 줄인 뒤 앞 100자(코드 포인트 기준, 이모지를 반으로 자르지 않음)를 자른다. 렌더링이 아닌 근사치이고 원시 HTML은 글자 그대로 둔다. 앞부분이 이미지·코드 블록뿐이면 빈 문자열일 수 있다.
@@ -25,23 +25,22 @@
 ## 조회수
 - 같은 조회자(로그인 `user:{id}`, 비로그인 `ip:{IP}`, IP는 `ClientIp.normalize`로 앞뒤 공백을 지우고 비어 있으면 `unknown`)의 첫 조회만 올린다. Redis `post:view:{postId}:{viewerKey}`를 SET NX로 남긴다(TTL `app.post.view-dedup-ttl`, `PostViewRepository`).
 - `GET /api/v1/posts/{postId}?countView=false`는 조회수를 올리지 않고 Redis도 쓰지 않는다(`PostService.getWithoutView`, 응답 `viewCnt`는 DB 값). 프론트의 Cloudflare Worker가 공유 미리보기(제목·설명·이미지)를 만들려고 글을 읽을 때 쓴다. 생략하면 지금까지처럼 조회수를 올린다. 누구나 붙일 수 있지만 조회수를 덜 세는 쪽이라 남용할 이득이 없다.
-- 조회수는 DB에 바로 쓰지 않고 **Redis에 증가분을 쌓았다가 주기적으로 반영**한다(같은 인기 글에 조회마다 UPDATE가 나가면 행 락 경합으로 처리량이 떨어지고 댓글 변경과도 줄을 선다).
-  - 키(`PostViewRepository`): 증가분 `post:view:pending:{postId}`(정수, TTL 없음), 반영 대상 목록 `post:view:dirty`(Set). 증가분 키가 있으면 그 글은 dirty에 있다(쌓기·꺼내기·되돌리기가 모두 Lua 하나라 이 조건이 깨지지 않는다). 여러 키를 한 스크립트에서 쓰므로 단일 Redis(비클러스터) 전제다.
-  - 조회(`recordView`, Lua 하나): 조회 기록 SET NX가 성공하면 INCR + SADD 하고 증가분을 반환, 첫 조회가 아니면 증가분을 읽기만 한다(GET). Redis 왕복은 조회당 1번이다.
-  - 반영(`PostViewCountFlusher`): `app.post.view-flush-interval`(기본 10s, 이전 반영이 끝난 뒤부터) 마다 dirty에서 `app.post.view-flush-batch-size`(100)개 글을 SPOP하고 각 증가분을 GET + DEL하는 Lua로 원자적으로 꺼낸 뒤, 한 트랜잭션에서 id 오름차순으로 `view_cnt = view_cnt + delta` 원자 UPDATE를 한다(`PostRepository.addViewCount`). 꺼낸 배치가 가득 차면 다음 배치를 이어서 꺼낸다. 앱 종료 때(`SmartLifecycle` stop, phase 1: 웹 서버가 멈춘 뒤, Redis 연결이 멈추기 전) 한 번 더 반영한다(best effort). 끄는 설정은 없다.
-- 처리 순서(`PostService.get`, **트랜잭션 없음**, DB 쓰기 없음): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → `recordView` → `withViewCnt`.
-  - 트랜잭션을 걸지 않는 이유(조회 readOnly 규칙의 예외): 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않는다. 그 안에서 `recordView`를 부르면 Redis가 응답하지 않을 때 타임아웃(`spring.data.redis.timeout`, `docs/environment.md` "Redis 접속 옵션") 동안 연결을 쥐어, 동시 조회가 연결 풀을 채우고 Redis를 쓰지 않는 API까지 기다린다(재현: Redis 일시정지 + 조회 30건 동시 → `GET /boards` 0.12s → 8.5s, 타임아웃 3s 설정 때 측정). 프로젝션 조회 한 번뿐이라 리포지토리 호출이 연결을 잡았다 바로 돌려준다.
-- 응답 `viewCnt` = **DB에서 읽은 값 + 그 글의 아직 반영되지 않은 증가분**(첫 조회면 이번 조회 포함, 중복 조회여도 같은 스크립트가 읽어 더한다). 반영이 DB 읽기와 Redis 호출 사이에 끝나면 그 반영분이 이 응답에서 빠질 수 있다(일시적으로 적게 보일 뿐 많게 보이지는 않는다: 반영은 Redis에서 꺼낸 뒤 DB에 더하므로 같은 증가분이 양쪽에 동시에 잡히지 않는다).
-- 목록(`viewCnt`)은 DB 값만 쓰므로 최대 반영 주기만큼 늦다.
-- 정확성:
-  - 조회와 꺼내기가 겹쳐도 증가분이 사라지지 않는다: 두 스크립트는 Redis에서 하나씩 실행되므로, 꺼낸 뒤의 조회는 증가분 키를 1부터 새로 만들고 dirty에 다시 넣어 다음 반영에 들어간다.
-  - 여러 서버가 동시에 반영해도 같은 증가분을 두 번 더하지 않는다: SPOP·GET + DEL로 꺼낸 글과 증가분은 꺼낸 서버만 가진다.
-  - 꺼낸 뒤 DB 반영이 실패하면 꺼낸 증가분을 Redis에 되돌리고(INCRBY + SADD, Lua 하나) 이번 주기를 멈춘다. 되돌리기도 실패하면 그 증가분은 유실된다(warn). 드물게 DB 커밋은 성공했는데 커밋 응답만 끊겨 예외가 나면, 되돌린 증가분이 다음 주기에 한 번 더 더해진다(이중 반영, 표시용 값이라 감수).
-  - 읽은 뒤 글이 지워져도 조회 응답은 200이다(예전처럼 404로 바꾸지 않는다). 지워진 글의 증가분은 반영 때 UPDATE 0행으로 버린다.
-- Redis 장애·한계:
-  - 조회 때 Redis 오류면 조회는 성공하고 조회수만 올리지 않는다(응답은 DB 값, `DataAccessException`만 잡고 warn).
-  - 반영 중 Redis 오류면 꺼내기 전이면 키가 남아 다음 주기에 다시 시도한다.
-  - Redis 재시작·데이터 유실 때 아직 반영하지 않은 증가분(최대 반영 주기 동안의 조회)은 사라진다(조회수 정확도보다 처리량을 택한 결정).
+- 첫 조회면 **DB에 바로 1을 더한다**(`PostRepository.incrementViewCount`, 원자 UPDATE). 목록의 조회수도 바로 맞는다.
+- 처리 순서(`PostService.get`, **메서드에 트랜잭션 없음**): 프로젝션 조회(`findDetailById`, 없으면 404라 Redis 키를 남기지 않음) → `recordFirstView`(Redis) → 첫 조회일 때만 짧은 트랜잭션으로 UPDATE → 읽은 값 + 1로 응답.
+  - 트랜잭션으로 전체를 감싸지 않는 이유(조회 readOnly 규칙의 예외): 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않는다. 그 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃(`spring.data.redis.timeout`, `docs/environment.md` "Redis 접속 옵션") 동안 연결을 쥐어, 동시 조회가 연결 풀을 채우고 Redis를 쓰지 않는 API까지 기다린다(재현: Redis 일시정지 + 조회 30건 동시 → `GET /boards` 0.12s → 8.5s, 타임아웃 3s 설정 때 측정).
+- 장애·한계(글은 항상 보여 준다):
+  - Redis 오류면 조회수를 올리지 않는다(`DataAccessException`만 잡고 warn).
+  - UPDATE가 실패하면(행 락 대기 5초 초과, DB 오류) warn만 남기고 읽은 값으로 응답한다. 조회 기록은 이미 남았으므로 그 조회 1건은 세지 않는다.
+  - 읽은 뒤 글이 지워지면 0행이고 응답은 200이다.
+- 예전에는 Redis에 증가분을 모아 10초마다 반영했다. 2026-12-29에 측정하고 단순한 지금 방식으로 바꿨다(운영 compose, CPU 4, k6, 20초씩 3회 중앙값, 모두 **같은 글**, 실패 0건, 조회수 = 첫 조회 수). "느린 디스크"는 디스크가 빠른 측정 환경에서 DB의 fsync마다 5ms를 더한 것이다.
+
+  | 상황 | 모아서 반영 | 바로 반영 | 바로 반영(느린 디스크) |
+  |---|---|---|---|
+  | 초당 100명이 첫 조회(p95) | 1.8ms | 2.7ms | 8.4ms |
+  | 50명이 쉬지 않고 첫 조회(처리량, p95) | 3,613 req/s, 33ms | 2,040 req/s, 48ms | 886 req/s, 95ms |
+  | 50명이 쉬지 않고 재조회(처리량) | 3,661 req/s | 3,886 req/s | 3,622 req/s |
+
+  한 글에 **새 방문자가 초당 수백 명**씩 계속 오면 다시 모아서 반영하는 방식을 검토한다.
 
 ## 본문 형식과 XSS
 - 게시글 본문은 **마크다운 원문**으로 저장하고 서버는 HTML을 거르지 않는다(저장 시 변환·정화 없음).

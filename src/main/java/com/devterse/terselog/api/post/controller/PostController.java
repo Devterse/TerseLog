@@ -40,7 +40,7 @@ public class PostController {
     }
 
     @GetMapping("/posts/{postId}")
-    @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다. countView=false면 조회수를 올리지 않는다(화면 서버가 공유 미리보기용으로 읽을 때, viewCnt는 최대 반영 주기만큼 늦은 값).")
+    @Operation(summary = "게시글 조회", description = "같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않는다. countView=false면 조회수를 올리지 않는다(화면 서버가 공유 미리보기용으로 읽을 때, viewCnt는 저장된 값).")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PostResponse>> get(@PathVariable Long postId, @RequestParam(defaultValue = "true") boolean countView, HttpServletRequest request) {
         if (!countView) {

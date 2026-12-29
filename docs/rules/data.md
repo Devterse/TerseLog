@@ -9,7 +9,7 @@
 - 역방향 `@OneToMany`(Board.posts, User.posts/comments, Post.comments, Comment.replies)는 두지 않는다. 삭제 정책: 하위 데이터가 있는 부모는 cascade 삭제 대신 409로 막고(게시판 `BOARD_HAS_POSTS`), 회원은 지우지 않고 탈퇴(익명화)한다(`docs/user.md`). 부모 삭제가 허용된 경우(게시글 삭제처럼 딸린 행이 부모의 일부인 경우)에는 딸린 행을 벌크 DELETE로 지우고 다른 도메인 행은 이벤트로 지운다(`docs/post.md` "게시글 삭제"). 벌크 DELETE 전에는 지울 엔티티를 영속성 컨텍스트에 올리지 않는다(삭제된 행을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 난다).
 - 작성자 등 연관을 함께 보여 주는 조회·목록(게시글 조회·목록, 댓글·대댓글 목록)은 엔티티 대신 **프로젝션**(`QPostResponse`, `QPostSummaryResponse`, `QCommentResponse`)으로 필요한 컬럼만 읽는다(작성자 비밀번호 해시·roles 추가 조회 없음). 목록 뒤에 붙이는 값은 서비스가 사본으로 채운다(`withReplyCount`). 수정·삭제처럼 엔티티가 필요한 곳만 엔티티로 읽는다.
 - **문자열 쿼리(`@Query`) 금지**: 오타가 컴파일 때 잡히지 않으므로 JPQL·네이티브 문자열을 쓰지 않는다. 단순 조회는 메서드 이름 쿼리, 락·카운터·일괄 변경·복잡한 조회는 QueryDSL(`XxxRepositoryCustom` + `XxxRepositoryImpl`)로 쓴다. 메서드 이름 delete는 엔티티를 읽어 하나씩 지우므로(벌크 아님) 일괄 삭제는 QueryDSL `delete`로 쓴다(`ArchitectureTest.noStringQueries`, `@NativeQuery` 포함). 테스트 코드의 검증용 `em.createQuery`는 대상이 아니다. 락 쿼리는 모두 QueryDSL `setLockMode(PESSIMISTIC_WRITE)`로 쓴다(`@Lock` 메서드 이름 쿼리도 쓰지 않는다, `ArchitectureTest.noLockAnnotation`).
-- 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 QueryDSL 원자 UPDATE로 바꾼다(`PostRepositoryImpl`). 대기 중인 자식 INSERT/DELETE가 있으면 실행 전 `em.flush()`, 실행 후 영속성 컨텍스트가 낡지 않게 `em.clear()`를 명시한다. 단, viewCnt는 조회마다 UPDATE하지 않고 Redis에 증가분을 모아 `PostViewCountFlusher`가 주기적으로 원자 UPDATE(`addViewCount`)로 반영한다(인기 글 행 락 경합 제거, `docs/post.md` "조회수").
+- 동시 갱신되는 카운터(viewCnt, commentCnt)는 엔티티 변경이 아니라 QueryDSL 원자 UPDATE로 바꾼다(`PostRepositoryImpl`). 대기 중인 자식 INSERT/DELETE가 있으면 실행 전 `em.flush()`, 실행 후 영속성 컨텍스트가 낡지 않게 `em.clear()`를 명시한다. viewCnt는 엔티티를 읽지 않는 짧은 트랜잭션에서 올리므로 flush·clear가 필요 없다(`docs/post.md` "조회수").
 - **게시글 행 락 순서**: 게시글에 딸린 행(댓글)을 넣거나 지우면서 게시글 카운터를 바꾸는 변경(댓글 등록·삭제, 게시글 삭제)과 같은 행을 다시 쓰는 수정(게시글·댓글 수정)은 트랜잭션 처음에 게시글 행을 배타 락으로 잡는다. 엔티티가 필요한 변경(게시글 수정·삭제)은 `PostRepository.findByIdForUpdate`, 락만 필요하면 본문을 읽지 않는 QueryDSL 스칼라 락 쿼리(`lockById`, `setLockMode(PESSIMISTIC_WRITE)` → `FOR UPDATE`)를 쓴다. 안 잡으면 자식 INSERT의 FK 검사(게시글 행 공유 락)와 카운터 UPDATE(배타 락)가 동시 요청끼리 데드락을 낸다(`PostConcurrencyDbTest`로 확인). 새 기능도 같은 순서를 따른다.
 - **관리자 감소 작업의 락**: 관리자 수를 줄일 수 있는 작업은 `READ_COMMITTED` + `UserService.lockAdminsAnd`(활성 관리자 전체 + 관련 회원을 id 오름차순 한 문장으로 잠금) 경로만 쓴다. 락 순서가 달라지면 데드락이 난다(상세 `docs/user.md`).
 - **등록 횟수 제한**: 등록 API에 도배 방지가 필요하면 `common.ratelimit.RateLimiter`를 감싼 도메인 래퍼(`PostCreateRateLimiter` 등)를 두고, 서비스가 **트랜잭션 밖에서 먼저** `check()`를 부른다(트랜잭션 밖 규칙은 "Redis 장애 정책", 상세 `docs/post.md`).
@@ -37,7 +37,7 @@
 | 게시글·댓글 등록·회원가입·소셜 로그인 시작 횟수 제한, 이메일 변경의 하루 메일 한도(`RateLimiter`) | 허용 | 장애 동안 정상 사용자의 글쓰기·가입을 막는 피해가 짧은 도배 위험보다 크다 |
 | 인증 메일 재발송(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 같은 응답을 주므로 계정 존재가 드러나지 않고, 메일도 나가지 않아 남용할 수 없다 |
 | 비밀번호 재설정 요청(`RateLimiter` + 토큰 저장) | 허용(항상 같은 200) | 토큰 저장 실패를 잡아 메일 없이 같은 200을 준다(응답 시간 한계는 `docs/auth.md`) |
-| 조회수 중복 방지·증가분 버퍼(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다. 반영(flush) 실패는 다음 주기에 재시도하고, Redis 재시작·유실 시 반영 전 증가분(최대 반영 주기분)은 사라진다(조회수는 표시용 값이라 정확성보다 가용성) |
+| 조회수 중복 방지(`PostViewRepository`) | 허용 | 조회는 성공하고 조회수만 올리지 않는다(조회수는 표시용 값이라 정확성보다 가용성) |
 
 - 새 기능은 이 원칙으로 분류해 위 표에 넣는다. `RateLimiter`는 fail-open이므로, 실패해야 하는 보안 제한(무차별 대입 방지 등)에는 그대로 쓰지 않는다.
 - **Redis 호출은 DB 트랜잭션 밖에서** 한다. 트랜잭션은 시작할 때 DB 연결을 잡고 afterCommit까지 놓지 않으므로(Hibernate 연결 해제 모드 HOLD), 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃(`spring.data.redis.timeout`) 동안 연결을 쥐어 Redis를 쓰지 않는 API까지 연결 풀에서 기다린다. Redis 호출은 콜백 앞뒤에 두고 DB 작업만 `TransactionOperations`로 감싼다(`ArchitectureTest.noRedisCallsInTransactionalMethods`). afterCommit의 Redis 호출도 연결을 쥔 채 실행되므로, 공개 경로는 실행기로 넘긴다(인증 메일 발급). 남은 afterCommit 호출(Refresh 일괄 삭제, 시도 기록 초기화)의 한계는 `docs/auth.md`.
@@ -48,7 +48,7 @@
 - 성능 개선은 **측정 → 원인 확인 → 개선 → 같은 조건으로 재측정** 순서로 한다. 개선 효과는 추정이 아니라 재측정값으로 말하고, 추정은 "추정"이라고 표시한다.
 - 측정 도구(k6 시나리오·실행 스크립트·결과)는 로컬 전용 `perf/`에 있고 저장소에 올리지 않는다(`.git/info/exclude`). 결과는 원본 파일과 대조한 값만 기준선 문서(`perf/BASELINE.md`)에 남긴다.
 - 측정 조건: 같은 데이터(`perf/seed.sql`)·같은 시나리오, 워밍업 후 본측정, **3회 반복 중앙값**. 측정 중에는 빌드·테스트 등 무거운 작업을 하지 않고 `caffeinate`로 잠자기를 막는다(잠자기로 오염된 결과는 버린다). Mac 한 대에서 재므로 절대값이 아니라 시나리오 사이 비율로 해석한다.
-- 측정이 의도대로 됐는지 확인한다(예: 반영(flush) 뒤 view_cnt 증가 = 첫 조회 수, 실패율 0%). 확인되지 않은 결과로 판정하지 않는다.
+- 측정이 의도대로 됐는지 확인한다(예: view_cnt 증가 = 첫 조회 수, 실패율 0%). 확인되지 않은 결과로 판정하지 않는다.
 - 쿼리를 바꾸는 변경은 요청 1건의 SQL 수(p6spy)를 전후로 비교하고, 목록 쿼리는 `EXPLAIN`(필요하면 `ANALYZE`의 실제 읽은 행)을 확인한다.
 - 코드 변경 없이 측정 조건만 바꿀 때는 실행 인자(`--app.…`, `--spring.…`)로 덮어쓰고 `src/`는 바꾸지 않는다.
 

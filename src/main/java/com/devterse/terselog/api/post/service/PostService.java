@@ -19,13 +19,17 @@ import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PostService {
@@ -54,20 +58,30 @@ public class PostService {
 
     /**
      * 게시글 조회. 같은 조회자(로그인 사용자는 회원 ID, 비로그인은 IP)의 첫 조회일 때만 조회수를 올린다.
-     * 조회수는 DB에 바로 쓰지 않고 Redis 버퍼에 쌓아 PostViewCountFlusher가 주기적으로 반영한다(같은 글 행 락 경합 제거).
      * <p>
      * {@code @Transactional}을 붙이지 않는다(조회 readOnly 규칙의 예외). 트랜잭션은 시작할 때 DB 연결을 잡고 끝날 때까지 놓지 않으므로,
      * 안에서 Redis를 부르면 Redis가 응답하지 않을 때 타임아웃 동안 연결을 쥐어 Redis를 쓰지 않는 다른 API까지 연결 풀에서 기다린다.
-     * 프로젝션 조회 한 번뿐이라 트랜잭션이 필요 없다(리포지토리 호출이 연결을 잡았다 바로 돌려준다).
+     * 글 읽기와 조회수 올리기는 하나로 묶을 필요가 없어, 읽은 뒤 연결을 돌려주고 첫 조회일 때만 짧은 트랜잭션으로 올린다.
      */
     public PostResponse get(Long postId, String clientIp) {
-        // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)·증가분을 Redis에 남기지 않는다
+        // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)를 Redis에 남기지 않는다
         PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
         String viewerKey = SecurityUtil.findLoginUserId().map(userId -> VIEWER_USER_PREFIX + userId)
                 .orElseGet(() -> VIEWER_IP_PREFIX + ClientIp.normalize(clientIp));
-        // DB 값에 아직 반영되지 않은 증가분(첫 조회면 이번 조회 포함)을 더해 응답한다. Redis 오류면 0이라 DB 값 그대로다
-        long pending = postViewRepository.recordView(postId, viewerKey);
-        return detail.withViewCnt((int) Math.min(Integer.MAX_VALUE, detail.getViewCnt() + pending));
+        if (postViewRepository.recordFirstView(postId, viewerKey) && increaseViewCount(postId)) {
+            return detail.withViewCnt(detail.getViewCnt() + 1);
+        }
+        return detail;
+    }
+
+    // 조회수를 못 올려도(행 락 대기 초과, DB 오류) 이미 읽은 글은 보여 준다. 그 사이 글이 지워졌으면 0행이다
+    private boolean increaseViewCount(Long postId) {
+        try {
+            return transaction.execute(status -> postRepository.incrementViewCount(postId)) == 1;
+        } catch (DataAccessException | TransactionException e) {
+            log.warn("조회수 올리기 실패 postId={} 원인={}", postId, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     // 조회수를 올리지 않는 조회(공유 미리보기를 만드는 화면 서버용). 사람이 본 것이 아니므로 조회 기록도 남기지 않는다

@@ -118,7 +118,7 @@ class RedisOutsideTransactionDbTest {
             boardId = b.getId();
             postId = p.getId();
         });
-        record(postViewRepository).recordView(anyLong(), anyString());
+        record(postViewRepository).recordFirstView(anyLong(), anyString());
         record(postCreateRateLimiter).check(anyLong());
         record(commentCreateRateLimiter).check(anyLong());
         record(userJoinRateLimiter).check(anyString());
@@ -155,7 +155,7 @@ class RedisOutsideTransactionDbTest {
 
         assertThat(detail.getTitle()).isEqualTo("t");
         assertThat(detail.getUser().getNickname()).startsWith("rt");
-        assertOnlyOutsideTransaction("PostViewRepository.recordView", "PostCreateRateLimiter.check", "CommentCreateRateLimiter.check");
+        assertOnlyOutsideTransaction("PostViewRepository.recordFirstView", "PostCreateRateLimiter.check", "CommentCreateRateLimiter.check");
     }
 
     @Test
