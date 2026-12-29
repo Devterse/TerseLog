@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.HashSet;
-import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -66,11 +66,21 @@ import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 @AnalyzeClasses(packages = "com.devterse.terselog", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
-    private static final String API = "com.devterse.terselog.api.";
+    static final String API = "com.devterse.terselog.api.";
     private static final String REDIS_PACKAGE = "org.springframework.data.redis";
-    /** 계층표의 패키지(CLAUDE.md "패키지 구조 규칙"). 새 도메인은 여기와 아래 whereLayer 규칙에 함께 추가한다. */
-    private static final List<String> LAYERS =
-            List.of("config", "comment", "post", "image", "board", "auth", "user", "common");
+    /**
+     * 계층표(CLAUDE.md "패키지 구조 규칙"): 패키지 → 의존해도 되는 패키지. 새 도메인은 여기에 추가한다.
+     * 바이트코드에 남지 않는 의존(상수)은 {@link SourceConventionTest}가 같은 표로 검사한다.
+     */
+    static final Map<String, Set<String>> ALLOWED_DEPENDENCIES = Map.of(
+            "config", Set.of("comment", "post", "image", "board", "auth", "user", "common"),
+            "comment", Set.of("post", "board", "user", "common"),
+            "post", Set.of("board", "user", "common"),
+            "image", Set.of("common"),
+            "board", Set.of("common"),
+            "auth", Set.of("user", "common"),
+            "user", Set.of("common"),
+            "common", Set.of());
 
     /**
      * 동결 기록과 현재 위반을 비교할 때 생성자 인자 목록과 줄 번호는 무시한다.
@@ -100,26 +110,16 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule everyClassBelongsToLayer =
             classes().that().resideInAPackage("com.devterse.terselog.api..")
-                    .should().resideInAnyPackage(LAYERS.stream().map(layer -> API + layer + "..").toArray(String[]::new))
+                    .should().resideInAnyPackage(ALLOWED_DEPENDENCIES.keySet().stream().map(layer -> API + layer + "..").toArray(String[]::new))
                     .as("api 아래 모든 클래스는 계층표의 패키지에 속한다(새 패키지는 CLAUDE.md 계층표와 이 테스트에 먼저 추가)");
 
     /**
      * 계층표 방향(위에서 아래로만 의존)을 지킨다(SDP, 결과적으로 ADP). 표는 CLAUDE.md "패키지 구조 규칙"과 같아야 한다.
-     * 각 층을 "누가 의존해도 되는가"로 적는다. 기존 위반만 동결하고 새 위반은 실패한다.
+     * 기존 위반만 동결하고 새 위반은 실패한다.
      */
     @ArchTest
     static final ArchRule layersFollowDependencyTable = freeze(
-            definedLayers()
-                    .whereLayer("config").mayNotBeAccessedByAnyLayer()
-                    .whereLayer("comment").mayOnlyBeAccessedByLayers("config")
-                    .whereLayer("post").mayOnlyBeAccessedByLayers("comment", "config")
-                    .whereLayer("image").mayOnlyBeAccessedByLayers("config")
-                    .whereLayer("board").mayOnlyBeAccessedByLayers("post", "comment", "config")
-                    .whereLayer("auth").mayOnlyBeAccessedByLayers("config")
-                    .whereLayer("user").mayOnlyBeAccessedByLayers("auth", "post", "comment", "config")
-                    .whereLayer("common").mayOnlyBeAccessedByLayers(
-                            "config", "comment", "post", "image", "board", "auth", "user")
-
+            layersOfDependencyTable()
                     // 인정된 예외(CLAUDE.md "자동 검사와 예외", 패턴 "부모가 자식 존재만 확인"): 게시판 삭제 전에 글이 있는지만 확인해
                     // 409(BOARD_HAS_POSTS)로 막는다. 이벤트·인터페이스로 뒤집으면 확인 한 줄에 과한 추상화가 생기고, DB FK로만 막으면
                     // 응답이 게시판 코드가 아닌 공통 1003이 된다. 이 클래스·대상 사이의 의존만 허용하고 다른 board → post 의존은 계속 막는다
@@ -305,10 +305,17 @@ class ArchitectureTest {
         return entity.getActualTypeArguments().get(0).toErasure().isEquivalentTo(ResponseDto.class);
     }
 
-    private static LayeredArchitecture definedLayers() {
+    // 계층표의 각 패키지를 층으로 두고, 표에 적힌 층만 의존하게 한다
+    private static LayeredArchitecture layersOfDependencyTable() {
         LayeredArchitecture architecture = layeredArchitecture().consideringOnlyDependenciesInLayers();
-        for (String layer : LAYERS) {
+        for (String layer : ALLOWED_DEPENDENCIES.keySet()) {
             architecture = architecture.layer(layer).definedBy(API + layer + "..");
+        }
+        for (Map.Entry<String, Set<String>> entry : ALLOWED_DEPENDENCIES.entrySet()) {
+            LayeredArchitecture.LayerDependencySpecification layer = architecture.whereLayer(entry.getKey());
+            architecture = entry.getValue().isEmpty()
+                    ? layer.mayNotAccessAnyLayer()
+                    : layer.mayOnlyAccessLayers(entry.getValue().toArray(String[]::new));
         }
         return architecture;
     }

@@ -97,7 +97,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 - A가 바뀔 때 B·C도 정리해야 하면 A는 도메인 이벤트만 발행하고 B·C가 같은 트랜잭션의 동기 `@EventListener`로 스스로 정리한다.
 - 간결함, 유지보수 용이, 가독성, 직관성을 지키고 **과한 추상화와 과한 분산을 하지 않는다**.
 
-**자동 검사와 예외**: `ArchitectureTest`(ArchUnit)가 계층 방향·순환·코드 규칙을 검사한다. `SourceConventionTest`는 메서드·주석 길이, 없는 이름을 가리키는 설명, 반복된 코드를 검사한다. 실패하면 코드를 고친다. **위반을 숨기는 변경은 금지**다: `SourceConventionTest`의 기준 완화, 동결 기록(`src/test/resources/archunit_store/`)의 삭제 외 추가·변경, `allowStoreCreation`·`refreeze` 켜기, `archunit.` 시스템 속성으로 덮어쓰기. 검사 목록과 인정된 예외는 `docs/rules/structure.md`에 있다.
+**자동 검사와 예외**: `ArchitectureTest`(ArchUnit)가 계층 방향·순환·코드 규칙을 검사한다. `SourceConventionTest`는 소스에서 계층 방향(상수만 쓰는 의존), 메서드·주석 길이, 없는 이름을 가리키는 설명, 반복된 코드를 검사한다. 실패하면 코드를 고친다. **위반을 숨기는 변경은 금지**다: `SourceConventionTest`의 기준 완화, 동결 기록(`src/test/resources/archunit_store/`)의 삭제 외 추가·변경, `allowStoreCreation`·`refreeze` 켜기, `archunit.` 시스템 속성으로 덮어쓰기. 검사 목록과 인정된 예외는 `docs/rules/structure.md`에 있다.
 
 ## 코드 규칙
 상세와 이유는 `docs/rules/`에 있다. 아래는 어기면 버그나 보안 문제가 되는 것만 모은 것이다.
