@@ -51,7 +51,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 
 /**
- * 같은 게시글에 대한 동시 요청(댓글 등록·좋아요)이 데드락 없이 모두 성공하는지 실제 MariaDB로 확인한다.
+ * 같은 게시글에 대한 동시 요청(댓글 등록·조회수 올리기)이 데드락 없이 모두 성공하는지 실제 MariaDB로 확인한다.
  * 요청마다 별도 트랜잭션이 필요하므로 테스트 트랜잭션을 끄고(NOT_SUPPORTED) 만든 데이터는 @AfterEach에서 지운다.
  * 테스트 전용 MariaDB(TestContainers)가 필요하다.
  */
