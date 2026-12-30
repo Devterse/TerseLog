@@ -477,7 +477,7 @@ dc logs --tail 50 caddy
 | `required variable … is missing a value` | `.env.prod`에서 그 이름의 칸이 비어 있습니다 |
 | `manifest unknown` 또는 이미지를 못 받음 | `TERSELOG_TAG` 오타, 또는 Actions가 아직 안 끝남 |
 | `app`이 계속 재시작됨 | `dc logs app`의 마지막 오류. 설정이 틀리면 어떤 이름이 문제인지 나옵니다 |
-| 관리자 설정 때문에 안 켜짐 | `ADMIN_*` 네 칸을 모두 채우거나 모두 비웠는지, 6단계의 글자 규칙에 맞는지 |
+| 관리자 설정 때문에 안 켜짐 | `ADMIN_*` 세 칸을 모두 채우거나 모두 비웠는지, 6단계의 글자 규칙에 맞는지 |
 | 밖에서 접속이 안 됨(시간 초과) | 3단계 포트 규칙, `api` 기록의 IP. 그래도 안 되면 `sudo systemctl restart docker` |
 | https 인증서 오류 | `api`가 회색 구름인지, `dc logs caddy`에 나온 이유 |
 | 화면은 열리는데 글 목록이 안 나옴 | 브라우저 주소가 `https://terselog.com`인지(`…workers.dev` 주소에서는 원래 안 됩니다) |

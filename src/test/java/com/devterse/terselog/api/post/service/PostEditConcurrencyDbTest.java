@@ -44,7 +44,7 @@ import static com.devterse.terselog.api.post.entity.QPost.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 수정이 동시 카운터 갱신(좋아요·조회)·소프트 삭제를 옛 값으로 덮어쓰지 않는지 실제 MariaDB로 확인한다.
+ * 수정이 동시 카운터 갱신(조회수·댓글 수)·소프트 삭제를 옛 값으로 덮어쓰지 않는지 실제 MariaDB로 확인한다.
  * 요청마다 별도 트랜잭션이 필요하므로 테스트 트랜잭션을 끄고 만든 데이터는 @AfterEach에서 지운다.
  */
 @DataJpaTest
@@ -53,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentService.class})
 class PostEditConcurrencyDbTest {
 
-    static final int LIKERS = 8;
+    static final int VIEWERS = 8;
     static final int EDITS = 20;
     static final int VIEWS_PER_THREAD = 10;
 
@@ -75,7 +75,7 @@ class PostEditConcurrencyDbTest {
     @BeforeEach
     void setUp() {
         tx.executeWithoutResult(s -> {
-            for (int i = 0; i < LIKERS + 1; i++) {
+            for (int i = 0; i < VIEWERS + 1; i++) {
                 String u = UUID.randomUUID().toString().substring(0, 8);
                 User user = User.builder().email(u + "@e.com").nickname("e" + u).password("pw").roles(Set.of(Role.USER)).build();
                 em.persist(user);
@@ -148,7 +148,7 @@ class PostEditConcurrencyDbTest {
                 postService.edit(postId, PostEdit.builder().title("t" + r).content("c" + r).boardId(boardId).build());
             }
         });
-        for (int i = 1; i <= LIKERS; i++) {
+        for (int i = 1; i <= VIEWERS; i++) {
             users.add(userIds.get(i));
             tasks.add(() -> {
                 for (int r = 0; r < VIEWS_PER_THREAD; r++) {

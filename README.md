@@ -19,9 +19,11 @@
 ## 주요 기능
 
 - **인증**: 이메일·비밀번호 로그인, 토큰 갱신(Refresh Token 로테이션), 로그아웃. 비밀번호를 바꾸면 `tokenVersion`이 올라가 기존 Access/Refresh Token이 모두 무효화됩니다. 같은 IP에서 같은 이메일로 5번 연속 실패하면 15분 동안 그 IP의 그 계정 로그인을 막고, 같은 IP의 전체 실패가 첫 시도부터 15분 안에 50번을 넘으면 그 IP의 로그인을 막습니다(429). 남이 내 이메일로 일부러 틀려도 공격자 IP에서만 잠깁니다. 폐기된 Refresh Token이 다시 쓰이면 탈취로 보고 그 회원의 모든 세션(Access Token 포함)을 끊습니다.
+- **소셜 로그인**: 구글·GitHub 계정으로 로그인하고, 처음이면 닉네임만 정해 가입합니다. 제공자와 TerseLog 양쪽에서 확인된 같은 이메일이면 기존 회원에 자동으로 연결합니다. 소셜로 가입한 회원은 비밀번호가 없고, 비밀번호 재설정 메일로 정할 수 있습니다. 키를 설정하지 않은 제공자는 꺼집니다.
 - **회원**: 가입, 조회, 수정, 탈퇴, 비밀번호 변경, 권한 변경(ADMIN). 활성 관리자가 없으면 기동 시 `ADMIN_*` 설정으로 첫 관리자를 만들고, 마지막 관리자는 탈퇴할 수 없습니다. 별도 아이디 없이 이메일로 로그인하고, 닉네임은 한글·영문·숫자 2~20자입니다. 글·댓글 작성자로는 이메일 대신 닉네임이 보입니다. 탈퇴하면 글·댓글은 남고 작성자는 "탈퇴한 회원"으로 보이며, 같은 이메일·닉네임으로 다시 가입할 수 있습니다.
 - **게시판**: 조회는 공개, 등록·수정·삭제는 ADMIN만 가능합니다. 게시판마다 글쓰기 권한(`writePermission`, 글쓰기 최소 역할: `USER` 로그인 회원 누구나, `ADMIN` 관리자만)을 정할 수 있습니다(등록 때 생략하면 `USER`, 수정 때는 필수).
 - **게시글**: CRUD, 제목/내용 검색, 정렬(최신·댓글·조회순), 페이징. 같은 조회자(회원 ID, 비로그인은 IP)의 재조회는 24시간 동안 조회수를 올리지 않습니다.
+- **임시저장**: 쓰는 중인 새 글을 서버에 저장해 두고 이어 씁니다. 회원마다 50개까지, 본인 것만 볼 수 있고, 게시하면 그 임시저장은 지워집니다.
 - **이미지 업로드**: 게시글 본문에 넣을 이미지를 올립니다(JPEG·PNG만, 최대 5MB·4096×4096 픽셀). 파일 형식은 확장자가 아니라 파일 내용으로 판별하고, 다시 인코딩해 EXIF(GPS 등) 메타데이터를 지웁니다. 회원별로 하루 업로드 개수·용량 한도가 있고, 서버 메모리를 지키기 위해 동시에 처리하는 이미지 수를 제한합니다(초과 시 503).
 - **댓글**: 댓글과 대댓글. 대댓글이 달린 댓글을 지우면 "삭제된 댓글입니다."로 표시하고 대댓글은 남깁니다. 대댓글은 오래된 순으로 보여 주고, 댓글 목록에는 댓글마다 대댓글 수(`replyCount`)가 들어 있습니다.
 - **요청 크기 제한**: JSON 등 요청 본문은 1MB까지 받습니다(`app.request.max-body-size`, 초과 시 413 `1006`). 이미지 업로드는 위의 업로드 제한을 따릅니다.
@@ -48,6 +50,19 @@
 
 가입하면 이메일로 인증 링크를 보내고, **인증하기 전에는 로그인할 수 없습니다**(비밀번호가 맞으면 403 `a022`). 이메일을 바꾸면 새 주소로 다시 인증해야 합니다(현재 로그인은 유지). 인증 메일을 보낼 수 없는 환경은 `app.email-verification.required=false`로 끕니다.
 
+### 소셜 로그인 `/api/v1/auth/oauth`
+`{provider}`는 `google` 또는 `github`입니다. 자세한 흐름은 [`docs/auth.md`](docs/auth.md) "소셜 로그인"에 있습니다.
+
+| Method | Path | 설명 | 권한 |
+|---|---|---|---|
+| GET | `/providers` | 쓸 수 있는 제공자 목록 (키가 설정된 것만) | 공개 |
+| POST | `/{provider}/start` | 로그인 시작 (`data.authorizationUrl`로 브라우저를 보냄. 키가 없는 제공자는 503 `a036`, 요청이 많으면 429 `a037`) | 공개 |
+| POST | `/{provider}/login` | 로그인 (`{"code","state"}`, 제공자가 돌려준 값. 회원이면 Access Token과 Refresh Token 쿠키, 처음이면 `signupToken`과 `email`(200 `a030`)) | 공개 |
+| POST | `/signup` | 가입하고 로그인 (`{"signupToken","nickname"}`. 가입 횟수 제한은 회원가입과 함께 셈) | 공개 |
+| GET | `/accounts` | 내 계정에 연결된 제공자 | 로그인 |
+| POST | `/{provider}/withdraw/start` | 비밀번호가 없는 회원의 탈퇴 확인 시작 | 로그인 |
+| POST | `/{provider}/withdraw` | 제공자에게 확인받아 탈퇴 (`{"code","state"}`. 연결되지 않은 계정이면 403 `a038`) | 로그인 |
+
 ### 회원 `/api/v1/users`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
@@ -58,7 +73,7 @@
 | PUT | `/{id}` | 프로필(닉네임) 수정 | 본인·ADMIN |
 | PATCH | `/{id}/account` | 이메일 변경 (`{"email","currentPassword"}`. 요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 바꿀 때는 관리자 자신의 비밀번호. 같은 IP의 하루 메일 요청 한도를 넘으면 429 `a026`) | 본인·ADMIN |
 | PATCH | `/{id}/password` | 비밀번호 변경 | 본인 |
-| DELETE | `/{id}` | 회원 탈퇴 (본문에 요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 탈퇴시킬 때는 관리자 자신의 비밀번호. 익명화, 글·댓글 유지. 마지막 관리자면 409 `u016`) | 본인·ADMIN |
+| DELETE | `/{id}` | 회원 탈퇴 (본문에 요청한 사람의 현재 비밀번호 `currentPassword` 필요. 관리자가 타인을 탈퇴시킬 때는 관리자 자신의 비밀번호. 비밀번호가 없는 회원은 400 `u019`이고 위의 소셜 로그인 탈퇴를 씀. 익명화, 글·댓글 유지. 마지막 관리자면 409 `u016`) | 본인·ADMIN |
 | PATCH | `/{id}/role` | 권한 변경 (`{"role":"USER"}` 또는 `"ADMIN"`. 자신의 권한은 403 `u015`, 같은 역할이면 변경 없이 200, 관리자 권한을 회수하면 대상의 기존 토큰 무효화) | ADMIN |
 
 ### 게시판 `/api/v1/boards`
@@ -70,12 +85,12 @@
 | PUT | `/{boardId}` | 게시판 수정 | ADMIN |
 | DELETE | `/{boardId}` | 게시판 삭제 (게시글이 있으면 409) | ADMIN |
 | GET | `/{boardId}/posts` | 게시글 목록 (검색·정렬·페이징, 본문 대신 마크다운 기호를 걷어낸 앞 100자 미리보기, 없는 게시판이면 404) | 공개 |
-| POST | `/{boardId}/posts` | 게시글 등록 (`data`는 새 게시글 id, 게시판 글쓰기 권한이 없으면 403, 회원별 1분 10개를 넘으면 429 `p013`) | 로그인 |
+| POST | `/{boardId}/posts` | 게시글 등록 (`data`는 새 게시글 id, `draftId`를 함께 보내면 그 임시저장을 지움, 게시판 글쓰기 권한이 없으면 403, 회원별 1분 10개를 넘으면 429 `p013`) | 로그인 |
 
 ### 게시글 `/api/v1/posts`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/{postId}` | 게시글 조회 | 공개 |
+| GET | `/{postId}` | 게시글 조회 (`?countView=false`면 조회수를 올리지 않음) | 공개 |
 | PUT | `/{postId}` | 게시글 수정 | 작성자·ADMIN |
 | DELETE | `/{postId}` | 게시글 삭제 (댓글 함께 삭제) | 작성자·ADMIN |
 
@@ -90,6 +105,15 @@
 | `sortType` | `RECENT`, `COMMENT`(댓글), `HITS`(조회) | `RECENT` |
 | `page` | 1부터 시작 | 1 |
 | `size` | 최대 100 | 10 |
+
+### 임시저장 `/api/v1/drafts`
+| Method | Path | 설명 | 권한 |
+|---|---|---|---|
+| GET | `/` | 내 임시저장 목록 (최근에 저장한 순서로 모두) | 로그인 |
+| GET | `/{draftId}` | 임시저장 조회 (남의 것은 404) | 본인 |
+| POST | `/` | 임시저장 등록 (`{"title","content","boardId"}`. 제목·본문은 빈 문자열도 되고 `boardId`는 생략 가능, `data`는 새 임시저장 id) | 로그인 |
+| PUT | `/{draftId}` | 임시저장 수정 | 본인 |
+| DELETE | `/{draftId}` | 임시저장 삭제 | 본인 |
 
 ### 댓글 `/api/v1/posts/{postId}/comments`
 | Method | Path | 설명 | 권한 |
@@ -181,6 +205,8 @@ docker compose down -v     # 컨테이너와 DB·Redis 데이터까지 삭제
 | `APP_PASSWORD_RESET_LINK_BASE`, `APP_MAIL_FROM` | SMTP를 주면 O (프론트 재설정 페이지 주소(https, 메일 링크는 `{주소}?token=...`)와 보내는 사람 주소) |
 | `APP_IMAGE_PUBLIC_BASE_URL` | X (예: `https://api.example.com`. 업로드 응답 `url`을 절대 주소로 준다. 프론트와 API 도메인이 다르면 지정) |
 | `ADMIN_EMAIL`, `ADMIN_NICKNAME`, `ADMIN_PASSWORD` | X (활성 관리자가 없을 때 첫 관리자 생성. 값이 잘못됐으면 기동 실패, `ADMIN_PASSWORD`가 `.env.example` 예시값이면 기동 실패. 관리자를 만든 뒤 제거 권장) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | X (비우면 그 제공자의 소셜 로그인이 꺼짐. ID와 SECRET 중 하나만 있으면 기동 실패) |
+| `APP_OAUTH_REDIRECT_BASE` | 소셜 로그인 키를 주면 O (프론트 콜백 주소(https). 예: `https://terselog.com/oauth/callback`, 제공자에는 뒤에 `/google`, `/github`를 붙여 등록) |
 | `MANAGEMENT_SERVER_PORT`, `MANAGEMENT_SERVER_ADDRESS` | X (Actuator 관리 포트, 기본 `8081`·`127.0.0.1`. 컨테이너는 주소를 `0.0.0.0`으로 바꾸고 호스트 `127.0.0.1`에만 publish. 앱 포트와 같으면 기동 실패, `docs/environment.md` "Actuator(관리 포트)") |
 
 ```bash
@@ -203,14 +229,14 @@ java -jar build/libs/*.jar --spring.profiles.active=prod
 ```
 com.devterse.terselog
 └── api/
-    ├── auth/     로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터
+    ├── auth/     로그인·소셜 로그인·토큰 갱신·로그아웃, 비밀번호 변경, JWT 필터
     ├── user/     회원 (탈퇴 시 이벤트 발행 → 토큰 정리는 auth가 처리)
     ├── board/    게시판
-    ├── post/     게시글 (QueryDSL 검색·정렬·페이징)
+    ├── post/     게시글 (QueryDSL 검색·정렬·페이징), 임시저장
     ├── comment/  댓글·대댓글
     ├── image/    이미지 업로드·삭제, 글에 쓰이지 않는 이미지 정리 (저장소 인터페이스 + 로컬 디스크 구현)
     ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
-    └── config/   Security, Redis, QueryDSL, JPA Auditing, 정적 파일(이미지) 설정
+    └── config/   Security, QueryDSL, JPA Auditing, 비동기·예약 작업, OpenAPI, 정적 파일(이미지) 설정, 운영 환경변수 검사
 ```
 
 도메인 패키지는 `controller / service / repository / entity / dto(request, response) / constants / exception`으로 나뉩니다.
