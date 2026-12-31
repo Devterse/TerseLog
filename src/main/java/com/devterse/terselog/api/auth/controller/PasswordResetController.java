@@ -41,7 +41,7 @@ public class PasswordResetController {
     }
 
     @PostMapping("/confirm")
-    @Operation(summary = "비밀번호 재설정", description = "메일 링크의 token과 새 비밀번호로 비밀번호를 바꾼다. 기존 Access/Refresh Token은 모두 무효가 된다. "
+    @Operation(summary = "비밀번호 재설정", description = "메일 링크의 token과 새 비밀번호로 비밀번호를 바꾼다. 기존 Access/Refresh Token은 모두 무효가 되고 구글·GitHub 연결은 끊긴다. "
             + "토큰이 없거나 만료·사용됨이거나, 발급 뒤 세션이 무효화됐거나(비밀번호 변경·모든 기기 로그아웃 등) 이메일이 바뀌었으면 400(a018).")
     @SecurityRequirements
     public ResponseEntity<ResponseDto<Void>> confirm(@Valid @RequestBody PasswordResetConfirm request) {

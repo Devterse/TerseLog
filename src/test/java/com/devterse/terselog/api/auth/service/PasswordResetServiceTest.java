@@ -6,6 +6,7 @@ import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.MailTokenRepository;
 import com.devterse.terselog.api.auth.repository.MailTokenRepository.MailTokenOwner;
+import com.devterse.terselog.api.auth.repository.SocialAccountRepository;
 import com.devterse.terselog.api.common.ratelimit.RateLimiter;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -46,6 +47,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class PasswordResetServiceTest {
 
     @Mock UserRepository userRepository;
+    @Mock SocialAccountRepository socialAccountRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock MailTokenRepository tokenRepository;
     @Mock AuthMailer mailer;
@@ -60,7 +62,7 @@ class PasswordResetServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PasswordResetService(userRepository, passwordEncoder, tokenRepository, mailer, properties, new MailRequestRateLimiter(rateLimiter, 20),
+        service = new PasswordResetService(userRepository, socialAccountRepository, passwordEncoder, tokenRepository, mailer, properties, new MailRequestRateLimiter(rateLimiter, 20),
                 sessionRevocationService, attemptLimitRepository, TransactionOperations.withoutTransaction());
         user = User.builder().email("user@example.com").nickname("nick").password("enc").roles(Set.of(Role.USER)).build();
         ReflectionTestUtils.setField(user, "id", 1L);
@@ -233,7 +235,7 @@ class PasswordResetServiceTest {
         given(userRepository.findByIdAndDeletedFalse(1L)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.confirm(confirm("tok"))).satisfies(e -> assertCode(e, AuthCode.PASSWORD_RESET_TOKEN_INVALID));
-        verifyNoInteractions(sessionRevocationService, attemptLimitRepository);
+        verifyNoInteractions(sessionRevocationService, attemptLimitRepository, socialAccountRepository);
     }
 
     @Test
@@ -248,7 +250,7 @@ class PasswordResetServiceTest {
         assertThat(user.getTokenVersion()).isZero();
         assertThat(user.getPassword()).isEqualTo("enc");
         assertThat(user.isEmailVerified()).isFalse();
-        verifyNoInteractions(sessionRevocationService, attemptLimitRepository);
+        verifyNoInteractions(sessionRevocationService, attemptLimitRepository, socialAccountRepository);
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.devterse.terselog.api.auth.exception.AuthException;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.repository.MailTokenRepository;
 import com.devterse.terselog.api.auth.repository.MailTokenRepository.MailTokenOwner;
+import com.devterse.terselog.api.auth.repository.SocialAccountRepository;
 import com.devterse.terselog.api.auth.security.TokenHashUtil;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
@@ -30,6 +31,7 @@ public class PasswordResetService {
     private static final String RATE_KEY_PREFIX = "pwreset:";   // 횟수 제한 키(MailRequestRateLimiter)
 
     private final UserRepository userRepository;
+    private final SocialAccountRepository socialAccountRepository;
     private final PasswordEncoder passwordEncoder;
     private final MailTokenRepository tokenRepository;
     private final AuthMailer mailer;
@@ -83,6 +85,9 @@ public class PasswordResetService {
             }
             user.changePassword(encodedPassword);
             user.verifyEmail();   // 메일 링크를 열었으니 이메일 소유가 확인됐다(남이 내 이메일로 먼저 가입한 계정도 이렇게 되찾는다)
+            // 연결된 구글·GitHub는 이 계정을 되찾기 전의 사람 것일 수 있다. 남기면 비밀번호를 바꿔도 그 계정으로 계속 들어온다.
+            // 본인 것이면 다음 소셜 로그인 때 같은 이메일로 다시 연결된다(OAuthService.findOrLink)
+            socialAccountRepository.deleteByUserId(user.getId());
             // 비밀번호 변경과 같이 기존 세션을 모두 끊는다(Access는 버전 불일치, Refresh는 커밋 후 일괄 삭제)
             user.increaseTokenVersion();
             sessionRevocationService.deleteRefreshTokensAfterCommit(user.getId());
