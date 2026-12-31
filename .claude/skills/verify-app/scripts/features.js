@@ -355,6 +355,30 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await find(ADMIN.email);
       must(await row(ADMIN.email).getByRole('button', { name: '탈퇴', exact: true }).isDisabled(), '자기 탈퇴 버튼이 열림');
     }, p);
+    await step('관리자: 아이콘을 골라 게시판을 만들고 고치면 메뉴에 보임, 휴대폰 메뉴로 이동', async () => {
+      const name = '아이콘' + RUN;
+      const saved = async () => (await ok('GET', '/boards', admin)).find((b) => b.name === name);
+      const icon = (label) => p.getByRole('dialog').getByRole('radio', { name: label, exact: true });
+      await p.goto(BLOG + '/admin');
+      await btn(p, '새 게시판').click();
+      await p.fill('#board-name', name);
+      await p.fill('#board-desc', '확인용');
+      await icon('비행기').check({ force: true });   // 라디오 버튼은 숨겨져 있고 그림이 보인다
+      await btn(p, '만들기').click();
+      await p.locator('aside').getByRole('link', { name }).waitFor();
+      const made = await saved();
+      must(made.icon === 'PLANE', '고른 아이콘이 저장 안 됨 ' + made.icon);
+      await ok('PUT', '/boards/' + made.id, admin, { name, description: '확인용', writePermission: 'USER' });
+      must((await saved()).icon === 'PLANE', '아이콘을 보내지 않은 수정이 아이콘을 바꿈');
+      must((await call('POST', '/boards', admin, { name: 'x' + RUN, description: 'x', writePermission: 'USER', icon: '없음' })).s === 400, '없는 아이콘이 들어감');
+      const m = await br.page({ viewport: { width: 390, height: 844 } });
+      await m.goto(BLOG);
+      await btn(m, '메뉴').click();
+      await m.getByRole('dialog').getByRole('link', { name }).click();
+      await m.getByRole('heading', { name, level: 1 }).waitFor();
+      must(await m.getByRole('dialog').count() === 0, '이동한 뒤에도 메뉴가 열려 있음');
+      must((await call('DELETE', '/boards/' + made.id, admin)).s === 200, '게시판 삭제 실패');
+    }, p);
     await step('관리자: 글 있는 게시판은 삭제 안 됨, 빈 게시판은 됨', async () => {
       await post(a, '게시판삭제확인');
       must((await call('DELETE', '/boards/' + board, admin)).code === 'b009', '글 있는 게시판이 지워짐');
