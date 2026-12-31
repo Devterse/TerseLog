@@ -84,7 +84,7 @@ abstract class PostListPagingDbTest {
     private Page<PostSummaryResponse> list(Board b, PostSearch search, int page, int size) {
         em.flush();
         em.clear();
-        return postRepository.getList(b.getId(), search, PageRequest.of(page, size));
+        return postRepository.getList(b.getId(), search, PageRequest.of(page, size), null);
     }
 
     private static List<Long> ids(Page<PostSummaryResponse> page) {
@@ -189,7 +189,7 @@ abstract class PostListPagingDbTest {
         em.clear();
         stats.clear();
 
-        Page<PostSummaryResponse> page = postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(5, 3));
+        Page<PostSummaryResponse> page = postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(5, 3), null);
 
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isEqualTo(7);
@@ -206,7 +206,7 @@ abstract class PostListPagingDbTest {
         em.clear();
         stats.clear();
 
-        Page<PostSummaryResponse> page = postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 10));
+        Page<PostSummaryResponse> page = postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 10), null);
 
         assertThat(page.getContent()).isEmpty();
         assertThat(page.getTotalElements()).isZero();

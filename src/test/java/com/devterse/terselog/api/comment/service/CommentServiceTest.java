@@ -39,6 +39,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -68,7 +69,7 @@ class CommentServiceTest {
         comment = newComment(null, 1000L, author);
         ReflectionTestUtils.setField(comment, "id", 1000L);
         // 등록·삭제는 게시글 행 락을 먼저 잡는다. 수정·조회 테스트에서는 쓰지 않으므로 lenient
-        lenient().when(postRepository.lockById(100L)).thenReturn(Optional.of(100L));
+        lenient().when(postRepository.lockVisibleById(eq(100L), any())).thenReturn(Optional.of(100L));
     }
 
     @AfterEach
@@ -89,7 +90,7 @@ class CommentServiceTest {
     private void stubAdd() {
         User u = comment.getUser();
         given(userRepository.getReferenceById(1L)).willReturn(u);
-        given(postRepository.lockById(100L)).willReturn(Optional.of(100L));
+        given(postRepository.lockVisibleById(eq(100L), any())).willReturn(Optional.of(100L));
         given(postRepository.getReferenceById(100L)).willReturn(post);
         given(commentRepository.save(any(Comment.class))).willAnswer(i -> i.getArgument(0));
         TestAuth.login(1L, Role.USER);
@@ -167,7 +168,7 @@ class CommentServiceTest {
         commentService.edit(100L, 1000L, CommentEdit.builder().content("수정된 댓글 내용입니다").build());
 
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).lockById(100L);
+        order.verify(postRepository).lockVisibleById(eq(100L), any());
         order.verify(commentRepository).findById(1000L);
     }
 
@@ -176,7 +177,7 @@ class CommentServiceTest {
     void addComment_parentNotFound() {
         User u = comment.getUser();
         given(userRepository.getReferenceById(1L)).willReturn(u);
-        given(postRepository.lockById(100L)).willReturn(Optional.of(100L));
+        given(postRepository.lockVisibleById(eq(100L), any())).willReturn(Optional.of(100L));
         given(postRepository.getReferenceById(100L)).willReturn(post);
         given(commentRepository.findById(7777L)).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
@@ -200,7 +201,7 @@ class CommentServiceTest {
 
         // then
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).lockById(100L);
+        order.verify(postRepository).lockVisibleById(eq(100L), any());
         order.verify(commentRepository).save(any(Comment.class));
         order.verify(postRepository).incrementCommentCount(100L);
     }
@@ -209,7 +210,7 @@ class CommentServiceTest {
     @DisplayName("없는 게시글에 댓글을 달면 POST_NOT_FOUND이고 저장되지 않는다")
     void addComment_postNotFound() {
         // given
-        given(postRepository.lockById(100L)).willReturn(Optional.empty());
+        given(postRepository.lockVisibleById(eq(100L), any())).willReturn(Optional.empty());
         TestAuth.login(1L, Role.USER);
 
         // when, then
@@ -231,7 +232,7 @@ class CommentServiceTest {
 
         // then
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
-        order.verify(postRepository).lockById(100L);
+        order.verify(postRepository).lockVisibleById(eq(100L), any());
         order.verify(commentRepository).findById(1000L);
         order.verify(postRepository).decrementCommentCount(100L);
     }
@@ -381,7 +382,7 @@ class CommentServiceTest {
     void getParentComments_postNotFound() {
         // given
         Pageable pageable = PageRequest.of(0, 10);
-        given(postRepository.existsById(999L)).willReturn(false);
+        given(postRepository.existsVisibleById(eq(999L), any())).willReturn(false);
 
         // when & then
         assertThatThrownBy(() -> commentService.getParentComments(999L, pageable))
@@ -400,6 +401,7 @@ class CommentServiceTest {
         ReflectionTestUtils.setField(other, "id", 3L);
         Comment reply = newComment(comment, 1001L, other);
         given(commentRepository.existsByIdAndPostId(1000L, 100L)).willReturn(true);
+        given(postRepository.existsVisibleById(eq(100L), any())).willReturn(true);
         given(commentRepository.findRepliesByParentId(1000L, pageable))
                 .willReturn(new PageImpl<>(List.of(new CommentResponse(1001L, 100L, 1000L, "내용입니다 열글자 이상", false, 3L, "o", false, java.time.LocalDateTime.of(2026, 1, 1, 0, 0), java.time.LocalDateTime.of(2026, 1, 1, 0, 0))), pageable, 1));
 

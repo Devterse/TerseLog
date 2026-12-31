@@ -20,7 +20,7 @@ class PostListDeferredBoundaryDbTest extends PostListPagingDbTest {
         em.clear();
         stats.clear();
         // size 1이라 OFFSET = page. 7건이라 count도 나간다
-        postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(page, 1));
+        postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(page, 1), null);
         return (int) stats.getPrepareStatementCount();
     }
 

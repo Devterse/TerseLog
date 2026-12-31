@@ -50,7 +50,7 @@ class PostListKeywordTrimDbTest {
 
     private List<String> titles(String keyword) {
         PostSearch search = PostSearch.builder().keyValue(keyword).build();
-        return postRepository.getList(board.getId(), search, PageRequest.of(0, 10))
+        return postRepository.getList(board.getId(), search, PageRequest.of(0, 10), null)
                 .getContent().stream().map(PostSummaryResponse::getTitle).toList();
     }
 

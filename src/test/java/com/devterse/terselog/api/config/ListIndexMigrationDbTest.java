@@ -24,7 +24,7 @@ class ListIndexMigrationDbTest {
     @DisplayName("V2 목록 인덱스 3개가 이름과 컬럼 순서대로 존재한다")
     void listIndexesExist() {
         Map<String, List<String>> expected = Map.of(
-                "idx_post_board_created", List.of("board_id", "create_at", "id"),
+                "idx_post_board_created", List.of("board_id", "create_at", "id", "visibility", "user_id"),
                         "idx_comment_post_parent_created", List.of("post_id", "parent_id", "create_at", "id"),
                 "idx_comment_parent_created", List.of("parent_id", "create_at", "id"));
 
@@ -73,9 +73,9 @@ class ListIndexMigrationDbTest {
                 String.class);
         assertThat(postColumns).contains("comment_cnt", "view_cnt").doesNotContain("like_cnt");
         assertThat(indexColumns("idx_post_board_like_cnt")).isEmpty();
-        assertThat(indexColumns("idx_post_board_view_cnt")).containsExactly("board_id", "view_cnt", "id");
-        assertThat(indexColumns("idx_post_board_comment_cnt")).containsExactly("board_id", "comment_cnt", "id");
-        assertThat(indexColumns("idx_post_board_created")).containsExactly("board_id", "create_at", "id");
+        assertThat(indexColumns("idx_post_board_view_cnt")).containsExactly("board_id", "view_cnt", "id", "visibility", "user_id");
+        assertThat(indexColumns("idx_post_board_comment_cnt")).containsExactly("board_id", "comment_cnt", "id", "visibility", "user_id");
+        assertThat(indexColumns("idx_post_board_created")).containsExactly("board_id", "create_at", "id", "visibility", "user_id");
         List<String> fks = jdbc.queryForList(
                 "SELECT constraint_name FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE constraint_schema = DATABASE()",
                 String.class);

@@ -52,7 +52,7 @@ class PostDetailProjectionDbTest {
         stats.clear();
 
         // when
-        PostResponse detail = postRepository.findDetailById(post.getId()).orElseThrow();
+        PostResponse detail = postRepository.findDetailById(post.getId(), null).orElseThrow();
 
         // then
         assertThat(stats.getPrepareStatementCount()).isEqualTo(1);
@@ -66,6 +66,6 @@ class PostDetailProjectionDbTest {
     @Test
     @DisplayName("없는 게시글이면 빈 값이다")
     void detail_notFound() {
-        assertThat(postRepository.findDetailById(Long.MAX_VALUE)).isEmpty();
+        assertThat(postRepository.findDetailById(Long.MAX_VALUE, null)).isEmpty();
     }
 }

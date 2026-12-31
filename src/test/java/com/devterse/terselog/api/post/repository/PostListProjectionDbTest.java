@@ -57,7 +57,7 @@ class PostListProjectionDbTest {
     private PostSummaryResponse listItem(Long id) {
         em.flush();
         em.clear();
-        return postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 50))
+        return postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 50), null)
                 .getContent().stream().filter(r -> r.getId().equals(id)).findFirst().orElseThrow();
     }
 

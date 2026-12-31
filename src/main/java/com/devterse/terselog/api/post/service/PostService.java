@@ -5,9 +5,11 @@ import com.devterse.terselog.api.common.web.ClientIp;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.board.exception.BoardException;
 import com.devterse.terselog.api.board.repository.BoardRepository;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.AdjacentPostsResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
@@ -17,17 +19,22 @@ import com.devterse.terselog.api.post.repository.PostDraftRepository;
 import com.devterse.terselog.api.post.repository.PostRepository;
 import com.devterse.terselog.api.post.repository.PostViewRepository;
 import com.devterse.terselog.api.user.entity.User;
+import com.devterse.terselog.api.user.event.UserWithdrawnEvent;
 import com.devterse.terselog.api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
+
+import java.util.List;
 
 @Slf4j
 @Service
@@ -53,7 +60,7 @@ public class PostService {
         if (!boardRepository.existsById(boardId)) {
             throw BoardException.notFound();
         }
-        return postRepository.getList(boardId, searchDto, pageable);
+        return postRepository.getList(boardId, searchDto, pageable, viewerId());
     }
 
     /**
@@ -65,7 +72,7 @@ public class PostService {
      */
     public PostResponse get(Long postId, String clientIp) {
         // 먼저 읽는다. 없는 글이면 여기서 404가 나므로 조회 기록 키(TTL)를 Redis에 남기지 않는다
-        PostResponse detail = postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
+        PostResponse detail = postRepository.findDetailById(postId, viewerId()).orElseThrow(PostException::notFound);
         String viewerKey = SecurityUtil.findLoginUserId().map(userId -> VIEWER_USER_PREFIX + userId)
                 .orElseGet(() -> VIEWER_IP_PREFIX + ClientIp.normalize(clientIp));
         if (postViewRepository.recordFirstView(postId, viewerKey) && increaseViewCount(postId)) {
@@ -87,7 +94,12 @@ public class PostService {
     // 조회수를 올리지 않는 조회(공유 미리보기를 만드는 화면 서버용). 사람이 본 것이 아니므로 조회 기록도 남기지 않는다
     @Transactional(readOnly = true)
     public PostResponse getWithoutView(Long postId) {
-        return postRepository.findDetailById(postId).orElseThrow(PostException::notFound);
+        return postRepository.findDetailById(postId, viewerId()).orElseThrow(PostException::notFound);
+    }
+
+    @Transactional(readOnly = true)
+    public AdjacentPostsResponse getAdjacent(Long postId) {
+        return postRepository.findAdjacent(postId, viewerId()).orElseThrow(PostException::notFound);
     }
 
     // 횟수 제한(Redis)은 트랜잭션 밖에서 먼저 센다(Redis 장애 때 DB 연결을 쥔 채 기다리지 않게). DB 작업만 트랜잭션으로 감싼다
@@ -111,8 +123,14 @@ public class PostService {
         // 다른 변경과 같은 순서로 게시글 행 락을 먼저 잡고 최신 값을 읽는다. 잠그지 않고 읽으면 dirty checking UPDATE가
         // viewCnt·commentCnt까지 옛 값으로 덮어쓰거나 동시 카운터 갱신과 충돌(1020)한다.
         // fetch join을 붙이면 board·user 행까지 잠그므로 붙이지 않는다(작성자 id는 프록시에서 읽어 추가 조회 없음)
-        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
-        if (!SecurityUtil.isOwnerOrAdmin(post.getUser().getId())) {
+        Post post = findVisibleForUpdate(postId);
+        Long authorId = post.getUser().getId();
+        if (!SecurityUtil.isOwnerOrAdmin(authorId)) {
+            throw PostException.updateForbidden();
+        }
+        // 공개 범위는 작성자만 바꾼다. 관리자가 남의 글을 나만 보기로 바꾸면 되돌릴 수 있는 사람이 작성자뿐이다
+        PostVisibility visibility = postEdit.getVisibility() == null ? post.getVisibility() : postEdit.getVisibility();
+        if (visibility != post.getVisibility() && !SecurityUtil.isCurrentUser(authorId)) {
             throw PostException.updateForbidden();
         }
 
@@ -121,12 +139,13 @@ public class PostService {
         Long boardId = postEdit.getBoardId();
         Board board = boardId.equals(post.getBoard().getId()) ? post.getBoard() : findWritableBoard(boardId);
         post.edit(postEdit.getTitle(), postEdit.getContent(), board);
+        post.changeVisibility(visibility);
     }
 
     @Transactional
     public void delete(Long postId) {
         // 댓글 등록·삭제와 같은 순서로 게시글 행 락을 먼저 잡는다(댓글 벌크 삭제와 댓글 등록이 엇갈려 데드락이 나지 않게)
-        Post post = postRepository.findByIdForUpdate(postId).orElseThrow(PostException::notFound);
+        Post post = findVisibleForUpdate(postId);
         if (!SecurityUtil.isOwnerOrAdmin(post.getUser().getId())) {
             throw PostException.deleteForbidden();
         }
@@ -136,6 +155,33 @@ public class PostService {
         // 올려 두면 삭제된 게시글을 참조하는 managed 엔티티가 남아 Hibernate 7 flush에서 예외가 날 수 있다(벌크 DELETE는 영속성 컨텍스트를 갱신하지 않음)
         eventPublisher.publishEvent(new PostDeletingEvent(postId));
         postRepository.delete(post);
+    }
+
+    /**
+     * 탈퇴하면 나만 보기 글을 지운다(같은 트랜잭션). 공개 글과 달리 본인만 보던 내용이고, 남겨도 볼 수 있는 사람이 없다.
+     * 순서는 글 삭제와 같다(게시글 행 락 → 댓글 → 게시글). 드문 작업이라 댓글은 글마다 지운다
+     */
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onUserWithdrawn(UserWithdrawnEvent event) {
+        List<Long> postIds = postRepository.lockPrivateIdsByUserId(event.userId());
+        if (postIds.isEmpty()) {
+            return;
+        }
+        postIds.forEach(postId -> eventPublisher.publishEvent(new PostDeletingEvent(postId)));
+        postRepository.deleteAllByIds(postIds);
+    }
+
+    // 보는 회원의 id. 비로그인이면 null(공개 글만 보인다)
+    private static Long viewerId() {
+        return SecurityUtil.findLoginUserId().orElse(null);
+    }
+
+    // 남의 나만 보기 글은 403이 아니라 없는 글과 같은 404다(글이 있다는 것도 알리지 않는다)
+    private Post findVisibleForUpdate(Long postId) {
+        return postRepository.findByIdForUpdate(postId)
+                .filter(post -> post.isVisibleTo(viewerId()))
+                .orElseThrow(PostException::notFound);
     }
 
     // 글을 쓸(옮길) 게시판. 없으면 404, 글쓰기 권한(BoardWritePermission)이 없으면 403

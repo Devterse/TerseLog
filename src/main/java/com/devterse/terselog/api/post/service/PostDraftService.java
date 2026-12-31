@@ -50,12 +50,13 @@ public class PostDraftService {
                 .content(request.getContent())
                 .board(findBoard(request.getBoardId()))
                 .user(userRepository.getReferenceById(userId))
+                .visibility(request.getVisibility())
                 .build()).getId();
     }
 
     @Transactional
     public void edit(Long draftId, PostDraftSave request) {
-        findMine(draftId).edit(request.getTitle(), request.getContent(), findBoard(request.getBoardId()));
+        findMine(draftId).edit(request.getTitle(), request.getContent(), findBoard(request.getBoardId()), request.getVisibility());
     }
 
     @Transactional

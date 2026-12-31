@@ -2,6 +2,7 @@ package com.devterse.terselog.api.post.entity;
 
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.common.entity.BaseEntity;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.*;
@@ -40,13 +41,19 @@ public class Post extends BaseEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    // 값을 주지 않으면 모두에게 공개한다
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PostVisibility visibility;
+
     @Builder
-    public Post(String title, String content, Board board, User user) {
+    public Post(String title, String content, Board board, User user, PostVisibility visibility) {
         this.title = title;
         this.content = content;
         this.preview = PostPreview.from(content);
         this.board = board;
         this.user = user;
+        this.visibility = visibility == null ? PostVisibility.DEFAULT : visibility;
     }
 
     // 게시글 수정. 엔티티는 요청 DTO를 모르고 값만 받는다
@@ -55,5 +62,14 @@ public class Post extends BaseEntity {
         this.content = content;
         this.preview = PostPreview.from(content);
         this.board = board;
+    }
+
+    public void changeVisibility(PostVisibility visibility) {
+        this.visibility = visibility;
+    }
+
+    /** 이 회원이 볼 수 있는 글인지. 조회 쿼리의 같은 조건은 PostRepositoryImpl.visibleTo */
+    public boolean isVisibleTo(Long viewerId) {
+        return visibility == PostVisibility.PUBLIC || user.getId().equals(viewerId);
     }
 }

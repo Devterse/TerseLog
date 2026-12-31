@@ -48,6 +48,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -198,7 +199,7 @@ class PostServiceTest {
     @DisplayName("비로그인 첫 조회는 IP 기준으로 기록하고, DB 조회수를 1 올린 뒤 이번 조회를 더해 응답한다")
     void get_firstView_increments() {
         given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
         given(postRepository.incrementViewCount(100L)).willReturn(1);
 
         var response = postService.get(100L, "1.2.3.4");
@@ -206,7 +207,7 @@ class PostServiceTest {
         assertThat(response.getTitle()).isEqualTo("t");
         assertThat(response.getViewCnt()).isEqualTo(6);
         InOrder order = inOrder(postRepository, postViewRepository);
-        order.verify(postRepository).findDetailById(100L);
+        order.verify(postRepository).findDetailById(eq(100L), any());
         order.verify(postViewRepository).recordFirstView(100L, "ip:1.2.3.4");
         order.verify(postRepository).incrementViewCount(100L);
     }
@@ -215,7 +216,7 @@ class PostServiceTest {
     @DisplayName("첫 조회가 아니면(Redis 장애 포함) DB에 쓰지 않고 DB 값 그대로 응답한다")
     void get_repeatView_returnsDbValue() {
         given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(false);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
 
         var response = postService.get(100L, "1.2.3.4");
 
@@ -227,7 +228,7 @@ class PostServiceTest {
     @DisplayName("조회수 올리기가 실패해도 글은 DB 값 그대로 보여 준다")
     void get_incrementFails_returnsPost() {
         given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
         given(postRepository.incrementViewCount(100L)).willThrow(new CannotAcquireLockException("lock"));
 
         assertThat(postService.get(100L, "1.2.3.4").getViewCnt()).isEqualTo(5);
@@ -237,7 +238,7 @@ class PostServiceTest {
     @DisplayName("읽은 뒤 글이 지워져 올린 행이 없으면 읽은 값 그대로 응답한다")
     void get_deletedMeanwhile_returnsReadValue() {
         given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
         given(postRepository.incrementViewCount(100L)).willReturn(0);
 
         assertThat(postService.get(100L, "1.2.3.4").getViewCnt()).isEqualTo(5);
@@ -247,7 +248,7 @@ class PostServiceTest {
     @DisplayName("로그인 사용자는 IP가 아니라 회원 ID 기준으로 조회 기록을 남긴다")
     void get_loginUser_usesUserId() {
         given(postViewRepository.recordFirstView(100L, "user:7")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(PostResponses.detail(post)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(PostResponses.detail(post)));
         TestAuth.login(7L, Role.USER);
 
         postService.get(100L, "1.2.3.4");
@@ -261,7 +262,7 @@ class PostServiceTest {
     @DisplayName("비로그인 조회에서 IP가 null·공백이면 조회 기록 키는 ip:unknown이다")
     void get_blankIp_usesUnknown(String clientIp) {
         given(postViewRepository.recordFirstView(100L, "ip:unknown")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
         given(postRepository.incrementViewCount(100L)).willReturn(1);
 
         var response = postService.get(100L, clientIp);
@@ -274,7 +275,7 @@ class PostServiceTest {
     @DisplayName("비로그인 조회에서 IP의 앞뒤 공백은 지우고 기록 키를 만든다")
     void get_ipWithSpaces_isStripped() {
         given(postViewRepository.recordFirstView(100L, "ip:1.2.3.4")).willReturn(true);
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
 
         postService.get(100L, " 1.2.3.4 ");
 
@@ -284,7 +285,7 @@ class PostServiceTest {
     @Test
     @DisplayName("없는 게시글은 POST_NOT_FOUND이고 조회 기록(Redis)을 남기지 않는다")
     void get_notFound() {
-        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
+        given(postRepository.findDetailById(eq(999L), any())).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> postService.get(999L, "1.2.3.4"))
                 .isInstanceOfSatisfying(PostException.class,
@@ -296,7 +297,7 @@ class PostServiceTest {
     @Test
     @DisplayName("조회수를 올리지 않는 조회는 DB 값을 그대로 주고 조회 기록(Redis)을 남기지 않는다")
     void getWithoutView_doesNotRecordView() {
-        given(postRepository.findDetailById(100L)).willReturn(Optional.of(detail(5)));
+        given(postRepository.findDetailById(eq(100L), any())).willReturn(Optional.of(detail(5)));
 
         var response = postService.getWithoutView(100L);
 
@@ -307,7 +308,7 @@ class PostServiceTest {
     @Test
     @DisplayName("조회수를 올리지 않는 조회도 없는 게시글이면 POST_NOT_FOUND다")
     void getWithoutView_notFound() {
-        given(postRepository.findDetailById(999L)).willReturn(Optional.empty());
+        given(postRepository.findDetailById(eq(999L), any())).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> postService.getWithoutView(999L))
                 .isInstanceOfSatisfying(PostException.class,
@@ -428,7 +429,7 @@ class PostServiceTest {
         assertThatThrownBy(() -> postService.getList(999L, PostSearch.builder().build(), PageRequest.of(0, 10)))
                 .isInstanceOfSatisfying(BoardException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(BoardCode.BOARD_NOT_FOUND));
-        verify(postRepository, never()).getList(any(), any(), any());
+        verify(postRepository, never()).getList(any(), any(), any(), any());
     }
 
     @Test

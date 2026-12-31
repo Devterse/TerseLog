@@ -2,6 +2,7 @@ package com.devterse.terselog.api.post.entity;
 
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.common.entity.BaseEntity;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.preview.PostPreview;
 import com.devterse.terselog.api.user.entity.User;
 import jakarta.persistence.*;
@@ -31,6 +32,11 @@ public class PostDraft extends BaseEntity {
     @Column(nullable = false, length = PostPreview.MAX_LENGTH)
     private String preview;
 
+    // 게시할 때 쓸 공개 범위. 이어 쓸 때 "나만 보기"를 고른 것을 잊고 공개하지 않게 함께 저장한다
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PostVisibility visibility = PostVisibility.DEFAULT;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "board_id")
     private Board board;
@@ -40,15 +46,19 @@ public class PostDraft extends BaseEntity {
     private User user;
 
     @Builder
-    public PostDraft(String title, String content, Board board, User user) {
+    public PostDraft(String title, String content, Board board, User user, PostVisibility visibility) {
         this.user = user;
-        edit(title, content, board);
+        edit(title, content, board, visibility);
     }
 
-    public void edit(String title, String content, Board board) {
+    /** visibility가 null이면(보내지 않는 옛 클라이언트) 지금 값을 유지한다 */
+    public void edit(String title, String content, Board board, PostVisibility visibility) {
         this.title = title;
         this.content = content;
         this.preview = PostPreview.from(content);
         this.board = board;
+        if (visibility != null) {
+            this.visibility = visibility;
+        }
     }
 }
