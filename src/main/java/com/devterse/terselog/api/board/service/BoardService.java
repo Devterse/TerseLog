@@ -48,7 +48,8 @@ public class BoardService {
             throw BoardException.duplicate();
         }
 
-        board.edit(boardEdit.getName(), boardEdit.getDescription(), boardEdit.getWritePermission());
+        board.edit(boardEdit.getName(), boardEdit.getDescription(), boardEdit.getWritePermission(),
+                boardEdit.getIcon());
     }
 
     @Transactional

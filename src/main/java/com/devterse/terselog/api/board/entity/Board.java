@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.board.entity;
 
+import com.devterse.terselog.api.board.constants.BoardIcon;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.entity.BaseEntity;
 import jakarta.persistence.*;
@@ -31,18 +32,27 @@ public class Board extends BaseEntity {
     @Column(nullable = false)
     private BoardWritePermission writePermission;
 
+    // 메뉴에 보이는 아이콘. 값을 주지 않으면 폴더
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private BoardIcon icon;
+
     @Builder
-    public Board(String name, String description, BoardWritePermission writePermission) {
+    public Board(String name, String description, BoardWritePermission writePermission, BoardIcon icon) {
         this.name = name;
         this.description = description;
         this.writePermission = writePermission == null ? BoardWritePermission.DEFAULT : writePermission;
+        this.icon = icon == null ? BoardIcon.DEFAULT : icon;
     }
 
-    // 게시판 수정. 엔티티는 요청 DTO를 모르고 값만 받는다
-    public void edit(String name, String description, BoardWritePermission writePermission) {
+    // 게시판 수정. 엔티티는 요청 DTO를 모르고 값만 받는다. icon이 null이면 지금 아이콘을 그대로 둔다
+    public void edit(String name, String description, BoardWritePermission writePermission, BoardIcon icon) {
         this.name = name;
         this.description = description;
         this.writePermission = writePermission;
+        if (icon != null) {
+            this.icon = icon;
+        }
     }
 
     /** 이 게시판에 글을 쓸 수 있는지. 관리자 여부는 호출하는 쪽이 넘긴다(board는 인증 방식을 모른다) */

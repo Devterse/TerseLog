@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.board.controller;
 
 import com.devterse.terselog.api.common.exception.GlobalExceptionHandler;
+import com.devterse.terselog.api.board.constants.BoardIcon;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.dto.request.BoardCreate;
 import com.devterse.terselog.api.board.dto.request.BoardEdit;
@@ -136,6 +137,36 @@ class BoardControllerTest {
     void create_unknownWritePermission_badRequest() throws Exception {
         mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"n\",\"description\":\"d\",\"writePermission\":\"OWNER\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(service, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("게시판 등록 시 아이콘을 고르면 그대로 전달되고, 생략하면 엔티티는 FOLDER가 된다")
+    void create_icon() throws Exception {
+        // given
+        ArgumentCaptor<BoardCreate> captor = ArgumentCaptor.forClass(BoardCreate.class);
+
+        // when
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"여행\",\"description\":\"d\",\"icon\":\"PLANE\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"자유\",\"description\":\"d\"}"))
+                .andExpect(status().isCreated());
+
+        // then
+        verify(service, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertThat(captor.getAllValues().get(0).toEntity().getIcon()).isEqualTo(BoardIcon.PLANE);
+        assertThat(captor.getAllValues().get(1).toEntity().getIcon()).isEqualTo(BoardIcon.FOLDER);
+    }
+
+    @Test
+    @DisplayName("없는 아이콘 값은 400이다")
+    void create_unknownIcon_badRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/boards").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"n\",\"description\":\"d\",\"icon\":\"<svg>\"}"))
                 .andExpect(status().isBadRequest());
 
         verify(service, never()).save(any());

@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.repository;
 
+import com.devterse.terselog.api.board.constants.BoardIcon;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
@@ -41,7 +42,7 @@ class PostDetailProjectionDbTest {
         User user = em.merge(User.builder().email(u + "@t.com").nickname("n" + u)
                 .password("pw").roles(Set.of(Role.USER)).build());
         Board board = Board.builder().name("board" + u).description("desc")
-                .writePermission(BoardWritePermission.ADMIN).build();
+                .writePermission(BoardWritePermission.ADMIN).icon(BoardIcon.BOOK).build();
         em.persist(board);
         Post post = Post.builder().title("제목").content("본문 전체").board(board).user(user).build();
         em.persist(post);
@@ -60,6 +61,7 @@ class PostDetailProjectionDbTest {
         PostResponse expected = PostResponses.detail(em.find(Post.class, post.getId()));
         assertThat(detail).usingRecursiveComparison().isEqualTo(expected);
         assertThat(detail.getBoard().getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
+        assertThat(detail.getBoard().getIcon()).isEqualTo(BoardIcon.BOOK);
         assertThat(detail.getUser().getNickname()).isEqualTo("n" + u);
     }
 

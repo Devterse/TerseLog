@@ -3,10 +3,11 @@
 규칙의 원본은 `CLAUDE.md`와 `docs/rules/`다(카운터 원자 UPDATE, 게시글 행 락 순서, 프로젝션, 인덱스 규칙은 `docs/rules/data.md`에 있다).
 이 문서는 게시판·게시글·댓글 기능의 상세 동작을 적는다. 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 문서도 고친다.
 
-## 게시판 글쓰기 권한
+## 게시판 글쓰기 권한과 아이콘
 - 게시판마다 `writePermission`(`BoardWritePermission`, 글쓰기 최소 역할: `USER` 로그인 회원 누구나 / `ADMIN` 관리자만, 컬럼 `tb_board.write_permission`)을 둔다.
 - 등록 때 생략하면 `USER`, 수정 때는 필수(빠뜨려 공지 게시판이 열리지 않게).
 - 값 이름은 회원 `Role`과 맞추되 board는 `Role`을 쓰지 않고 자기 enum을 두며(board → user 의존 없음), 관리자 여부는 post가 `SecurityUtil.isAdmin()`으로 넘겨 `Board.canWrite(admin)`로 확인한다.
+- 게시판마다 메뉴에 보이는 `icon`(`BoardIcon` 30개, 컬럼 `tb_board.icon`)도 둔다. 등록 때 생략하면 `FOLDER`, 수정 때 생략하면 지금 아이콘을 그대로 둔다(나중에 추가한 필드라 필수로 만들지 않았다). 이름만 저장하고 그림은 프론트가 그린다. 아이콘을 추가하면 enum, 새 `V{n}`의 ENUM `MODIFY`, 프론트의 그림을 함께 넣는다.
 - 게시글 등록과 **다른 게시판으로 옮기는 수정**에서 권한이 없으면 403(`p012`). 같은 게시판에 남는 수정은 다시 보지 않는다(권한이 바뀐 뒤에도 자기 글은 고칠 수 있게).
 - 게시판은 게시글이 있으면 cascade 삭제 대신 409로 막는다(`BOARD_HAS_POSTS`).
 

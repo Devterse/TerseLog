@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.dto.response;
 
+import com.devterse.terselog.api.board.constants.BoardIcon;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
@@ -32,10 +33,11 @@ public class PostResponse {
     @QueryProjection
     public PostResponse(Long id, String title, String content, PostVisibility visibility, int viewCnt, int commentCnt,
                         Long boardId, String boardName, String boardDescription, BoardWritePermission boardWritePermission,
+                        BoardIcon boardIcon,
                         Long userId, String userNickname, boolean userDeleted,
                         LocalDateTime createAt, LocalDateTime updateAt) {
         this(id, title, content, visibility, viewCnt, commentCnt,
-                BoardResponse.of(boardId, boardName, boardDescription, boardWritePermission),
+                BoardResponse.of(boardId, boardName, boardDescription, boardWritePermission, boardIcon),
                 AuthorResponse.of(userId, userNickname, userDeleted),
                 UtcTime.toInstant(createAt), UtcTime.toInstant(updateAt));
     }
