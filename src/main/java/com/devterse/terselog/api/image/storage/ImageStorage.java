@@ -16,6 +16,8 @@ public interface ImageStorage {
      */
     String store(InputStream content, String filename) throws IOException;
 
+    boolean exists(String filename);
+
     /**
      * 파일을 지운다. 없으면 아무 일도 하지 않는다(멱등: 삭제 API와 정리 작업이 겹쳐도 된다).
      *

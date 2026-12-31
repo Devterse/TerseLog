@@ -48,6 +48,7 @@ public class PostService {
     private final PostDraftRepository postDraftRepository;
     private final BoardRepository boardRepository;
     private final UserRepository userRepository;
+    private final PostImageLinker postImageLinker;
     private final PostViewRepository postViewRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final PostCreateRateLimiter postCreateRateLimiter;
@@ -109,12 +110,13 @@ public class PostService {
         return transaction.execute(status -> {
             User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
             Board board = findWritableBoard(boardId);
-            Long postId = postRepository.save(postCreate.toEntity(user, board)).getId();
+            Post post = postRepository.save(postCreate.toEntity(user, board));
+            postImageLinker.linkNew(post, userId);
             // 등록과 임시저장 삭제를 함께 커밋한다: 등록이 실패하면 쓰던 글이 남는다
             if (postCreate.getDraftId() != null) {
                 postDraftRepository.deleteMine(postCreate.getDraftId(), userId);
             }
-            return postId;
+            return post.getId();
         });
     }
 
@@ -140,6 +142,7 @@ public class PostService {
         Board board = boardId.equals(post.getBoard().getId()) ? post.getBoard() : findWritableBoard(boardId);
         post.edit(postEdit.getTitle(), postEdit.getContent(), board);
         post.changeVisibility(visibility);
+        postImageLinker.relink(post, SecurityUtil.getLoginUserId());
     }
 
     @Transactional

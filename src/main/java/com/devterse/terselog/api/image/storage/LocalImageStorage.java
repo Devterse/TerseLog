@@ -13,7 +13,7 @@ import java.nio.file.Paths;
 import java.util.regex.Pattern;
 
 /**
- * 로컬 디스크 저장소. 파일은 app.image.upload-dir에 저장하고, WebMvcConfig가 app.image.url-path 아래로 내려준다.
+ * 로컬 디스크 저장소. 파일은 app.image.upload-dir에 저장하고, ImageResourceConfig가 app.image.url-path 아래로 내려준다.
  * 서버를 여러 대 띄우거나 컨테이너를 다시 만들면 파일이 사라질 수 있으므로 운영에서는 볼륨을 붙이거나 외부 저장소를 쓴다.
  * <p>
  * 응답 URL은 app.image.public-base-url이 있으면 그 주소를 앞에 붙인 절대 주소(예: {@code https://api.example.com/images/x.jpg}),
@@ -70,6 +70,11 @@ public class LocalImageStorage implements ImageStorage {
             throw e;
         }
         return urlPrefix + "/" + filename;
+    }
+
+    @Override
+    public boolean exists(String filename) {
+        return Files.isRegularFile(resolveInUploadDir(filename));
     }
 
     @Override

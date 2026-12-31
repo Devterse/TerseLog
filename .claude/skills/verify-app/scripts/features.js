@@ -1,5 +1,5 @@
 // 기능이 잘 되는지 화면에서 확인한다(횟수 제한을 푼 상태). 먼저: stack.sh build && stack.sh up
-const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin } = require('./lib');
+const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin } = require('./lib');
 
 (async () => {
   must(hasFront(), '프론트 빌드가 없음. FRONT_DIR을 지정해 stack.sh build부터 다시 한다');
@@ -186,6 +186,29 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       }
       await p.goto(`${BLOG}/boards/${board}?keyValue=${encodeURIComponent(name)}`);
       await p.getByRole('link', { name: new RegExp(name + '.*나만 보기') }).waitFor();
+    }, p);
+    await step('나만 보기 글의 이미지: 작성자에게만 보이고, 공개 범위를 바꾸면 바로 따라감', async () => {
+      const file = async (token) => (await raw('GET', '/images/' + name, { headers: token ? { Authorization: 'Bearer ' + token } : {} })).s;
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await p.fill('#post-title', '사진 일기' + RUN);
+      await p.getByText('나만 보기', { exact: true }).click();
+      await p.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png(41, 30) });
+      const shown = () => p.waitForFunction(() => document.querySelector('.prose img')?.naturalWidth === 41);
+      await shown();   // 미리보기
+      const name = (await p.locator('textarea').inputValue()).match(/[0-9a-f-]{36}\.png/)[0];
+      must(await file(b.token) === 404, '글에 넣기 전 이미지가 남에게 열림');
+      await btn(p, '저장하기').click();
+      await p.waitForURL(/posts\/\d+$/);
+      await shown();
+      const id = p.url().split('/').pop();
+      for (const token of [undefined, b.token, admin]) must(await file(token) === 404, '나만 보기 글의 이미지가 남에게 열림');
+      await post(b, '남의 이미지 주소를 넣은 글', `![](/images/${name})`);
+      must(await file() === 404, '남이 자기 공개 글에 주소를 넣자 열림');
+      const change = (visibility) => ok('PUT', '/posts/' + id, a.token, { title: 't', content: `![](/images/${name})`, boardId: board, visibility });
+      await change('PUBLIC');
+      must(await file() === 200, '공개로 바꿨는데 안 열림');
+      await change('PRIVATE');
+      must(await file() === 404 && await file(a.token) === 200, '다시 나만 보기로 바꿨는데 그대로임');
     }, p);
     await step('글 읽기: 코드 색과 복사, 목차로 이동, 이전 글로 이동', async () => {
       await post(a, '읽기 앞글' + RUN);

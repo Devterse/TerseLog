@@ -581,4 +581,48 @@ class ImageServiceTest {
         assertThat(file.bytesCalls).hasValue(0);
         assertThat(file.streams).hasValue(2);   // 헤더 1번 + 본문 1번
     }
+
+    @Test
+    @DisplayName("공개된 글에 쓰인 이미지는 비로그인도 보고, 공개 이미지로 알려 준다")
+    void checkViewable_publicPost() {
+        SecurityContextHolder.clearContext();
+        String name = givenImageOf(USER_ID);
+        given(referenceChecker.isShownInPost(name, USER_ID, null)).willReturn(true);
+
+        assertThat(imageService.checkViewable(name)).isTrue();
+    }
+
+    @Test
+    @DisplayName("공개된 글에 쓰이지 않은 이미지는 올린 사람만 보고, 비로그인·다른 회원·관리자에게는 없는 이미지다")
+    void checkViewable_notPublished() {
+        String name = givenImageOf(USER_ID);
+
+        assertThat(imageService.checkViewable(name)).isFalse();
+
+        SecurityContextHolder.clearContext();
+        assertThatThrownBy(() -> imageService.checkViewable(name)).satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
+        for (Role role : Role.values()) {
+            TestAuth.login(USER_ID + 1, role);
+            assertThatThrownBy(() -> imageService.checkViewable(name)).satisfies(e -> assertImageCode(e, ImageCode.IMAGE_NOT_FOUND));
+        }
+    }
+
+    @Test
+    @DisplayName("관리자가 넣어 준 이미지는 글을 나만 보기로 바꿔도 그 글의 작성자가 본다")
+    void checkViewable_authorOfPostWithAdminImage() {
+        Long adminId = USER_ID + 1;
+        String name = givenImageOf(adminId);
+        given(referenceChecker.isShownInPost(name, adminId, null)).willReturn(false);
+        given(referenceChecker.isShownInPost(name, adminId, USER_ID)).willReturn(true);
+
+        assertThat(imageService.checkViewable(name)).isFalse();
+    }
+
+    private String givenImageOf(Long uploaderId) {
+        String name = java.util.UUID.randomUUID() + ".png";
+        given(storage.exists(name)).willReturn(true);
+        given(imageRepository.findByStoredName(name))
+                .willReturn(java.util.Optional.of(Image.builder().storedName(name).userId(uploaderId).build()));
+        return name;
+    }
 }

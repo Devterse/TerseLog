@@ -270,7 +270,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     }
 
     // 볼 수 있는 글: 공개 글과 내 글. 비로그인(null)이면 공개 글만. 엔티티의 같은 규칙은 Post.isVisibleTo
-    private static BooleanExpression visibleTo(Long viewerId) {
+    static BooleanExpression visibleTo(Long viewerId) {
         BooleanExpression isPublic = post.visibility.eq(PostVisibility.PUBLIC);
         return viewerId == null ? isPublic : isPublic.or(post.user.id.eq(viewerId));
     }

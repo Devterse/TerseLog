@@ -130,7 +130,7 @@
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
 | POST | `/api/v1/images` | 이미지 업로드 (`multipart/form-data`, 파트 이름 `file`). 응답 `url`은 `/images/{UUID}.{확장자}`(공개 주소를 설정하면 `https://api.../images/...`) | 로그인 |
-| GET | `/images/{파일 이름}` | 업로드한 이미지 파일 | 공개 |
+| GET | `/images/{파일 이름}` | 업로드한 이미지 파일. 공개 글에 쓰인 이미지는 누구나, 나만 보기 글·임시저장의 이미지는 본인만 (볼 수 없으면 404) | 공개 |
 | DELETE | `/api/v1/images/{파일 이름}` | 이미지 삭제 (올린 본인·ADMIN). 게시글 본문에서 쓰는 이미지는 409, 업로드 한도는 되돌리지 않음 | 로그인 |
 
 이미지는 서버 디스크(`app.image.upload-dir`, 기본 `uploads/images`)에 저장합니다. 응답 `url`은 `app.image.public-base-url`(운영 `APP_IMAGE_PUBLIC_BASE_URL`)을 설정하면 그 주소를 붙인 절대 주소이고, 비우면 서버 기준 경로라 클라이언트가 API 주소를 앞에 붙여 씁니다.
