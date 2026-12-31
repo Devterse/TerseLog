@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, PostImageLinker.class, CommentService.class})
 class PostEditConcurrencyDbTest {
 
     static final int VIEWERS = 8;

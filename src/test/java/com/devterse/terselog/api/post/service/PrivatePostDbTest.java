@@ -54,7 +54,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 /** 나만 보기 글이 작성자에게만 보이는지, 남에게(비로그인·회원·관리자) 새는 곳이 없는지 실제 DB로 확인한다. 테스트 후 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, PostDraftService.class, CommentService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, PostImageLinker.class, PostDraftService.class, CommentService.class})
 class PrivatePostDbTest {
 
     /** 작성자가 아닌 사람 */

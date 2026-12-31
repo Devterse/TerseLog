@@ -60,7 +60,7 @@ import static org.mockito.BDDMockito.given;
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, CommentService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostService.class, PostImageLinker.class, CommentService.class})
 class PostConcurrencyDbTest {
 
     static final int THREADS = 10;

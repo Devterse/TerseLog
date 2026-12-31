@@ -62,6 +62,7 @@ class PostServiceTest {
     @Mock PostDraftRepository postDraftRepository;
     @Mock BoardRepository boardRepository;
     @Mock UserRepository userRepository;
+    @Mock PostImageLinker postImageLinker;
     @Mock PostViewRepository postViewRepository;
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock PostCreateRateLimiter postCreateRateLimiter;

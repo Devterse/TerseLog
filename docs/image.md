@@ -6,9 +6,23 @@ image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 �
 ## 업로드
 - `POST /api/v1/images`(로그인, multipart `file`) → `ImageService` → `ImageStorage.store()`.
 - 응답 url은 `app.image.public-base-url`(prod `APP_IMAGE_PUBLIC_BASE_URL`, `scheme://host[:port]`만 허용·잘못되면 기동 실패)이 있으면 그 주소를 붙인 절대 주소, 비어 있으면 `app.image.url-path`(기본 `/images`) 기준 경로다(프론트 `terselog.com`과 API `api.terselog.com`이 달라 운영은 절대 주소를 쓴다).
-- `WebMvcConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다(GET 공개, `SecurityConfig`도 같은 설정값을 쓴다).
-- 캐시: `Cache-Control: max-age={app.image.cache-max-age}, public`(기본 1일). 파일 이름이 UUID라 내용은 바뀌지 않지만, 지운 이미지(본인 삭제·고아 정리)가 브라우저·CDN 캐시에 오래 남지 않도록 짧게 둔다. 기간이 지나면 `Last-Modified`로 다시 확인해 바뀌지 않았으면 304만 받는다(본문을 다시 받지 않음).
+- `ImageResourceConfig`가 `app.image.upload-dir`의 파일을 그 경로로 내려준다("볼 수 있는 사람"을 먼저 확인한다. `SecurityConfig`도 같은 설정값을 쓴다).
+- 캐시: 모두에게 공개된 이미지만 `Cache-Control: max-age={app.image.cache-max-age}, private`(기본 1일)이고, 그 밖에는 `no-store`다. `private`라 CDN 같은 공용 캐시에는 남지 않는다(나만 보기로 바꾼 이미지를 CDN이 계속 내주지 않게). 파일 이름이 UUID라 내용은 바뀌지 않지만, 지우거나 숨긴 이미지가 이미 본 브라우저에 오래 남지 않도록 짧게 둔다. 기간이 지나면 `Last-Modified`로 다시 확인해 바뀌지 않았으면 304만 받는다(본문을 다시 받지 않음).
 - 크기 제한은 `spring.servlet.multipart.max-file-size`(5MB). 저장소를 S3 등으로 바꿀 때는 `ImageStorage` 구현체만 바꾼다.
+
+## 볼 수 있는 사람
+`GET /images/{저장 이름}`은 matcher로는 공개이고, `ImageAccessInterceptor`가 `ImageService.checkViewable`로 확인한다. 볼 수 없으면 없는 이미지와 같은 404(`i018`)다.
+
+| 이미지 | 볼 수 있는 사람 |
+|---|---|
+| 모두에게 공개된 글에 쓰임 | 누구나 |
+| 나만 보기 글에만 쓰임 | 올린 사람과 글 작성자(관리자도 볼 수 없다) |
+| 임시저장에만 쓰임, 아직 글에 넣지 않음 | 올린 사람 |
+
+- 글을 저장할 때마다 본문에 든 이미지를 `tb_post_image`(`PostImage`, V18)에 남긴다(`PostImageLinker`). 그래서 공개 범위를 바꾸거나 본문에서 빼면 바로 반영되고, 이미지 요청은 본문을 검색하지 않고 인덱스로 확인한다.
+- **남의 이미지 주소를 자기 공개 글에 넣어도 열리지 않는다**: `tb_post_image.user_id`(그 글에 넣은 사람)가 올린 사람과 같을 때만 글의 공개 범위를 따른다. 이미 있던 이미지는 다른 사람(관리자)이 글을 고쳐도 처음 넣은 사람을 유지한다. 대가로, 남의 공개 글에 있는 이미지 주소를 가져다 쓴 글은 원래 글이 숨거나 지워지면 이미지가 보이지 않는다.
+- `<img>`는 로그인 정보를 보낼 수 없으므로, 프론트는 공개가 아닌 이미지를 API처럼 토큰을 붙여 받아 보여 준다.
+- V5 전에 올려 기록(`tb_image`)이 없는 파일은 누가 올렸는지 몰라 404다.
 
 ## 형식 판별과 정화
 - 형식은 Content-Type·파일 이름이 아니라 매직 바이트로 판별한다(`ImageType`: JPEG·PNG). GIF(애니메이션)·WEBP는 JDK ImageIO로 안전하게 다시 쓸 수 없어 허용하지 않고(415 `i011`), SVG는 XSS 위험으로 허용하지 않는다.
@@ -42,5 +56,5 @@ image를 고치기 전에 읽고, 동작을 바꾸면 같은 변경에서 이 �
 - 한계: 이미지 수 × 게시글·임시저장 전체 LIKE 비용(야간 1회 전제), 확인과 삭제 사이에 그 이미지를 새로 넣은 글이 저장되면 깨진다(유예 시간이 지난 이미지를 다시 쓰는 드문 경우).
 
 ## 한계
-- 지운 이미지는 캐시 기간(기본 1일) 동안 이미 받아 간 브라우저·CDN 캐시에서 계속 보일 수 있다. 바로 지워야 하면 CDN 캐시를 직접 비운다(배포 후 Cloudflare 등).
+- 지운 이미지는 캐시 기간(기본 1일) 동안 이미 받아 간 브라우저의 캐시에서 계속 보일 수 있다. 공개였을 때 본 이미지를 나만 보기로 바꾼 경우도 같다(처음 여는 사람에게는 바로 막힌다).
 - 로컬 디스크라 서버 여러 대·컨테이너 재생성 시 볼륨이 필요하다(prod `APP_IMAGE_UPLOAD_DIR`).

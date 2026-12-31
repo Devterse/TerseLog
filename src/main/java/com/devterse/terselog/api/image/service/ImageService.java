@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -100,6 +101,27 @@ public class ImageService {
             throw ImageException.deleteFailed();
         }
         imageRepository.delete(image);
+    }
+
+    /**
+     * 이미지를 볼 수 있는지 확인하고, 모두에게 공개된 이미지면 true를 준다. 볼 수 없으면 없는 이미지와 같은 404다.
+     * 모두에게 공개된 글에 쓰인 이미지는 누구나, 그 밖(나만 보기 글, 임시저장, 아직 글에 넣지 않은 이미지)은
+     * 올린 사람과 그 글의 작성자만 본다. 관리자도 나만 보기 글처럼 볼 수 없다.
+     */
+    @Transactional(readOnly = true)
+    public boolean checkViewable(String filename) {
+        Image image = findByStoredName(filename);
+        if (!imageStorage.exists(filename)) {
+            throw ImageException.notFound();   // 여기서 막아야 파일 없는 404에 공개 이미지의 캐시 기간이 붙지 않는다
+        }
+        if (referenceChecker.isShownInPost(filename, image.getUserId(), null)) {
+            return true;
+        }
+        Long viewerId = SecurityUtil.findLoginUserId().orElseThrow(ImageException::notFound);
+        if (!viewerId.equals(image.getUserId()) && !referenceChecker.isShownInPost(filename, image.getUserId(), viewerId)) {
+            throw ImageException.notFound();
+        }
+        return false;
     }
 
     private Image findByStoredName(String filename) {

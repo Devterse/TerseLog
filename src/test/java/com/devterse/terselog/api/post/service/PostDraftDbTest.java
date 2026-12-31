@@ -46,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** 임시저장을 실제 JPA·MariaDB 제약으로 확인한다. 테스트 후 롤백된다. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostDraftService.class, PostService.class, BoardService.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, PostDraftService.class, PostService.class, PostImageLinker.class, BoardService.class})
 class PostDraftDbTest {
 
     @Autowired EntityManager em;
