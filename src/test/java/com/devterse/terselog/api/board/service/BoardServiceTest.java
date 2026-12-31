@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.board.service;
 
 import com.devterse.terselog.api.board.constants.BoardCode;
+import com.devterse.terselog.api.board.constants.BoardIcon;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.board.dto.request.BoardEdit;
 import com.devterse.terselog.api.board.entity.Board;
@@ -102,5 +103,23 @@ class BoardServiceTest {
         // then
         assertThat(board.getDescription()).isEqualTo("d2");
         assertThat(board.getWritePermission()).isEqualTo(BoardWritePermission.ADMIN);
+    }
+
+    @Test
+    @DisplayName("게시판 수정은 아이콘을 바꾸고, 아이콘을 생략하면 지금 아이콘을 그대로 둔다")
+    void edit_icon() {
+        // given
+        given(boardRepository.findById(10L)).willReturn(Optional.of(board));
+        given(boardRepository.existsByNameAndIdNot("공지", 10L)).willReturn(false);
+
+        // when
+        boardService.edit(10L, BoardEdit.builder().name("공지").description("d")
+                .writePermission(BoardWritePermission.USER).icon(BoardIcon.MEGAPHONE).build());
+        boardService.edit(10L, BoardEdit.builder().name("공지").description("d2")
+                .writePermission(BoardWritePermission.USER).build());
+
+        // then
+        assertThat(board.getDescription()).isEqualTo("d2");
+        assertThat(board.getIcon()).isEqualTo(BoardIcon.MEGAPHONE);
     }
 }

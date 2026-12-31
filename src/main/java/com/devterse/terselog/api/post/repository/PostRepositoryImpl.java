@@ -59,7 +59,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
         PostResponse result = jpaQueryFactory
                 .select(new QPostResponse(post.id, post.title, post.content, post.visibility,
                         post.viewCnt, post.commentCnt,
-                        board.id, board.name, board.description, board.writePermission,
+                        board.id, board.name, board.description, board.writePermission, board.icon,
                         user.id, user.nickname, user.deleted,
                         post.createAt, post.updateAt))
                 .from(post)
@@ -264,7 +264,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
         return new QPostSummaryResponse(post.id, post.title,
                 post.preview, post.visibility,
                 post.viewCnt, post.commentCnt,
-                board.id, board.name, board.description, board.writePermission,
+                board.id, board.name, board.description, board.writePermission, board.icon,
                 user.id, user.nickname, user.deleted,
                 post.createAt, post.updateAt);
     }

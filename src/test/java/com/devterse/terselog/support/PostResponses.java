@@ -16,7 +16,7 @@ public final class PostResponses {
         Board board = post.getBoard();
         User user = post.getUser();
         return new PostResponse(post.getId(), post.getTitle(), post.getContent(), post.getVisibility(), post.getViewCnt(), post.getCommentCnt(),
-                board.getId(), board.getName(), board.getDescription(), board.getWritePermission(),
+                board.getId(), board.getName(), board.getDescription(), board.getWritePermission(), board.getIcon(),
                 user.getId(), user.getNickname(), user.isDeleted(), post.getCreateAt(), post.getUpdateAt());
     }
 
@@ -24,7 +24,7 @@ public final class PostResponses {
         Board board = post.getBoard();
         User user = post.getUser();
         return new PostSummaryResponse(post.getId(), post.getTitle(), post.getPreview(), post.getVisibility(), post.getViewCnt(), post.getCommentCnt(),
-                board.getId(), board.getName(), board.getDescription(), board.getWritePermission(),
+                board.getId(), board.getName(), board.getDescription(), board.getWritePermission(), board.getIcon(),
                 user.getId(), user.getNickname(), user.isDeleted(), post.getCreateAt(), post.getUpdateAt());
     }
 }
