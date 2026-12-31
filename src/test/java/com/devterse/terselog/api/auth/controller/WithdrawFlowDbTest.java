@@ -4,11 +4,11 @@ import com.devterse.terselog.api.auth.dto.request.UserWithdraw;
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
 import com.devterse.terselog.api.auth.repository.AttemptLimitRepository;
 import com.devterse.terselog.api.auth.service.CredentialService;
-import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
-import com.devterse.terselog.support.TestAuth;
+import com.devterse.terselog.support.ConcurrentCalls;
+import com.devterse.terselog.support.ConcurrentCalls.Call;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,12 +25,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -232,9 +226,9 @@ class WithdrawFlowDbTest {
             User a = saveUser(Role.ADMIN);
             User b = saveUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(a.getId(), b.getId()));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(withdrawSelf(a), withdrawSelf(b)));
 
-            assertThat(results).as("반복 %d", i).containsExactlyInAnyOrder("OK", "u016");
+            assertThat(results).as("반복 %d", i).containsExactlyInAnyOrder(ConcurrentCalls.OK, "u016");
             long active = List.of(a.getId(), b.getId()).stream().filter(id -> !reload(id).isDeleted()).count();
             assertThat(active).as("반복 %d", i).isEqualTo(1);
             // 다음 반복에서 '기존 관리자 없음' 전제가 유지되도록 이번에 만든 회원을 지운다
@@ -243,40 +237,9 @@ class WithdrawFlowDbTest {
         }
     }
 
-    private List<String> runConcurrently(List<Long> actorIds) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(actorIds.size());
-        CountDownLatch ready = new CountDownLatch(actorIds.size());
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<String>> futures = new ArrayList<>();
-        for (Long id : actorIds) {
-            Callable<String> task = () -> {
-                TestAuth.login(id, Role.ADMIN);
-                try {
-                    ready.countDown();
-                    start.await();
-                    credentialService.withdraw(id, UserWithdraw.builder().currentPassword(PASSWORD).build());
-                    return "OK";
-                } catch (CustomException e) {
-                    return e.getCodeData().getCode();
-                } catch (Throwable e) {
-                    return "OTHER:" + e.getClass().getName() + ":" + e.getMessage();
-                } finally {
-                    SecurityContextHolder.clearContext();
-                }
-            };
-            futures.add(pool.submit(task));
-        }
-        ready.await(10, TimeUnit.SECONDS);
-        start.countDown();
-        List<String> results = new ArrayList<>();
-        try {
-            for (Future<String> f : futures) {
-                results.add(f.get(60, TimeUnit.SECONDS));
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        return results;
+    private Call withdrawSelf(User admin) {
+        return new Call(admin.getId(), Role.ADMIN, () ->
+                credentialService.withdraw(admin.getId(), UserWithdraw.builder().currentPassword(PASSWORD).build()));
     }
 
     // '마지막 관리자' 판정은 다른 활성 관리자가 없어야 성립한다. 남아 있으면 다른 테스트가 정리하지 않은 것이므로 건너뛰지 않고 실패시킨다

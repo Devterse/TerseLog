@@ -17,9 +17,9 @@ public interface CommentRepositoryCustom {
     Map<Long, Long> countRepliesByParentIds(Collection<Long> parentIds);
 
     // 게시글 삭제용 벌크 DELETE(QueryDSL). 메서드 이름 delete 쿼리는 엔티티를 읽어 하나씩 지우므로 벌크가 아니다
-    // (이 인터페이스의 구현이 Spring Data의 메서드 이름 해석보다 우선한다). 반환값은 지운 행 수
-    int deleteRepliesByPostId(Long postId);
+    // (이 인터페이스의 구현이 Spring Data의 메서드 이름 해석보다 우선한다)
+    void deleteRepliesByPostId(Long postId);
 
-    int deleteAllByPostId(Long postId);
+    void deleteAllByPostId(Long postId);
 
 }

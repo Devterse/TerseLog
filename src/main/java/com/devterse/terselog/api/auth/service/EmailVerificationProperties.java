@@ -1,8 +1,6 @@
 package com.devterse.terselog.api.auth.service;
 
-import com.devterse.terselog.api.auth.constants.AuthConstants;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -22,10 +20,7 @@ public record EmailVerificationProperties(boolean required, String linkBase, Dur
                                           int emailRequestLimit, int ipRequestLimit, Duration requestWindow) {
 
     public EmailVerificationProperties {
-        linkBase = StringUtils.hasText(linkBase) ? linkBase.strip() : "";
-        if (!linkBase.isEmpty() && !AuthConstants.MAIL_LINK_BASE_PATTERN.matcher(linkBase).matches()) {
-            throw new IllegalStateException("app.email-verification.link-base는 http(s)://호스트[:포트]/경로 형식이어야 합니다(쿼리 없이).");
-        }
+        linkBase = MailLinkBase.normalize(linkBase, "app.email-verification.link-base");
         Objects.requireNonNull(tokenTtl, "app.email-verification.token-ttl");
         Objects.requireNonNull(requestWindow, "app.email-verification.request-window");
     }

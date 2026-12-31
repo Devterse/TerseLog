@@ -10,7 +10,8 @@ import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
-import com.devterse.terselog.support.TestAuth;
+import com.devterse.terselog.support.ConcurrentCalls;
+import com.devterse.terselog.support.ConcurrentCalls.Call;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -27,16 +28,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static com.devterse.terselog.api.board.entity.QBoard.board;
 import static com.devterse.terselog.api.comment.entity.QComment.comment;
@@ -123,40 +117,12 @@ class CommentConcurrencyDbTest {
         return tx.execute(s -> query.select(comment.count()).from(comment).where(comment.id.eq(commentId)).fetchOne()) > 0;
     }
 
-    private boolean isDeleted(Long commentId) {
-        return tx.execute(s -> query.select(comment.deleted).from(comment).where(comment.id.eq(commentId)).fetchOne());
+    private Call call(Runnable action) {
+        return new Call(userId, Role.ADMIN, action);
     }
 
-    /** 작업들을 각자 스레드에서 동시에 시작시키고, 작업이 던진 예외를 그대로(null이면 성공) 돌려준다. */
-    private List<Throwable> runConcurrently(List<Runnable> actions) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(actions.size());
-        CountDownLatch ready = new CountDownLatch(actions.size());
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Throwable>> futures = new ArrayList<>();
-        for (Runnable action : actions) {
-            Callable<Throwable> task = () -> {
-                TestAuth.login(userId, Role.ADMIN);   // SecurityContext는 스레드마다 따로다
-                ready.countDown();
-                start.await();
-                try {
-                    action.run();
-                    return null;
-                } catch (Throwable t) {
-                    return t;
-                } finally {
-                    SecurityContextHolder.clearContext();
-                }
-            };
-            futures.add(pool.submit(task));
-        }
-        ready.await();
-        start.countDown();
-        List<Throwable> results = new ArrayList<>();
-        for (Future<Throwable> f : futures) {
-            results.add(f.get(60, TimeUnit.SECONDS));
-        }
-        pool.shutdown();
-        return results;
+    private boolean isDeleted(Long commentId) {
+        return tx.execute(s -> query.select(comment.deleted).from(comment).where(comment.id.eq(commentId)).fetchOne());
     }
 
     @Test
@@ -170,9 +136,9 @@ class CommentConcurrencyDbTest {
             setCommentCnt(2);
 
             // when
-            List<Throwable> errors = runConcurrently(List.of(
-                    () -> commentService.delete(postId, r1),
-                    () -> commentService.delete(postId, r2)));
+            List<Throwable> errors = ConcurrentCalls.run(List.of(
+                    call(() -> commentService.delete(postId, r1)),
+                    call(() -> commentService.delete(postId, r2))));
 
             // then
             assertThat(errors).as("round %d 오류", round).containsOnlyNulls();
@@ -194,9 +160,9 @@ class CommentConcurrencyDbTest {
             setCommentCnt(1);
 
             // when
-            List<Throwable> errors = runConcurrently(List.of(
-                    () -> commentService.delete(postId, parentId),
-                    () -> commentService.addComment(postId, CommentCreate.builder().content("대댓글입니다 열글자 이상").parentId(parentId).build())));
+            List<Throwable> errors = ConcurrentCalls.run(List.of(
+                    call(() -> commentService.delete(postId, parentId)),
+                    call(() -> commentService.addComment(postId, CommentCreate.builder().content("대댓글입니다 열글자 이상").parentId(parentId).build()))));
 
             // then: 삭제는 항상 성공, 등록은 성공 또는 부모가 이미 지워져 c003
             assertThat(errors.get(0)).as("round %d 부모 삭제", round).isNull();

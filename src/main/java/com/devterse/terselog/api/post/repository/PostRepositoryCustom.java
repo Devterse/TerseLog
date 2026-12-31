@@ -25,5 +25,5 @@ public interface PostRepositoryCustom {
 
     int incrementCommentCount(Long id);
 
-    int decrementCommentCount(Long id, int count);
+    int decrementCommentCount(Long id);
 }

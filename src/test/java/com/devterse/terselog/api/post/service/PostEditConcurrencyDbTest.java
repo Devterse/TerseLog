@@ -1,6 +1,8 @@
 package com.devterse.terselog.api.post.service;
 
 import com.devterse.terselog.api.comment.service.CommentCreateRateLimiter;
+import com.devterse.terselog.support.ConcurrentCalls;
+import com.devterse.terselog.support.ConcurrentCalls.Call;
 import com.devterse.terselog.support.TestAuth;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
@@ -35,7 +37,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.devterse.terselog.api.board.entity.QBoard.board;
@@ -104,65 +105,31 @@ class PostEditConcurrencyDbTest {
         });
     }
 
-    /** 작업들을 출발 신호에 맞춰 동시에 실행하고 예외를 모아 돌려준다. 각 작업은 [userId, Runnable]. */
-    private List<Throwable> runAll(List<Long> asUsers, List<Runnable> tasks) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(tasks.size());
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Throwable>> results = new ArrayList<>();
-        for (int i = 0; i < tasks.size(); i++) {
-            Long userId = asUsers.get(i);
-            Runnable task = tasks.get(i);
-            results.add(pool.submit(() -> {
-                TestAuth.login(userId, Role.USER);
-                try {
-                    start.await();
-                    task.run();
-                    return null;
-                } catch (Throwable t) {
-                    return t;
-                } finally {
-                    SecurityContextHolder.clearContext();
-                }
-            }));
-        }
-        start.countDown();
-        List<Throwable> errors = new ArrayList<>();
-        for (Future<Throwable> f : results) {
-            Throwable t = f.get(60, TimeUnit.SECONDS);
-            if (t != null) errors.add(t);
-        }
-        pool.shutdown();
-        return errors;
-    }
-
     @Test
     @DisplayName("게시글 수정이 조회수 올리기(incrementViewCount)와 동시에 실행돼도 모두 성공하고 view_cnt는 올린 횟수와 같다(유실 없음)")
     void editWithViewCountIncrement() throws Exception {
         // given
-        List<Long> users = new ArrayList<>();
-        List<Runnable> tasks = new ArrayList<>();
+        List<Call> calls = new ArrayList<>();
         AtomicInteger views = new AtomicInteger();   // 올린 횟수
-        users.add(userIds.get(0));
-        tasks.add(() -> {
+        calls.add(new Call(userIds.get(0), Role.USER, () -> {
             for (int r = 0; r < EDITS; r++) {
                 postService.edit(postId, PostEdit.builder().title("t" + r).content("c" + r).boardId(boardId).build());
             }
-        });
+        }));
         for (int i = 1; i <= VIEWERS; i++) {
-            users.add(userIds.get(i));
-            tasks.add(() -> {
+            calls.add(new Call(userIds.get(i), Role.USER, () -> {
                 for (int r = 0; r < VIEWS_PER_THREAD; r++) {
                     tx.executeWithoutResult(s -> assertThat(postRepository.incrementViewCount(postId)).isEqualTo(1));
                     views.incrementAndGet();
                 }
-            });
+            }));
         }
 
         // when
-        List<Throwable> errors = runAll(users, tasks);
+        List<Throwable> errors = ConcurrentCalls.run(calls);
 
         // then
-        assertThat(errors).isEmpty();
+        assertThat(errors).containsOnlyNulls();
         em.clear();
         Post post = em.find(Post.class, postId);
         assertThat(post.getViewCnt()).isEqualTo(views.get());
@@ -179,8 +146,8 @@ class PostEditConcurrencyDbTest {
         commentService.addComment(postId, CommentCreate.builder().content("대댓글 내용입니다 열글자이상").parentId(parentId).build());
         SecurityContextHolder.clearContext();
 
-        List<Runnable> tasks = List.of(
-                () -> {
+        List<Call> calls = List.of(
+                new Call(userIds.get(0), Role.USER, () -> {
                     for (int r = 0; r < EDITS; r++) {
                         try {
                             commentService.edit(postId, parentId, CommentEdit.builder().content("수정된 부모 댓글 내용 " + r).build());
@@ -188,14 +155,14 @@ class PostEditConcurrencyDbTest {
                             return;   // 삭제 후 수정은 404가 정상
                         }
                     }
-                },
-                () -> commentService.delete(postId, parentId));
+                }),
+                new Call(userIds.get(0), Role.USER, () -> commentService.delete(postId, parentId)));
 
         // when
-        List<Throwable> errors = runAll(List.of(userIds.get(0), userIds.get(0)), tasks);
+        List<Throwable> errors = ConcurrentCalls.run(calls);
 
         // then
-        assertThat(errors).isEmpty();
+        assertThat(errors).containsOnlyNulls();
         em.clear();
         assertThat(em.find(Comment.class, parentId).isDeleted()).isTrue();
         long live = query.select(comment.count()).from(comment).where(comment.post.id.eq(postId), comment.deleted.isFalse()).fetchOne();

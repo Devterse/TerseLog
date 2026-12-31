@@ -85,20 +85,20 @@ public class CommentRepositoryImpl implements CommentRepositoryCustom{
     // 게시글 삭제용 벌크 DELETE. parent_id FK 때문에 대댓글 -> 부모 댓글 순서로 호출한다. 대기 중인 변경을 먼저 flush한다.
     // 이 흐름에서는 Comment 엔티티를 영속성 컨텍스트에 올리지 않으므로 clear하지 않는다(로드한 Post가 detach되지 않게)
     @Override
-    public int deleteRepliesByPostId(Long postId) {
+    public void deleteRepliesByPostId(Long postId) {
         em.flush();
-        return Math.toIntExact(jpaQueryFactory
+        jpaQueryFactory
                 .delete(comment)
                 .where(comment.post.id.eq(postId), comment.parent.isNotNull())
-                .execute());
+                .execute();
     }
 
     @Override
-    public int deleteAllByPostId(Long postId) {
+    public void deleteAllByPostId(Long postId) {
         em.flush();
-        return Math.toIntExact(jpaQueryFactory
+        jpaQueryFactory
                 .delete(comment)
                 .where(comment.post.id.eq(postId))
-                .execute());
+                .execute();
     }
 }
