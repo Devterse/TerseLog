@@ -69,6 +69,12 @@ class UserListDbTest {
     }
 
     @Test
+    @DisplayName("page가 아주 커도 오류 없이 빈 목록이다")
+    void hugePage_isEmpty() {
+        assertThat(userService.getAllUsers(new PagingDto(Integer.MAX_VALUE, 100).toPageable()).getContent()).isEmpty();
+    }
+
+    @Test
     @DisplayName("size는 PagingDto에서 최대 100으로 제한된다")
     void sizeCap() {
         assertThat(PagingDto.builder().page(1).size(1000).build().toPageable().getPageSize()).isEqualTo(100);

@@ -18,8 +18,9 @@ public class PagingDto {
 
     @Builder
     public PagingDto(Integer page, Integer size) {
-        this.page = (page == null || page < 1) ? DEFAULT_PAGE : page;
         this.size = (size == null || size < 1) ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
+        // JPA는 건너뛸 행 수를 int로 받는다. 넘으면 500이 되므로 int에 들어가는 마지막 페이지로 줄인다
+        this.page = (page == null || page < 1) ? DEFAULT_PAGE : Math.min(page, Integer.MAX_VALUE / this.size);
     }
 
     public Pageable toPageable() {
