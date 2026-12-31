@@ -167,6 +167,41 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       await see(p, '자동 저장된 본문');
       must((await ok('GET', '/drafts', a.token)).every((d) => d.id !== +draft), '게시했는데 임시저장이 남음');
     }, p);
+    await step('나만 보기: 작성자만 보이고, 남에게는 목록·주소·이전 글·다음 글 어디에도 없음', async () => {
+      const name = '비밀글' + RUN;
+      const before = await post(a, '비밀 앞글');
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await p.fill('#post-title', name);
+      await p.locator('textarea').fill('나만 볼 본문');
+      await p.getByText('나만 보기', { exact: true }).click();
+      await btn(p, '저장하기').click();
+      await p.waitForURL(/posts\/\d+$/);
+      const secret = +p.url().split('/').pop();
+      await see(p, '나만 볼 본문');
+      for (const token of [undefined, b.token, admin]) {
+        must((await call('GET', '/posts/' + secret, token)).code === 'p003', '남에게 글이 열림');
+        must((await call('GET', `/posts/${secret}/comments`, token)).code === 'p003', '남에게 댓글이 열림');
+        must((await ok('GET', `/boards/${board}/posts?keyValue=${encodeURIComponent(name)}`, token)).totalElements === 0, '남의 검색에 나옴');
+        must((await ok('GET', `/posts/${before}/adjacent`, token)).next?.id !== secret, '다음 글로 새어 나감');
+      }
+      await p.goto(`${BLOG}/boards/${board}?keyValue=${encodeURIComponent(name)}`);
+      await p.getByRole('link', { name: new RegExp(name + '.*나만 보기') }).waitFor();
+    }, p);
+    await step('글 읽기: 코드 색과 복사, 목차로 이동, 이전 글로 이동', async () => {
+      await post(a, '읽기 앞글' + RUN);
+      const long = '글\n\n'.repeat(40);
+      const x = await post(a, '읽기 글' + RUN, `## 첫째\n\n${long}## 둘째\n\n\`\`\`ts\nconst a = 1\n\`\`\`\n\n${long}`);
+      const q = await br.page({ viewport: { width: 1400, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
+      await q.goto(`${BLOG}/posts/${x}`);
+      await q.getByRole('navigation', { name: '목차' }).getByRole('button', { name: '둘째' }).click();
+      await q.waitForFunction(() => { const y = document.querySelector('#section-2').getBoundingClientRect().top; return y > 0 && y < 200; });
+      must(await q.locator('.hljs-keyword').innerText() === 'const', '코드 색 없음');
+      await btn(q, '복사').click();
+      await btn(q, '복사됨').waitFor();
+      must(await q.evaluate(() => navigator.clipboard.readText()) === 'const a = 1', '복사한 내용이 다름');
+      await q.getByRole('navigation', { name: '이전 글과 다음 글' }).getByRole('link', { name: /이전 글/ }).click();
+      await q.locator('h1', { hasText: '읽기 앞글' }).waitFor();
+    });
     await step('공지 게시판: 회원은 주소로 직접 들어가도 못 씀', async () => {
       await p.goto(`${BLOG}/boards/${notice}/write`);
       await see(p, /글을 쓸 권한이 없습니다/);
@@ -184,8 +219,15 @@ const { BLOG, ADMIN, PW, RUN, wait, must, call, ok, mailLink, login, makeUser, p
       await see(p, '홀수글0');
       must(!(await p.locator('section[aria-label="글 목록"]').innerText()).includes('짝수글'), '검색 결과가 섞임');
       await p.goto(`${BLOG}/boards/${board}?page=999`);
-      await p.waitForURL(/page=2/);
-      for (const s of ['HITS', 'COMMENT']) { await p.goto(`${BLOG}/boards/${board}?sortType=${s}`); await see(p, /수글/); }
+      const last = (await ok('GET', `/boards/${board}/posts?size=10`, a.token)).totalPages;   // 앞 단계가 만든 글 수에 따라 달라진다
+      must(last > 1, '글이 한 페이지뿐임');
+      await p.waitForURL(new RegExp(`page=${last}$`));
+      for (const s of ['HITS', 'COMMENT']) {
+        // 화면의 첫 줄이 서버가 준 순서와 같은지 본다(어떤 글이 위인지는 앞 단계가 남긴 조회수·댓글에 따라 다르다)
+        const [top] = (await ok('GET', `/boards/${board}/posts?size=10&sortType=${s}`, a.token)).content;
+        await p.goto(`${BLOG}/boards/${board}?sortType=${s}`);
+        await p.locator('section[aria-label="글 목록"] li').first().getByText(top.title).waitFor();
+      }
     }, p);
     await step('본문 스크립트가 실행되지 않음', async () => {
       const x = await post(a, '<img src=x onerror=alert(1)>', '<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)> [y](https://example.com)');
