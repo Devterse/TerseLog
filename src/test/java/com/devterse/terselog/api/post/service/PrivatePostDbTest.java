@@ -16,6 +16,7 @@ import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostDraftSave;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.request.PostSearchAll;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
 import com.devterse.terselog.api.post.repository.PostRepository;
@@ -78,6 +79,7 @@ class PrivatePostDbTest {
     Long publicId;
     Long secretId;
     Long commentId;
+    final String marker = "m" + UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
@@ -105,7 +107,7 @@ class PrivatePostDbTest {
     }
 
     private Long persistPost(String title, PostVisibility visibility) {
-        Post post = Post.builder().title(title).content("본문").board(board).user(author).visibility(visibility).build();
+        Post post = Post.builder().title(title).content("본문 " + marker).board(board).user(author).visibility(visibility).build();
         em.persist(post);
         return post.getId();
     }
@@ -157,6 +159,32 @@ class PrivatePostDbTest {
             assertThat(page.getTotalElements()).isEqualTo(1);
         }
         assertThat(list(PostSearch.builder().keyValue("비밀").build()).getContent()).isEmpty();
+    }
+
+    // 다른 테스트가 남긴 글이 섞이지 않게 이 테스트에만 있는 본문으로 찾는다
+    private Page<PostSummaryResponse> searchAll(String keyword) {
+        return postService.getAll(PostSearchAll.builder().keyValue(keyword).build(), PAGE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Stranger.class)
+    @DisplayName("남에게는 모든 게시판의 새 글·검색·전체 개수에도 나오지 않는다")
+    void hiddenFromAllBoards(Stranger stranger) {
+        loginAs(stranger);
+
+        assertThat(searchAll(null).getContent()).extracting(PostSummaryResponse::getId).contains(publicId).doesNotContain(secretId);
+        Page<PostSummaryResponse> found = searchAll(marker);
+        assertThat(found.getContent()).extracting(PostSummaryResponse::getId).containsExactly(publicId);
+        assertThat(found.getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("작성자에게는 모든 게시판의 새 글과 검색에 내 나만 보기 글도 나온다")
+    void authorSeesSecretInAllBoards() {
+        loginAuthor();
+
+        assertThat(searchAll(null).getContent()).extracting(PostSummaryResponse::getId).contains(publicId, secretId);
+        assertThat(searchAll(marker).getContent()).extracting(PostSummaryResponse::getId).containsExactlyInAnyOrder(publicId, secretId);
     }
 
     @ParameterizedTest

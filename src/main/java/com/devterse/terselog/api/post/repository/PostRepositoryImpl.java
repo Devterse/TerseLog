@@ -195,7 +195,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 깊은 페이지만 버리는 행의 전체 행 읽기·조인이 커진다(900페이지 25.7 → 1,120 req/s).
     @Override
     public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable, Long viewerId) {
-        BooleanExpression condition = post.board.id.eq(boardId).and(visibleTo(viewerId)).and(searchCondition(searchDto));
+        BooleanExpression condition = visibleTo(viewerId).and(inBoard(boardId)).and(searchCondition(searchDto));
         OrderSpecifier<?>[] order = {searchDto.getSortType().toOrder(), post.id.desc()};
 
         JPAQuery<Long> countQuery = jpaQueryFactory
@@ -221,6 +221,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 1단계: 조인 없이 그 페이지의 id만 고른다. 검색·정렬 조건은 모두 post 컬럼이고 board·user는 NOT NULL FK 내부 조인이라
     //        조인을 빼도 고르는 행과 순서가 같다. 정렬마다 (board_id, 정렬 기준, id, 공개 범위, 작성자) 인덱스만 읽는다(커버링, V17.
     //        RECENT는 idx_post_board_created, COMMENT/HITS는 V10의 idx_post_board_{comment,view}_cnt).
+    //        모든 게시판 목록은 idx_post_created(V20)만 읽는다.
     // 2단계: 고른 id(최대 페이지 크기)만 본 컬럼·게시판·작성자를 읽는다. 게시판 조건을 다시 걸어 1·2단계 사이에
     //        다른 게시판으로 옮겨진 글은 빼고, 삭제와 같이 그 페이지만 덜 찬다.
     // 한 쿼리로 읽으면 깊은 OFFSET에서 버리는 행까지 전체 행 읽기와 조인을 한다
@@ -238,7 +239,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .fetch();
 
         List<PostSummaryResponse> content = ids.isEmpty() ? List.of() : selectSummary()
-                .where(post.id.in(ids), post.board.id.eq(boardId))
+                .where(post.id.in(ids), inBoard(boardId))
                 .orderBy(order)
                 .fetch();
 
@@ -273,6 +274,11 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     static BooleanExpression visibleTo(Long viewerId) {
         BooleanExpression isPublic = post.visibility.eq(PostVisibility.PUBLIC);
         return viewerId == null ? isPublic : isPublic.or(post.user.id.eq(viewerId));
+    }
+
+    // 게시판을 정하지 않으면(모든 게시판) null(조건 무시)
+    private static BooleanExpression inBoard(Long boardId) {
+        return boardId == null ? null : post.board.id.eq(boardId);
     }
 
     // 검색어가 없으면 null(조건 무시), 검색 타입이 없으면 모든 타입을 OR로 검색
