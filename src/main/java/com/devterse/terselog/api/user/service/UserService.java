@@ -105,7 +105,8 @@ public class UserService {
     }
 
     //회원 탈퇴 (본인 또는 관리자)
-    //엔드포인트는 auth(CredentialController)에 있고, CredentialService.withdraw가 호출자의 현재 비밀번호를 확인한 뒤 트랜잭션 밖에서 부른다
+    //엔드포인트는 auth에 있고, 본인 확인을 마친 뒤 트랜잭션 밖에서 부른다
+    //(CredentialService.withdraw는 현재 비밀번호, OAuthService.withdraw는 연결된 소셜 계정으로 확인한다)
     //(이 메서드가 READ_COMMITTED 트랜잭션을 직접 시작해야 하므로, 다른 트랜잭션 안에서 부르지 않는다)
     //작성한 글·댓글은 남기고 회원은 익명화한다(작성자는 "탈퇴한 회원"으로 보인다). Access Token은 토큰 버전 증가로 무효화한다.
     //Refresh Token·소셜 계정 연결(auth), 임시저장(post)의 정리는 탈퇴 이벤트를 받은 도메인이 한다(UserWithdrawnEvent).
@@ -118,8 +119,8 @@ public class UserService {
         }
         Long actorId = SecurityUtil.getLoginUserId();
         List<User> locked = lockAdminsAnd(id, actorId);
-        if (!actorId.equals(id) && findActive(locked, actorId).filter(User::isAdmin).isEmpty()) {
-            throw CustomException.of(SecurityCode.ACCESS_DENIED);
+        if (!actorId.equals(id)) {
+            requireActiveAdmin(locked, actorId);
         }
         User user = findActive(locked, id).orElseThrow(UserException::notFound);
         if (user.isAdmin() && countActiveAdmins(locked) <= 1) {
@@ -164,9 +165,7 @@ public class UserService {
             throw UserException.selfRoleChange();
         }
         List<User> locked = lockAdminsAnd(id, actorId);
-        if (findActive(locked, actorId).filter(User::isAdmin).isEmpty()) {
-            throw CustomException.of(SecurityCode.ACCESS_DENIED);
-        }
+        requireActiveAdmin(locked, actorId);
         User target = findActive(locked, id).orElseThrow(UserException::notFound);
         Role before = target.getRole();
         if (before == role) {
@@ -202,6 +201,12 @@ public class UserService {
         userRepository.findAllByRolesContainingAndDeletedFalse(Role.ADMIN)
                 .forEach(admin -> ids.add(admin.getId()));
         return userRepository.findAllByIdForUpdate(ids);
+    }
+
+    private static void requireActiveAdmin(List<User> locked, Long actorId) {
+        if (findActive(locked, actorId).filter(User::isAdmin).isEmpty()) {
+            throw CustomException.of(SecurityCode.ACCESS_DENIED);
+        }
     }
 
     private static Optional<User> findActive(List<User> users, Long id) {

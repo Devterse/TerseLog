@@ -111,11 +111,11 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
 
     // 0 미만으로 내려가지 않게 한다
     @Override
-    public int decrementCommentCount(Long id, int count) {
+    public int decrementCommentCount(Long id) {
         return updateCounter(jpaQueryFactory
                 .update(post)
                 .set(post.commentCnt, new CaseBuilder()
-                        .when(post.commentCnt.gt(count)).then(post.commentCnt.subtract(count))
+                        .when(post.commentCnt.gt(0)).then(post.commentCnt.subtract(1))
                         .otherwise(0))
                 .where(post.id.eq(id)));
     }

@@ -69,7 +69,8 @@ public class User extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private Set<Role> roles = new HashSet<>();
 
-    // Access Token에 담기는 버전. 비밀번호 변경 시 증가시켜 이미 발급된 Access Token을 무효화한다.
+    // Access Token에 담기는 버전. 비밀번호 변경·재설정, 모든 기기 로그아웃, 관리자 권한 회수, 탈퇴처럼
+    // 세션을 끊을 때 올려 이미 발급된 Access Token을 무효화한다.
     // DB 기본값(DEFAULT)은 Flyway 마이그레이션(V1__baseline.sql)과 맞춘다.
     @ColumnDefault("0")
     @Column(nullable = false)

@@ -2,12 +2,13 @@ package com.devterse.terselog.api.user.service;
 
 import com.devterse.terselog.api.auth.repository.RefreshTokenRepository;
 import com.devterse.terselog.api.auth.service.SessionRevocationService;
-import com.devterse.terselog.api.common.exception.CustomException;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
 import com.devterse.terselog.api.user.repository.UserRepository;
+import com.devterse.terselog.support.ConcurrentCalls;
+import com.devterse.terselog.support.ConcurrentCalls.Call;
 import com.devterse.terselog.support.TestAuth;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -32,12 +33,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -57,7 +52,7 @@ class UserRoleConcurrencyDbTest {
     static final String ACCESS_DENIED = "a013";
     static final String LAST_ADMIN = "u016";
     static final String NOT_FOUND = "u003";
-    static final String OK = "OK";
+    static final String OK = ConcurrentCalls.OK;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean UserJoinRateLimiter joinRateLimiter;
     @Autowired EntityManager em;
@@ -120,46 +115,6 @@ class UserRoleConcurrencyDbTest {
         return Arrays.stream(ids).filter(this::activeAdmin).count();
     }
 
-    /** 요청 하나: 로그인 회원 id·토큰 역할과 실행할 작업. 결과는 "OK", 응답 코드(a013 등), 또는 "OTHER:예외클래스:메시지"다. */
-    private record Call(Long actorId, Role tokenRole, Runnable action) {
-    }
-
-    private List<String> runConcurrently(List<Call> calls) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(calls.size());
-        CountDownLatch ready = new CountDownLatch(calls.size());
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<String>> futures = new ArrayList<>();
-        for (Call call : calls) {
-            Callable<String> task = () -> {
-                TestAuth.login(call.actorId(), call.tokenRole());   // SecurityContext는 스레드마다 따로다
-                try {
-                    ready.countDown();
-                    start.await();
-                    call.action().run();
-                    return OK;
-                } catch (CustomException e) {
-                    return e.getCodeData().getCode();
-                } catch (Throwable e) {
-                    return "OTHER:" + e.getClass().getName() + ":" + e.getMessage();
-                } finally {
-                    SecurityContextHolder.clearContext();
-                }
-            };
-            futures.add(pool.submit(task));
-        }
-        ready.await(10, TimeUnit.SECONDS);
-        start.countDown();
-        List<String> results = new ArrayList<>();
-        try {
-            for (Future<String> f : futures) {
-                results.add(f.get(60, TimeUnit.SECONDS));   // 데드락·무한 대기면 여기서 TimeoutException
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        return results;
-    }
-
     private static void assertNoUnexpected(List<String> results, String... allowed) {
         Set<String> ok = Set.of(allowed);
         assertThat(results).as("허용된 결과만 나와야 한다(OTHER는 500·1213 등)").allMatch(ok::contains);
@@ -198,7 +153,7 @@ class UserRoleConcurrencyDbTest {
             Long b = newUser(Role.ADMIN);
             Mockito.clearInvocations(refreshTokenRepository);
 
-            List<String> results = runConcurrently(List.of(revoke(a, b), revoke(b, a)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(revoke(a, b), revoke(b, a)));
 
             record("a", results);
             assertNoUnexpected(results, OK, ACCESS_DENIED);
@@ -222,7 +177,7 @@ class UserRoleConcurrencyDbTest {
             Long a = newUser(Role.ADMIN);
             Long b = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(withdrawSelf(a, Role.ADMIN), withdrawSelf(b, Role.ADMIN)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(withdrawSelf(a, Role.ADMIN), withdrawSelf(b, Role.ADMIN)));
 
             record("b", results);
             assertNoUnexpected(results, OK, LAST_ADMIN);
@@ -240,7 +195,7 @@ class UserRoleConcurrencyDbTest {
             Long a = newUser(Role.ADMIN);
             Long b = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(revoke(a, b), withdrawSelf(b, Role.ADMIN)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(revoke(a, b), withdrawSelf(b, Role.ADMIN)));
 
             record("c", results);
             // 회수가 먼저면 B는 일반 회원으로 탈퇴(OK), 탈퇴가 먼저면 회수는 탈퇴한 대상이라 404. A는 어느 쪽이든 마지막 관리자가 아니다
@@ -261,7 +216,7 @@ class UserRoleConcurrencyDbTest {
             Long b = newUser(Role.ADMIN);
             Long t = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(revoke(a, t), grant(b, t)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(revoke(a, t), grant(b, t)));
 
             record("d1", results);
             assertThat(results).as("반복 %d", i).containsExactly(OK, OK);
@@ -282,7 +237,7 @@ class UserRoleConcurrencyDbTest {
             Long b = newUser(Role.ADMIN);
             Long t = newUser(Role.USER);
 
-            List<String> results = runConcurrently(List.of(revoke(a, t), grant(b, t)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(revoke(a, t), grant(b, t)));
 
             record("d2", results);
             assertThat(results).as("반복 %d", i).containsExactly(OK, OK);
@@ -305,7 +260,7 @@ class UserRoleConcurrencyDbTest {
             Long b = newUser(Role.ADMIN);
             Long c = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(revoke(a, b), revoke(b, c), revoke(c, a)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(revoke(a, b), revoke(b, c), revoke(c, a)));
 
             record("e", results);
             assertNoUnexpected(results, OK, ACCESS_DENIED);
@@ -330,7 +285,7 @@ class UserRoleConcurrencyDbTest {
             members.forEach(m -> calls.add(withdrawSelf(m, Role.USER)));
             Collections.shuffle(calls);
 
-            List<String> results = runConcurrently(calls);
+            List<String> results = ConcurrentCalls.runForCodes(calls);
 
             record("f", results);
             assertNoUnexpected(results, OK, ACCESS_DENIED);
@@ -376,7 +331,7 @@ class UserRoleConcurrencyDbTest {
             Long a = newUser(Role.ADMIN);
             Long c = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(withdrawOther(a, c), revoke(c, a)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(withdrawOther(a, c), revoke(c, a)));
 
             record("h1", results);
             String withdraw = results.get(0);
@@ -411,7 +366,7 @@ class UserRoleConcurrencyDbTest {
             Long b = newUser(Role.ADMIN);
             Long c = newUser(Role.ADMIN);
 
-            List<String> results = runConcurrently(List.of(withdrawOther(a, c), revoke(b, c)));
+            List<String> results = ConcurrentCalls.runForCodes(List.of(withdrawOther(a, c), revoke(b, c)));
 
             record("h2", results);
             assertThat(results.get(0)).as("탈퇴 결과 반복 %d", i).isEqualTo(OK);

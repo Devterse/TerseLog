@@ -11,7 +11,6 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +52,15 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
             Map.entry("spring.data.redis.host", "SPRING_DATA_REDIS_HOST"),
             Map.entry(JWT_SECRET_KEY, "JWT_SECRET")
     );
+    private static final List<Map.Entry<String, String>> EMAIL_VERIFICATION_PROPERTIES = List.of(
+            Map.entry(MAIL_HOST_KEY, "SPRING_MAIL_HOST"),
+            Map.entry(EMAIL_VERIFICATION_LINK_BASE_KEY, "APP_EMAIL_VERIFICATION_LINK_BASE"),
+            Map.entry(MAIL_FROM_KEY, "APP_MAIL_FROM")
+    );
+    private static final List<Map.Entry<String, String>> PASSWORD_RESET_PROPERTIES = List.of(
+            Map.entry(PASSWORD_RESET_LINK_BASE_KEY, "APP_PASSWORD_RESET_LINK_BASE"),
+            Map.entry(MAIL_FROM_KEY, "APP_MAIL_FROM")
+    );
 
     private Environment environment;
 
@@ -65,13 +73,7 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) {
         // Binder는 해석되지 않은 ${...}를 예외 없이 문자열 그대로 돌려준다(Environment.getProperty는 예외를 던진다)
         Binder binder = Binder.get(environment);
-        List<String> missing = REQUIRED_PROPERTIES.stream()
-                .filter(entry -> isMissing(binder.bind(entry.getKey(), String.class).orElse(null)))
-                .map(Map.Entry::getValue)
-                .toList();
-        if (!missing.isEmpty()) {
-            throw new IllegalStateException("prod 필수 환경변수 누락: " + String.join(", ", missing));
-        }
+        requireAll(binder, REQUIRED_PROPERTIES, "prod 필수 환경변수 누락: %s");
         validateJwtSecret(binder);
         validateAdminPassword(binder);
         validateCorsOriginPatterns(binder);
@@ -86,15 +88,15 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         boolean enabled = false;
         for (OAuthProvider provider : OAuthProvider.values()) {
             String key = "app.oauth.providers." + provider.path();
-            boolean noId = isMissing(binder.bind(key + ".client-id", String.class).orElse(null));
-            boolean noSecret = isMissing(binder.bind(key + ".client-secret", String.class).orElse(null));
+            boolean noId = isMissing(read(binder, key + ".client-id"));
+            boolean noSecret = isMissing(read(binder, key + ".client-secret"));
             if (noId != noSecret) {
                 throw new IllegalStateException(provider + "_CLIENT_ID와 " + provider + "_CLIENT_SECRET은 함께 넣거나 함께 비워야 합니다");
             }
             enabled |= !noId;
         }
-        if (enabled && !binder.bind(OAUTH_REDIRECT_BASE_KEY, String.class).orElse("").trim().startsWith(HTTPS_PREFIX)) {
-            throw new IllegalStateException("구글·GitHub 로그인을 켜려면 APP_OAUTH_REDIRECT_BASE에 https:// 주소가 필요합니다");
+        if (enabled) {
+            requireHttps(binder, OAUTH_REDIRECT_BASE_KEY, "구글·GitHub 로그인을 켜려면 APP_OAUTH_REDIRECT_BASE에 https:// 주소가 필요합니다");
         }
     }
 
@@ -112,45 +114,28 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
         if (!binder.bind(EMAIL_VERIFICATION_REQUIRED_KEY, Boolean.class).orElse(true)) {
             return;
         }
-        String linkBase = binder.bind(EMAIL_VERIFICATION_LINK_BASE_KEY, String.class).orElse(null);
-        List<String> missing = new ArrayList<>();
-        if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) missing.add("SPRING_MAIL_HOST");
-        if (isMissing(linkBase)) missing.add("APP_EMAIL_VERIFICATION_LINK_BASE");
-        if (isMissing(binder.bind(MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
-        if (!missing.isEmpty()) {
-            throw new IllegalStateException("이메일 인증(APP_EMAIL_VERIFICATION_REQUIRED, 기본 true)에 필요한 환경변수 누락: "
-                    + String.join(", ", missing) + " (메일 없이 운영하려면 APP_EMAIL_VERIFICATION_REQUIRED=false)");
-        }
-        if (!linkBase.trim().startsWith(HTTPS_PREFIX)) {
-            throw new IllegalStateException("APP_EMAIL_VERIFICATION_LINK_BASE는 https:// 주소여야 합니다");
-        }
+        requireAll(binder, EMAIL_VERIFICATION_PROPERTIES, "이메일 인증(APP_EMAIL_VERIFICATION_REQUIRED, 기본 true)에 필요한 환경변수 누락: %s"
+                + " (메일 없이 운영하려면 APP_EMAIL_VERIFICATION_REQUIRED=false)");
+        requireHttps(binder, EMAIL_VERIFICATION_LINK_BASE_KEY, "APP_EMAIL_VERIFICATION_LINK_BASE는 https:// 주소여야 합니다");
     }
 
     private static void validatePasswordResetMail(Binder binder) {
-        if (isMissing(binder.bind(MAIL_HOST_KEY, String.class).orElse(null))) {
+        if (isMissing(read(binder, MAIL_HOST_KEY))) {
             return;
         }
-        String linkBase = binder.bind(PASSWORD_RESET_LINK_BASE_KEY, String.class).orElse(null);
-        List<String> missing = new ArrayList<>();
-        if (isMissing(linkBase)) missing.add("APP_PASSWORD_RESET_LINK_BASE");
-        if (isMissing(binder.bind(MAIL_FROM_KEY, String.class).orElse(null))) missing.add("APP_MAIL_FROM");
-        if (!missing.isEmpty()) {
-            throw new IllegalStateException("SPRING_MAIL_HOST를 지정하면 함께 필요한 환경변수 누락: " + String.join(", ", missing));
-        }
-        if (!linkBase.trim().startsWith(HTTPS_PREFIX)) {
-            throw new IllegalStateException("APP_PASSWORD_RESET_LINK_BASE는 https:// 주소여야 합니다");
-        }
+        requireAll(binder, PASSWORD_RESET_PROPERTIES, "SPRING_MAIL_HOST를 지정하면 함께 필요한 환경변수 누락: %s");
+        requireHttps(binder, PASSWORD_RESET_LINK_BASE_KEY, "APP_PASSWORD_RESET_LINK_BASE는 https:// 주소여야 합니다");
     }
 
     private static void validateJwtSecret(Binder binder) {
-        String secret = binder.bind(JWT_SECRET_KEY, String.class).orElse("");
+        String secret = read(binder, JWT_SECRET_KEY);
         if (LOCAL_EXAMPLE_JWT_SECRET.equals(secret.trim())) {
             throw new IllegalStateException("JWT_SECRET에 .env.example의 로컬 예시값은 사용할 수 없습니다");
         }
     }
 
     private static void validateAdminPassword(Binder binder) {
-        String password = binder.bind(ADMIN_PASSWORD_KEY, String.class).orElse("");
+        String password = read(binder, ADMIN_PASSWORD_KEY);
         if (LOCAL_EXAMPLE_ADMIN_PASSWORD.equals(password.trim())) {
             throw new IllegalStateException("ADMIN_PASSWORD에 .env.example의 로컬 예시값은 사용할 수 없습니다");
         }
@@ -195,6 +180,27 @@ public class ProdEnvironmentValidator implements BeanFactoryPostProcessor, Envir
                 .count();
         // 맨 왼쪽을 뺀 모든 라벨이 고정 라벨이어야 하고, 그 수가 최소 개수 이상이어야 한다
         return fixedLabelsRight != labels.length - 1 || fixedLabelsRight < MIN_FIXED_LABELS_WITH_WILDCARD;
+    }
+
+    // 누락된 환경변수 이름을 메시지의 %s 자리에 넣어 알린다
+    private static void requireAll(Binder binder, List<Map.Entry<String, String>> properties, String messageFormat) {
+        List<String> missing = properties.stream()
+                .filter(entry -> isMissing(read(binder, entry.getKey())))
+                .map(Map.Entry::getValue)
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(messageFormat.formatted(String.join(", ", missing)));
+        }
+    }
+
+    private static void requireHttps(Binder binder, String key, String message) {
+        if (!read(binder, key).trim().startsWith(HTTPS_PREFIX)) {
+            throw new IllegalStateException(message);
+        }
+    }
+
+    private static String read(Binder binder, String key) {
+        return binder.bind(key, String.class).orElse("");
     }
 
     private static boolean isMissing(String value) {

@@ -39,7 +39,6 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -234,7 +233,7 @@ class CommentServiceTest {
         org.mockito.InOrder order = inOrder(postRepository, commentRepository);
         order.verify(postRepository).lockById(100L);
         order.verify(commentRepository).findById(1000L);
-        order.verify(postRepository).decrementCommentCount(100L, 1);
+        order.verify(postRepository).decrementCommentCount(100L);
     }
 
     @Test
@@ -280,7 +279,7 @@ class CommentServiceTest {
         commentService.delete(100L, 1000L);
 
         verify(commentRepository).delete(comment);
-        verify(postRepository).decrementCommentCount(100L, 1);
+        verify(postRepository).decrementCommentCount(100L);
     }
 
     @Test
@@ -295,7 +294,7 @@ class CommentServiceTest {
         assertThat(comment.isDeleted()).isTrue();
         assertThat(comment.getContent()).isEmpty();
         verify(commentRepository, never()).delete(any());
-        verify(postRepository).decrementCommentCount(100L, 1);
+        verify(postRepository).decrementCommentCount(100L);
     }
 
     @Test
@@ -309,7 +308,7 @@ class CommentServiceTest {
 
         verify(commentRepository).delete(reply);
         verify(commentRepository, never()).delete(comment);
-        verify(postRepository).decrementCommentCount(100L, 1);
+        verify(postRepository).decrementCommentCount(100L);
     }
 
     @Test
@@ -339,7 +338,7 @@ class CommentServiceTest {
 
         verify(commentRepository).delete(reply);
         verify(commentRepository).delete(comment);
-        verify(postRepository).decrementCommentCount(100L, 1);
+        verify(postRepository).decrementCommentCount(100L);
     }
 
     @Test
@@ -355,7 +354,7 @@ class CommentServiceTest {
         assertThatThrownBy(() -> commentService.edit(100L, 1000L, CommentEdit.builder().content("수정 시도 내용입니다").build()))
                 .isInstanceOfSatisfying(CommentException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_NOT_FOUND));
-        verify(postRepository, never()).decrementCommentCount(any(), anyInt());
+        verify(postRepository, never()).decrementCommentCount(any());
     }
 
     private User newOtherUser() {
@@ -374,7 +373,7 @@ class CommentServiceTest {
                 .isInstanceOfSatisfying(CommentException.class,
                         e -> assertThat(e.getCodeData()).isEqualTo(CommentCode.COMMENT_DELETE_FORBIDDEN));
         verify(commentRepository, never()).delete(any());
-        verify(postRepository, never()).decrementCommentCount(any(), anyInt());
+        verify(postRepository, never()).decrementCommentCount(any());
     }
 
     @Test

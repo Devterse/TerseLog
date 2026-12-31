@@ -1,7 +1,8 @@
 package com.devterse.terselog.api.post.service;
 
 import com.devterse.terselog.api.comment.service.CommentCreateRateLimiter;
-import com.devterse.terselog.support.TestAuth;
+import com.devterse.terselog.support.ConcurrentCalls;
+import com.devterse.terselog.support.ConcurrentCalls.Call;
 import com.devterse.terselog.api.board.entity.Board;
 import com.devterse.terselog.api.comment.dto.request.CommentCreate;
 import com.devterse.terselog.api.comment.service.CommentService;
@@ -33,7 +34,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.CountDownLatch;
@@ -41,6 +41,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
+import java.util.stream.IntStream;
 
 import static com.devterse.terselog.api.board.entity.QBoard.board;
 import static com.devterse.terselog.api.comment.entity.QComment.comment;
@@ -111,36 +113,11 @@ class PostConcurrencyDbTest {
         });
     }
 
-    /** 회원마다 스레드 하나로, 출발 신호에 맞춰 동시에 요청을 보낸다. 실패한 요청 수를 돌려준다. */
-    private long runConcurrently(java.util.function.Consumer<Integer> request) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Integer>> results = new ArrayList<>();
-        for (int i = 0; i < THREADS; i++) {
-            Long userId = userIds.get(i);
-            Callable<Integer> task = () -> {
-                TestAuth.login(userId, Role.USER);   // SecurityContext는 스레드마다 따로다
-                start.await();
-                int failures = 0;
-                for (int r = 0; r < REQUESTS_PER_THREAD; r++) {
-                    try {
-                        request.accept(r);
-                    } catch (RuntimeException e) {
-                        failures++;
-                    }
-                }
-                SecurityContextHolder.clearContext();
-                return failures;
-            };
-            results.add(pool.submit(task));
-        }
-        start.countDown();
-        long failures = 0;
-        for (Future<Integer> f : results) {
-            failures += f.get(60, TimeUnit.SECONDS);
-        }
-        pool.shutdown();
-        return failures;
+    /** 회원마다 스레드 하나로 REQUESTS_PER_THREAD번씩 동시에 요청을 보낸다. 회원별 예외(성공이면 null)를 돌려준다. */
+    private List<Throwable> runConcurrently(IntConsumer request) throws Exception {
+        return ConcurrentCalls.run(userIds.stream()
+                .map(id -> new Call(id, Role.USER, () -> IntStream.range(0, REQUESTS_PER_THREAD).forEach(request)))
+                .toList());
     }
 
     private Post reloadPost() {
@@ -152,11 +129,11 @@ class PostConcurrencyDbTest {
     @DisplayName("같은 글에 댓글이 동시에 달려도 데드락 없이 모두 저장되고 댓글 수가 맞는다")
     void concurrentComments_allSucceed() throws Exception {
         // when
-        long failures = runConcurrently(r ->
+        List<Throwable> errors = runConcurrently(r ->
                 commentService.addComment(postId, CommentCreate.builder().content("동시에 다는 댓글입니다 " + r).build()));
 
         // then
-        assertThat(failures).isZero();
+        assertThat(errors).hasSize(THREADS).containsOnlyNulls();
         long rows = query.select(comment.count()).from(comment).where(comment.post.id.eq(postId)).fetchOne();
         assertThat(rows).isEqualTo(THREADS * REQUESTS_PER_THREAD);
         assertThat(reloadPost().getCommentCnt()).isEqualTo(THREADS * REQUESTS_PER_THREAD);
@@ -218,12 +195,12 @@ class PostConcurrencyDbTest {
     void concurrentFirstViewsAndComments() throws Exception {
         given(postViewRepository.recordFirstView(anyLong(), anyString())).willReturn(true);
 
-        long failures = runConcurrently(r -> {
+        List<Throwable> errors = runConcurrently(r -> {
             postService.get(postId, "1.2.3.4");
             commentService.addComment(postId, CommentCreate.builder().content("c" + r).build());
         });
 
-        assertThat(failures).isZero();
+        assertThat(errors).hasSize(THREADS).containsOnlyNulls();
         em.clear();
         Post saved = em.find(Post.class, postId);
         assertThat(saved.getViewCnt()).isEqualTo(THREADS * REQUESTS_PER_THREAD);

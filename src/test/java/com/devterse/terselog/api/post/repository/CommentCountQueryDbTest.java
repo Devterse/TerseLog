@@ -17,6 +17,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -64,15 +65,15 @@ class CommentCountQueryDbTest {
     }
 
     @Test
-    @DisplayName("decrementCommentCount는 count만큼 감소시킨다")
+    @DisplayName("decrementCommentCount는 commentCnt를 1 감소시킨다")
     void decrement() {
         postRepository.incrementCommentCount(post.getId());
         postRepository.incrementCommentCount(post.getId());
         postRepository.incrementCommentCount(post.getId());
 
-        postRepository.decrementCommentCount(post.getId(), 2);
+        assertThat(postRepository.decrementCommentCount(post.getId())).isEqualTo(1);
 
-        assertThat(cnt()).isEqualTo(1);
+        assertThat(cnt()).isEqualTo(2);
     }
 
     @Test
@@ -80,10 +81,10 @@ class CommentCountQueryDbTest {
     void decrement_notBelowZero() {
         postRepository.incrementCommentCount(post.getId());
 
-        postRepository.decrementCommentCount(post.getId(), 5);
+        postRepository.decrementCommentCount(post.getId());
         assertThat(cnt()).isZero();
 
-        postRepository.decrementCommentCount(post.getId(), 1);
+        postRepository.decrementCommentCount(post.getId());
         assertThat(cnt()).isZero();
     }
 
@@ -91,21 +92,24 @@ class CommentCountQueryDbTest {
     @DisplayName("대댓글 -> 부모 댓글 -> 게시글 순 벌크 삭제는 FK 위반 없이 모두 지운다")
     void bulkDelete_order() {
         Comment parent = saveComment(null);
-        saveComment(parent);
-        saveComment(parent);
+        Comment reply1 = saveComment(parent);
+        Comment reply2 = saveComment(parent);
         Comment other = saveComment(null);
         em.flush();
         em.clear();
 
-        int replies = commentRepository.deleteRepliesByPostId(post.getId());
-        int all = commentRepository.deleteAllByPostId(post.getId());
+        commentRepository.deleteRepliesByPostId(post.getId());
+        assertThat(commentRepository.findAll()).extracting(Comment::getId)
+                .contains(parent.getId(), other.getId())
+                .doesNotContain(reply1.getId(), reply2.getId());
+        em.clear();
+
+        commentRepository.deleteAllByPostId(post.getId());
         postRepository.delete(postRepository.findById(post.getId()).orElseThrow());
         em.flush();
         em.clear();
 
-        assertThat(replies).isEqualTo(2);
-        assertThat(all).isEqualTo(2);
-        assertThat(commentRepository.findById(other.getId())).isEmpty();
+        assertThat(commentRepository.findAllById(List.of(parent.getId(), other.getId()))).isEmpty();
         assertThat(postRepository.findById(post.getId())).isEmpty();
     }
 }
