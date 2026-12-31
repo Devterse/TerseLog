@@ -182,6 +182,8 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
         must((await call('GET', '/posts/' + secret, token)).code === 'p003', '남에게 글이 열림');
         must((await call('GET', `/posts/${secret}/comments`, token)).code === 'p003', '남에게 댓글이 열림');
         must((await ok('GET', `/boards/${board}/posts?keyValue=${encodeURIComponent(name)}`, token)).totalElements === 0, '남의 검색에 나옴');
+        must((await ok('GET', `/posts?keyValue=${encodeURIComponent(name)}`, token)).totalElements === 0, '남의 전체 검색에 나옴');
+        must((await ok('GET', '/posts?size=100', token)).content.every((x) => x.id !== secret), '남의 새 글 목록에 나옴');
         must((await ok('GET', `/posts/${before}/adjacent`, token)).next?.id !== secret, '다음 글로 새어 나감');
       }
       await p.goto(`${BLOG}/boards/${board}?keyValue=${encodeURIComponent(name)}`);
@@ -251,6 +253,28 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
         await p.goto(`${BLOG}/boards/${board}?sortType=${s}`);
         await p.locator('section[aria-label="글 목록"] li').first().getByText(top.title).waitFor();
       }
+    }, p);
+    await step('메인페이지: 새 글 5개, 모든 게시판에서 찾기, 뒤로 가면 찾은 목록 그대로, X는 처음으로', async () => {
+      const word = '메인찾기' + RUN;
+      const inBody = await post(b, '본문에만 있는 글' + RUN, `앞말 ${word} 뒷말`);
+      await ok('POST', `/boards/${notice}/posts`, admin, { title: word + ' 공지', content: '본문' });
+      await p.goto(BLOG + '/');
+      const list = p.locator('main ol li');
+      await list.nth(4).waitFor();
+      must(await list.count() === 5, `새 글이 ${await list.count()}개`);
+      const box = p.getByLabel('검색어', { exact: true });
+      await box.fill(word);
+      await box.press('Enter');
+      await see(p, '글 2개를 찾았어요');
+      must((await p.locator('main ol mark').allInnerTexts()).join() === [word, word].join(), '찾은 말이 표시되지 않음');
+      must((await list.first().innerText()).includes('공지' + RUN), '게시판 이름이 없음');
+      await list.nth(1).getByRole('link').click();
+      await p.waitForURL(new RegExp(`/posts/${inBody}$`));
+      await p.goBack();
+      await see(p, '글 2개를 찾았어요');
+      await btn(p, '검색어 지우기').click();
+      await see(p, '방금 올라온 글');
+      must(new URL(p.url()).search === '', '주소에 검색어가 남음');
     }, p);
     await step('본문 스크립트가 실행되지 않음', async () => {
       const x = await post(a, '<img src=x onerror=alert(1)>', '<script>alert(1)</script> [x](javascript:alert(1)) <img src=x onerror=alert(1)> [y](https://example.com)');

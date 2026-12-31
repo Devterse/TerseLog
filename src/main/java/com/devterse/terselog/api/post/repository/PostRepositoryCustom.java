@@ -20,6 +20,7 @@ public interface PostRepositoryCustom {
 
     Optional<AdjacentPostsResponse> findAdjacent(Long id, Long viewerId);
 
+    // boardId가 null이면 모든 게시판. 이때는 최근순만 쓴다(다른 정렬에는 맞는 인덱스가 없다)
     Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable, Long viewerId);
 
     // 게시글 행 락(SELECT ... FOR UPDATE). 이유와 호출 순서는 PostRepositoryImpl 주석

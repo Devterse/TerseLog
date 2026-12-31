@@ -9,6 +9,7 @@ import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.request.PostSearchAll;
 import com.devterse.terselog.api.post.dto.response.AdjacentPostsResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
@@ -62,6 +63,12 @@ public class PostService {
             throw BoardException.notFound();
         }
         return postRepository.getList(boardId, searchDto, pageable, viewerId());
+    }
+
+    // 모든 게시판의 글(최근순)
+    @Transactional(readOnly = true)
+    public Page<PostSummaryResponse> getAll(PostSearchAll searchDto, Pageable pageable) {
+        return postRepository.getList(null, searchDto.toPostSearch(), pageable, viewerId());
     }
 
     /**

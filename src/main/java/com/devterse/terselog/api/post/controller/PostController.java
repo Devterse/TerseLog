@@ -10,6 +10,7 @@ import com.devterse.terselog.api.common.dto.ResponseDto;
 import com.devterse.terselog.api.post.dto.request.PostCreate;
 import com.devterse.terselog.api.post.dto.request.PostEdit;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.request.PostSearchAll;
 import com.devterse.terselog.api.post.dto.response.AdjacentPostsResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
@@ -37,6 +38,14 @@ public class PostController {
     @SecurityRequirements
     public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getList(@PathVariable Long boardId, @ParameterObject @Valid @ModelAttribute PostSearch searchDto, @ParameterObject PagingDto pagingDto) {
         Page<PostSummaryResponse> list = postService.getList(boardId, searchDto, pagingDto.toPageable());
+        return ResponseDto.of(POST_RETRIEVED, PageResponse.of(list)).toResponseEntity();
+    }
+
+    @GetMapping("/posts")
+    @Operation(summary = "모든 게시판의 게시글 목록", description = "모든 게시판의 글을 최근순으로 준다(정렬은 고를 수 없다). keyValue를 주면 제목이나 본문에 그 말이 있는 글만 준다. 페이징과 미리보기, 나만 보기 글을 다루는 방식은 게시판 목록과 같다.")
+    @SecurityRequirements
+    public ResponseEntity<ResponseDto<PageResponse<PostSummaryResponse>>> getAll(@ParameterObject @Valid @ModelAttribute PostSearchAll searchDto, @ParameterObject PagingDto pagingDto) {
+        Page<PostSummaryResponse> list = postService.getAll(searchDto, pagingDto.toPageable());
         return ResponseDto.of(POST_RETRIEVED, PageResponse.of(list)).toResponseEntity();
     }
 

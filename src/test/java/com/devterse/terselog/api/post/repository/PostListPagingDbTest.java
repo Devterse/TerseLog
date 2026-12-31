@@ -167,6 +167,27 @@ abstract class PostListPagingDbTest {
     }
 
     @Test
+    @DisplayName("게시판을 정하지 않으면 모든 게시판의 글을 최근순으로 주고, 검색도 모든 게시판에서 한다")
+    void allBoards() {
+        String marker = "k" + UUID.randomUUID();
+        Board other = newBoard("z" + UUID.randomUUID());
+        Post old = save(board, "옛글", marker, 9, 9, "2026-01-01 00:00:00");
+        Post latest = save(other, marker, "x", 0, 0, "2026-01-03 00:00:00");
+        Post middle = save(board, "가운데", marker, 0, 0, "2026-01-02 00:00:00");
+        PostSearch search = PostSearch.builder().keyValue(marker).build();
+        em.flush();
+        em.clear();
+
+        Page<PostSummaryResponse> first = postRepository.getList(null, search, PageRequest.of(0, 2), null);
+        Page<PostSummaryResponse> second = postRepository.getList(null, search, PageRequest.of(1, 2), null);
+
+        assertThat(ids(first)).containsExactly(latest.getId(), middle.getId());
+        assertThat(first.getContent().getFirst().getBoard().getId()).isEqualTo(other.getId());
+        assertThat(ids(second)).containsExactly(old.getId());
+        assertThat(first.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("마지막 페이지가 덜 차면 남은 글만 오고 전체 건수가 맞다")
     void lastPage_partial() {
         List<Post> posts = seedTies();

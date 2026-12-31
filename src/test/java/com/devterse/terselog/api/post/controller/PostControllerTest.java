@@ -10,6 +10,7 @@ import org.mockito.Mock;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.request.PostSearchAll;
 import com.devterse.terselog.support.PostResponses;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -113,6 +114,32 @@ class PostControllerTest {
         org.mockito.ArgumentCaptor<PostSearch> captor = org.mockito.ArgumentCaptor.forClass(PostSearch.class);
         verify(service).getList(eq(1L), captor.capture(), any(Pageable.class));
         org.assertj.core.api.Assertions.assertThat(captor.getValue().getKeyValue()).isEqualTo("a".repeat(100));
+    }
+
+    @Test
+    @DisplayName("모든 게시판 목록은 앞뒤 공백을 지운 검색어와 페이지를 서비스에 넘긴다")
+    void getAll_passesTrimmedKeyword() throws Exception {
+        given(service.getAll(any(PostSearchAll.class), any(Pageable.class)))
+                .willReturn(new PageImpl<>(new java.util.ArrayList<>(), org.springframework.data.domain.PageRequest.of(1, 5), 12));
+
+        mockMvc.perform(get("/api/v1/posts").param("keyValue", "  스프링 ").param("page", "2").param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("p000"))
+                .andExpect(jsonPath("$.data.page").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(12));
+
+        org.mockito.ArgumentCaptor<PostSearchAll> search = org.mockito.ArgumentCaptor.forClass(PostSearchAll.class);
+        verify(service).getAll(search.capture(), eq(org.springframework.data.domain.PageRequest.of(1, 5)));
+        org.assertj.core.api.Assertions.assertThat(search.getValue().getKeyValue()).isEqualTo("스프링");
+    }
+
+    @Test
+    @DisplayName("모든 게시판 목록도 검색어 101자 초과는 400과 1001이고 서비스를 호출하지 않는다")
+    void getAll_keywordTooLong() throws Exception {
+        mockMvc.perform(get("/api/v1/posts").param("keyValue", "a".repeat(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("1001"));
+        verify(service, never()).getAll(any(PostSearchAll.class), any(Pageable.class));
     }
 
     @Test

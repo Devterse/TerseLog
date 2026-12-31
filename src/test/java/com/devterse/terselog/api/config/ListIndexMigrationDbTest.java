@@ -109,6 +109,12 @@ class ListIndexMigrationDbTest {
                 .isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
 
+    @Test
+    @DisplayName("V20: 모든 게시판의 최근순 목록 인덱스가 있다")
+    void allBoardsIndexExists() {
+        assertThat(indexColumns("idx_post_created")).containsExactly("create_at", "id", "visibility", "user_id");
+    }
+
     private List<String> indexColumns(String name) {
         return jdbc.queryForList(
                 "SELECT column_name FROM information_schema.STATISTICS WHERE table_schema = DATABASE() "
