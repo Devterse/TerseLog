@@ -215,7 +215,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
   if (hasFront()) await step('화면: 서버가 죽었을 때 안내, 살아나면 다시 시도로 복구', async () => {
     const br = await browser(); const p = await br.page(); await uiLogin(p, a.email);
     await stack(['kill', 'app']);   // 정상 종료가 아니라 강제 종료
-    await p.goto(BLOG + '/', { waitUntil: 'commit' }); await wait(2500); const blank = !(await p.locator('main').innerText()).trim();
+    await p.goto(`${BLOG}/boards/${board}`, { waitUntil: 'commit' }); await wait(2500); const blank = !(await p.locator('main').innerText()).trim();
     await btn(p, '다시 시도').waitFor({ timeout: 45000 }); await p.screenshot({ path: SHOTS + '/서버꺼짐.png' });
     await stack(['up', '-d', '--wait', 'app']); await btn(p, '다시 시도').click(); await btn(p, '로그아웃').waitFor({ timeout: 20000 }); await br.close();
     must(!blank, '기다리는 동안 빈 화면'); must(!problems.js.length, problems.js.join());

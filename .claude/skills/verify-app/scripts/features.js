@@ -372,7 +372,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       must((await saved()).icon === 'PLANE', '아이콘을 보내지 않은 수정이 아이콘을 바꿈');
       must((await call('POST', '/boards', admin, { name: 'x' + RUN, description: 'x', writePermission: 'USER', icon: '없음' })).s === 400, '없는 아이콘이 들어감');
       const m = await br.page({ viewport: { width: 390, height: 844 } });
-      await m.goto(BLOG);
+      await m.goto(`${BLOG}/boards/${board}`);   // 첫 화면(/)은 로그인해야 열린다
       await btn(m, '메뉴').click();
       await m.getByRole('dialog').getByRole('link', { name }).click();
       await m.getByRole('heading', { name, level: 1 }).waitFor();
