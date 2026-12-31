@@ -168,6 +168,7 @@ const b64 = (o) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).to
   });
   // 준비 단계의 완화된 제한(RELAX)을 여기서 운영 기본값으로 되돌린다. 컨테이너가 새로 만들어지므로 재배포와 같다
   const session = await login(b.email); const img = (await upload(a.token, 'k.png', 'image/png', png(8, 8))).j.data.url;
+  await ok('POST', `/boards/${board}/posts`, a.token, { title: '이미지 글', content: `![](${img})` });   // 공개 글에 쓰인 이미지만 누구나 열 수 있다
   const alive = async (label, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { const r = await Promise.all([call('GET', '/boards'), login(b.email)]); if (r.every((x) => x.s === 200)) return Date.now() - t; await wait(500); } throw new Error(label + ': 스스로 돌아오지 않음'); };
   await step('사용 중 재배포: 실패한 요청 없음, 로그인 유지', async () => {
     let stop = false; const rs = []; const load = (async () => { while (!stop) { rs.push(await call('GET', '/boards')); await wait(150); } })();
