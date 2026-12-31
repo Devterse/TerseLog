@@ -33,4 +33,11 @@ class PagingDtoTest {
         assertThat(new PagingDto(3, 20).toPageable().getPageNumber()).isEqualTo(2);
         assertThat(new PagingDto(3, 2000).toPageable().getPageSize()).isEqualTo(100);
     }
+
+    @Test
+    @DisplayName("page가 아주 커도 건너뛸 행 수는 int 범위를 넘지 않는다")
+    void page_offsetFitsInt() {
+        assertThat(new PagingDto(Integer.MAX_VALUE, 100).toPageable().getOffset()).isLessThanOrEqualTo(Integer.MAX_VALUE);
+        assertThat(new PagingDto(Integer.MAX_VALUE, 1).toPageable().getOffset()).isLessThanOrEqualTo(Integer.MAX_VALUE);
+    }
 }

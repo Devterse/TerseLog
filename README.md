@@ -43,7 +43,7 @@
 | POST | `/refresh` | 토큰 갱신 | 공개(쿠키) |
 | POST | `/logout` | 로그아웃 | 공개 |
 | POST | `/password-reset` | 비밀번호 재설정 메일 요청 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
-| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화. 이메일 인증도 함께 처리) | 공개 |
+| POST | `/password-reset/confirm` | 비밀번호 재설정 (`{"token","newPassword"}`, 메일 링크의 토큰. 30분·1회용, 기존 토큰 모두 무효화, 구글·GitHub 연결 해제. 이메일 인증도 함께 처리) | 공개 |
 | POST | `/email-verification` | 인증 메일 재발송 (`{"email"}`. 가입 여부와 관계없이 같은 200, 요청이 많으면 429) | 공개 |
 | POST | `/email-verification/confirm` | 이메일 인증 (`{"token"}`, 메일 링크의 토큰. 24시간·1회용) | 공개 |
 | POST | `/logout-all` | 모든 기기에서 로그아웃 (이 회원의 모든 Access·Refresh Token 무효화) | 로그인 |

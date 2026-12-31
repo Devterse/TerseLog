@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.auth.controller;
 
 import com.devterse.terselog.api.auth.jwt.JwtUtil;
+import com.devterse.terselog.api.auth.repository.MailTokenRepository;
 import com.devterse.terselog.api.auth.repository.SocialAccountRepository;
 import com.devterse.terselog.api.auth.constants.OAuthProvider;
 import com.devterse.terselog.api.user.constants.Role;
@@ -26,6 +27,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,7 @@ class OAuthFlowDbTest {
     @Autowired SocialAccountRepository socialAccountRepository;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired JwtUtil jwtUtil;
+    @Autowired MailTokenRepository mailTokenRepository;
     @Autowired StringRedisTemplate redisTemplate;
 
     final String id = UUID.randomUUID().toString().substring(0, 8);
@@ -288,6 +291,43 @@ class OAuthFlowDbTest {
         String token = read(google("g-" + id, "changed-" + email, true).andExpect(jsonPath("$.code").value("a000")), "$.data.accessToken");
 
         assertThat(jwtUtil.parseAccessToken(token).userId()).isEqualTo(onlyUser().getId());
+    }
+
+    /** 메일로 받은 링크로 비밀번호를 재설정한다(메일 발송은 PasswordResetFlowDbTest가 확인) */
+    private void resetPassword(User user) throws Exception {
+        String token = mailTokenRepository.issuePasswordReset(user.getId(), user.getTokenVersion(), user.getEmail(), Duration.ofMinutes(1));
+        mockMvc.perform(json("/api/v1/auth/password-reset/confirm", "{\"token\":\"" + token + "\",\"newPassword\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("남이 이메일을 내 주소로 바꿔 둔 계정을 재설정으로 되찾으면, 그 사람의 구글 계정으로는 더 들어올 수 없다")
+    void reclaimedByReset_oldProviderCannotLogin() throws Exception {
+        joinWithGoogle();
+        User user = onlyUser();
+        created.add(user.getId());
+        String victimEmail = "v-" + email;
+        user.changeAccount(victimEmail);
+        user = userRepository.saveAndFlush(user);
+
+        resetPassword(user);
+
+        google("g-" + id, email, true).andExpect(jsonPath("$.code").value("a030")).andExpect(cookie().doesNotExist("refreshToken"));
+        String token = read(google("victim-" + id, victimEmail, true).andExpect(jsonPath("$.code").value("a000")), "$.data.accessToken");
+        assertThat(jwtUtil.parseAccessToken(token).userId()).isEqualTo(user.getId());
+    }
+
+    @Test
+    @DisplayName("구글로 가입한 회원이 재설정 메일로 비밀번호를 정해도, 같은 구글 계정으로 같은 회원에 로그인한다")
+    void resetByOwner_relinksOnNextLogin() throws Exception {
+        joinWithGoogle();
+        Long userId = onlyUser().getId();
+
+        resetPassword(onlyUser());
+
+        String token = read(google("g-" + id, email, true).andExpect(jsonPath("$.code").value("a000")), "$.data.accessToken");
+        assertThat(jwtUtil.parseAccessToken(token).userId()).isEqualTo(userId);
+        assertThat(socialAccountRepository.findAllByUserIdOrderByIdAsc(userId)).hasSize(1);
     }
 
     @Test

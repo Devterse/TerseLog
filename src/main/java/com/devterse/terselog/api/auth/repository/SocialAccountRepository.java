@@ -15,6 +15,6 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
 
     List<SocialAccount> findAllByUserIdOrderByIdAsc(Long userId);
 
-    // 탈퇴 정리용. 회원 한 명의 연결은 몇 개뿐이라 하나씩 지워도 된다
+    // 탈퇴와 비밀번호 재설정 때 쓴다. 회원 한 명의 연결은 몇 개뿐이라 하나씩 지워도 된다
     void deleteByUserId(Long userId);
 }
