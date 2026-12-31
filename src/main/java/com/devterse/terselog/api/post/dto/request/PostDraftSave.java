@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.post.dto.request;
 
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.entity.Post;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -20,10 +21,14 @@ public class PostDraftSave {
 
     private final Long boardId;
 
+    // 게시할 때 쓸 공개 범위(선택). 생략하면 등록은 모두에게 공개, 수정은 지금 값을 유지한다
+    private final PostVisibility visibility;
+
     @Builder
-    public PostDraftSave(Long boardId, String title, String content) {
+    public PostDraftSave(Long boardId, String title, String content, PostVisibility visibility) {
         this.boardId = boardId;
         this.title = title;
         this.content = content;
+        this.visibility = visibility;
     }
 }

@@ -1,12 +1,17 @@
 package com.devterse.terselog.api.post.repository;
 
 import com.devterse.terselog.api.post.constants.PostSearchType;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.dto.request.PostSearch;
+import com.devterse.terselog.api.post.dto.response.AdjacentPostsResponse;
+import com.devterse.terselog.api.post.dto.response.PostLinkResponse;
 import com.devterse.terselog.api.post.dto.response.PostResponse;
 import com.devterse.terselog.api.post.dto.response.PostSummaryResponse;
+import com.devterse.terselog.api.post.dto.response.QPostLinkResponse;
 import com.devterse.terselog.api.post.dto.response.QPostResponse;
 import com.devterse.terselog.api.post.dto.response.QPostSummaryResponse;
 import com.devterse.terselog.api.post.entity.Post;
+import com.querydsl.core.Tuple;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
@@ -21,6 +26,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.support.PageableExecutionUtils;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -49,9 +55,9 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 게시글 조회. 게시판·작성자는 조인해서 응답에 쓰는 컬럼만 읽는다
     // (작성자 엔티티를 올리면 비밀번호 해시까지 읽고 roles(EAGER) 조회가 한 번 더 나간다)
     @Override
-    public Optional<PostResponse> findDetailById(Long id) {
+    public Optional<PostResponse> findDetailById(Long id, Long viewerId) {
         PostResponse result = jpaQueryFactory
-                .select(new QPostResponse(post.id, post.title, post.content,
+                .select(new QPostResponse(post.id, post.title, post.content, post.visibility,
                         post.viewCnt, post.commentCnt,
                         board.id, board.name, board.description, board.writePermission,
                         user.id, user.nickname, user.deleted,
@@ -59,10 +65,49 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
                 .from(post)
                 .join(post.board, board)
                 .join(post.user, user)
-                .where(post.id.eq(id))
+                .where(post.id.eq(id), visibleTo(viewerId))
                 .fetchOne();
 
         return Optional.ofNullable(result);
+    }
+
+    @Override
+    public boolean existsVisibleById(Long id, Long viewerId) {
+        return jpaQueryFactory.selectOne().from(post).where(post.id.eq(id), visibleTo(viewerId)).fetchFirst() != null;
+    }
+
+    // 같은 게시판에서 최근순 목록(create_at, id)의 바로 옆 글. 정렬·검색은 반영하지 않는다.
+    // 두 조회 모두 idx_post_board_created를 이 글의 자리부터 읽어 볼 수 있는 글 하나에서 멈춘다
+    @Override
+    public Optional<AdjacentPostsResponse> findAdjacent(Long id, Long viewerId) {
+        Tuple current = jpaQueryFactory
+                .select(post.board.id, post.createAt)
+                .from(post)
+                .where(post.id.eq(id), visibleTo(viewerId))
+                .fetchOne();
+        if (current == null) {
+            return Optional.empty();
+        }
+        BooleanExpression candidates = post.board.id.eq(current.get(post.board.id)).and(visibleTo(viewerId));
+        LocalDateTime createAt = current.get(post.createAt);
+
+        // 시각 조건을 범위(loe·goe)로 먼저 걸어야 인덱스를 그 자리부터 읽는다. 같은 시각이면 id로 앞뒤를 가른다
+        PostLinkResponse previous = findLink(candidates
+                        .and(post.createAt.loe(createAt)).and(post.createAt.lt(createAt).or(post.id.lt(id))),
+                post.createAt.desc(), post.id.desc());
+        PostLinkResponse next = findLink(candidates
+                        .and(post.createAt.goe(createAt)).and(post.createAt.gt(createAt).or(post.id.gt(id))),
+                post.createAt.asc(), post.id.asc());
+        return Optional.of(new AdjacentPostsResponse(previous, next));
+    }
+
+    private PostLinkResponse findLink(BooleanExpression condition, OrderSpecifier<?>... order) {
+        return jpaQueryFactory
+                .select(new QPostLinkResponse(post.id, post.title))
+                .from(post)
+                .where(condition)
+                .orderBy(order)
+                .fetchFirst();
     }
 
     // 게시글 수정·삭제용. 엔티티가 필요한 변경만 쓴다(본문까지 읽으므로 락만 필요하면 아래 가벼운 락 쿼리를 쓴다).
@@ -77,17 +122,33 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     }
 
     // 댓글 등록·수정·삭제용 게시글 행 락. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와 commentCnt UPDATE(배타 락)가
-    // 동시 요청끼리 데드락을 낸다. 엔티티(본문 TEXT 포함)가 필요 없으므로 id만 읽어 락만 잡는다. 없는 글이면 empty.
+    // 동시 요청끼리 데드락을 낸다. 엔티티(본문 TEXT 포함)가 필요 없으므로 id만 읽어 락만 잡는다. 없는 글과 남의 나만 보기 글이면 empty.
     // 스칼라 조회에도 Hibernate가 FOR UPDATE를 붙인다(다른 트랜잭션의 같은 글 락을 기다린다: PostConcurrencyDbTest).
     // 트랜잭션의 첫 DB 쿼리로 부른다(쿼리 전 자동 flush로 대기 중인 변경이 락보다 먼저 나가면 락 순서가 깨진다)
     @Override
-    public Optional<Long> lockById(Long id) {
+    public Optional<Long> lockVisibleById(Long id, Long viewerId) {
         return Optional.ofNullable(jpaQueryFactory
                 .select(post.id)
                 .from(post)
-                .where(post.id.eq(id))
+                .where(post.id.eq(id), visibleTo(viewerId))
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE)
                 .fetchOne());
+    }
+
+    @Override
+    public List<Long> lockPrivateIdsByUserId(Long userId) {
+        return jpaQueryFactory
+                .select(post.id)
+                .from(post)
+                .where(post.user.id.eq(userId), post.visibility.eq(PostVisibility.PRIVATE))
+                .orderBy(post.id.asc())
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+                .fetch();
+    }
+
+    @Override
+    public void deleteAllByIds(List<Long> ids) {
+        jpaQueryFactory.delete(post).where(post.id.in(ids)).execute();
     }
 
     // DB에서 원자적으로 더하므로 다른 카운터 갱신과 섞여도 누락이 없다. 부르는 트랜잭션이 엔티티를 읽지 않으므로 flush·clear가 필요 없다
@@ -133,8 +194,8 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 앞쪽 페이지는 버리는 행이 적어 한 쿼리가 더 빠르고(두 단계는 SQL 왕복이 1개 늘어 1페이지 처리량 -7.9%, VU 50 3회 중앙값),
     // 깊은 페이지만 버리는 행의 전체 행 읽기·조인이 커진다(900페이지 25.7 → 1,120 req/s).
     @Override
-    public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable) {
-        BooleanExpression condition = post.board.id.eq(boardId).and(searchCondition(searchDto));
+    public Page<PostSummaryResponse> getList(Long boardId, PostSearch searchDto, Pageable pageable, Long viewerId) {
+        BooleanExpression condition = post.board.id.eq(boardId).and(visibleTo(viewerId)).and(searchCondition(searchDto));
         OrderSpecifier<?>[] order = {searchDto.getSortType().toOrder(), post.id.desc()};
 
         JPAQuery<Long> countQuery = jpaQueryFactory
@@ -158,7 +219,7 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
 
     // 두 단계(지연 조인) 목록.
     // 1단계: 조인 없이 그 페이지의 id만 고른다. 검색·정렬 조건은 모두 post 컬럼이고 board·user는 NOT NULL FK 내부 조인이라
-    //        조인을 빼도 고르는 행과 순서가 같다. 정렬마다 (board_id, 정렬 기준, id) 인덱스만 읽는다(커버링,
+    //        조인을 빼도 고르는 행과 순서가 같다. 정렬마다 (board_id, 정렬 기준, id, 공개 범위, 작성자) 인덱스만 읽는다(커버링, V17.
     //        RECENT는 idx_post_board_created, COMMENT/HITS는 V10의 idx_post_board_{comment,view}_cnt).
     // 2단계: 고른 id(최대 페이지 크기)만 본 컬럼·게시판·작성자를 읽는다. 게시판 조건을 다시 걸어 1·2단계 사이에
     //        다른 게시판으로 옮겨진 글은 빼고, 삭제와 같이 그 페이지만 덜 찬다.
@@ -201,11 +262,17 @@ public class PostRepositoryImpl implements PostRepositoryCustom {
     // 게시판·작성자는 조인해서 응답에 쓰는 컬럼만 읽는다(작성자 엔티티 전체·roles 추가 조회 없이)
     private QPostSummaryResponse summary() {
         return new QPostSummaryResponse(post.id, post.title,
-                post.preview,
+                post.preview, post.visibility,
                 post.viewCnt, post.commentCnt,
                 board.id, board.name, board.description, board.writePermission,
                 user.id, user.nickname, user.deleted,
                 post.createAt, post.updateAt);
+    }
+
+    // 볼 수 있는 글: 공개 글과 내 글. 비로그인(null)이면 공개 글만. 엔티티의 같은 규칙은 Post.isVisibleTo
+    private static BooleanExpression visibleTo(Long viewerId) {
+        BooleanExpression isPublic = post.visibility.eq(PostVisibility.PUBLIC);
+        return viewerId == null ? isPublic : isPublic.or(post.user.id.eq(viewerId));
     }
 
     // 검색어가 없으면 null(조건 무시), 검색 타입이 없으면 모든 타입을 OR로 검색

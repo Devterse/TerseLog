@@ -52,7 +52,7 @@ public class User extends BaseEntity {
     @Column(nullable = false)
     private String password;
 
-    // 탈퇴 여부. 탈퇴 회원은 행을 남기고(작성한 글·댓글 유지) 개인정보를 익명화한다
+    // 탈퇴 여부. 탈퇴 회원은 행을 남기고(공개한 글·댓글 유지) 개인정보를 익명화한다
     @ColumnDefault("false")
     @Column(nullable = false)
     private boolean deleted;
@@ -137,7 +137,7 @@ public class User extends BaseEntity {
     }
 
     /**
-     * 회원 탈퇴. 작성한 글·댓글을 남기기 위해 행은 지우지 않고, 이메일·닉네임·비밀번호를 익명화한다.
+     * 회원 탈퇴. 공개한 글·댓글을 남기기 위해 행은 지우지 않고, 이메일·닉네임·비밀번호를 익명화한다.
      * 이메일·닉네임은 다시 가입할 수 있도록 비우고, 토큰 버전을 올려 발급된 Access Token을 무효화한다.
      */
     public void withdraw() {

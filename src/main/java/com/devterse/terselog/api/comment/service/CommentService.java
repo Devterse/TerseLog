@@ -39,7 +39,7 @@ public class CommentService {
     @Transactional(readOnly = true)
     public Page<CommentResponse> getParentComments(Long postId, Pageable pageable) {
 
-        if(!postRepository.existsById(postId)) {
+        if(!postRepository.existsVisibleById(postId, viewerId())) {
             throw PostException.notFound();
         }
 
@@ -52,7 +52,8 @@ public class CommentService {
     @Transactional(readOnly = true)
     public Page<CommentResponse> getReplies(Long postId, Long parentId, Pageable pageable) {
 
-        if(!commentRepository.existsByIdAndPostId(parentId, postId)) {   //해당 게시글에 속한 댓글인지까지 확인
+        //해당 게시글에 속한 댓글인지까지 확인. 남의 나만 보기 글이면 없는 댓글과 같다
+        if(!commentRepository.existsByIdAndPostId(parentId, postId) || !postRepository.existsVisibleById(postId, viewerId())) {
             throw CommentException.notFound();
         }
 
@@ -71,7 +72,7 @@ public class CommentService {
     private Long saveComment(Long postId, Long userId, CommentCreate request) {
         // 게시글 행 락을 먼저 잡는다. 잡지 않으면 댓글 INSERT의 FK 검사(게시글 행 공유 락)와
         // commentCnt UPDATE(배타 락)가 같은 글의 동시 요청끼리 데드락을 낸다. 엔티티는 필요 없으므로 락만 잡는다
-        postRepository.lockById(postId).orElseThrow(PostException::notFound);
+        postRepository.lockVisibleById(postId, userId).orElseThrow(PostException::notFound);
         Post post = postRepository.getReferenceById(postId);   // 위에서 잠근 글이므로 조회 없이 참조만 쓴다
         User user = userRepository.getReferenceById(userId);   // 인증 필터에서 확인한 회원이므로 조회 없이 참조만 쓴다
 
@@ -101,7 +102,7 @@ public class CommentService {
     @Transactional
     public void edit(Long postId, Long commentId, CommentEdit commentEdit) {
         // 삭제와 같은 순서(게시글 행 -> 댓글 행)로 락을 잡는다. 잡지 않으면 동시 소프트 삭제를 수정의 전체 컬럼 UPDATE가 되돌린다
-        postRepository.lockById(postId).orElseThrow(PostException::notFound);
+        postRepository.lockVisibleById(postId, viewerId()).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
@@ -115,7 +116,7 @@ public class CommentService {
     @Transactional
     public void delete(Long postId, Long commentId) {
         // 등록과 같은 순서(게시글 행 -> 댓글 행)로 락을 잡아, 대댓글 등록과 부모 댓글 삭제가 엇갈려도 데드락이 나지 않게 한다
-        postRepository.lockById(postId).orElseThrow(PostException::notFound);
+        postRepository.lockVisibleById(postId, viewerId()).orElseThrow(PostException::notFound);
         Comment comment = findComment(postId, commentId);
 
         if (!SecurityUtil.isOwnerOrAdmin(comment.getUser().getId())) {
@@ -151,6 +152,11 @@ public class CommentService {
     public void onPostDeleting(PostDeletingEvent event) {
         commentRepository.deleteRepliesByPostId(event.postId());
         commentRepository.deleteAllByPostId(event.postId());
+    }
+
+    //보는 회원의 id. 비로그인이면 null(공개 글만 보인다)
+    private static Long viewerId() {
+        return SecurityUtil.findLoginUserId().orElse(null);
     }
 
     //해당 게시글에 속한 댓글인지까지 확인. 삭제 표시된 댓글은 수정·삭제·답글 대상이 아니므로 없는 댓글로 본다.

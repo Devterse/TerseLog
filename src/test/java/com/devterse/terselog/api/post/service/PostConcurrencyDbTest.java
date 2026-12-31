@@ -140,16 +140,16 @@ class PostConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("lockById는 있으면 id를 돌려주고 없는 글이면 empty다")
-    void lockById_readsId() {
+    @DisplayName("lockVisibleById는 있으면 id를 돌려주고 없는 글이면 empty다")
+    void lockVisibleById_readsId() {
         tx.executeWithoutResult(s -> {
-            assertThat(postRepository.lockById(postId)).contains(postId);
-            assertThat(postRepository.lockById(-1L)).isEmpty();
+            assertThat(postRepository.lockVisibleById(postId, null)).contains(postId);
+            assertThat(postRepository.lockVisibleById(-1L, null)).isEmpty();
         });
     }
 
     @Test
-    @DisplayName("findByIdForUpdate와 lockById는 다른 트랜잭션의 같은 글 락을 커밋까지 기다린다")
+    @DisplayName("findByIdForUpdate와 lockVisibleById는 다른 트랜잭션의 같은 글 락을 커밋까지 기다린다")
     void lockQueries_blockOtherTransaction() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -162,7 +162,7 @@ class PostConcurrencyDbTest {
                     if (v == 0) {
                         postRepository.findByIdForUpdate(postId);
                     } else {
-                        postRepository.lockById(postId);
+                        postRepository.lockVisibleById(postId, null);
                     }
                     locked.countDown();
                     try {
@@ -174,7 +174,7 @@ class PostConcurrencyDbTest {
                 assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
                 // 같은 락을 요청하는 다른 트랜잭션은 해제 전까지 끝나지 않는다
-                Future<?> waiter = pool.submit(() -> tx.executeWithoutResult(s -> postRepository.lockById(postId)));
+                Future<?> waiter = pool.submit(() -> tx.executeWithoutResult(s -> postRepository.lockVisibleById(postId, null)));
                 try {
                     waiter.get(1, TimeUnit.SECONDS);
                     org.junit.jupiter.api.Assertions.fail("락이 걸려 있는데 다른 트랜잭션이 바로 끝났다");

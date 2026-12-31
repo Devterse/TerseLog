@@ -123,9 +123,9 @@ class PostRowLockDbTest {
     }
 
     @Test
-    @DisplayName("lockById는 게시글 행을 배타 락으로 잡는다")
-    void lockByIdLocks() throws Exception {
-        assertHoldsLock(id -> assertThat(postRepository.lockById(id)).contains(id));
+    @DisplayName("lockVisibleById는 게시글 행을 배타 락으로 잡는다")
+    void lockVisibleByIdLocks() throws Exception {
+        assertHoldsLock(id -> assertThat(postRepository.lockVisibleById(id, null)).contains(id));
     }
 
     @Test
@@ -133,7 +133,7 @@ class PostRowLockDbTest {
     void missingPostIsEmpty() {
         tx.executeWithoutResult(s -> {
             assertThat(postRepository.findByIdForUpdate(-1L)).isEmpty();
-            assertThat(postRepository.lockById(-1L)).isEmpty();
+            assertThat(postRepository.lockVisibleById(-1L, null)).isEmpty();
         });
     }
 }

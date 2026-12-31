@@ -79,6 +79,7 @@ class EndpointAccessDbTest {
             entry("GET /api/v1/boards/{boardId}/posts", Access.PUBLIC),
             entry("POST /api/v1/boards/{boardId}/posts", Access.LOGIN),
             entry("GET /api/v1/posts/{postId}", Access.PUBLIC),
+            entry("GET /api/v1/posts/{postId}/adjacent", Access.PUBLIC),
             entry("PUT /api/v1/posts/{postId}", Access.LOGIN),
             entry("DELETE /api/v1/posts/{postId}", Access.LOGIN),
             entry("GET /api/v1/posts/{postId}/comments", Access.PUBLIC),

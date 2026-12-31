@@ -113,8 +113,8 @@ class CommentListDbTest {
         CommentResponse parent = commentService.getParentComments(post.getId(), PageRequest.of(0, 10)).getContent().get(0);
         CommentResponse reply = commentService.getReplies(post.getId(), parentId, PageRequest.of(0, 10)).getContent().get(0);
 
-        // then: 게시글 존재 확인 + 목록 + 대댓글 수 / 댓글 존재 확인 + 목록. 한 페이지라 count 쿼리는 생략되고 roles 조회는 없다
-        assertThat(stats.getPrepareStatementCount()).isEqualTo(5);
+        // then: 게시글 존재 확인 + 목록 + 대댓글 수 / 댓글 존재 확인 + 볼 수 있는 게시글인지 확인 + 목록. 한 페이지라 count 쿼리는 생략되고 roles 조회는 없다
+        assertThat(stats.getPrepareStatementCount()).isEqualTo(6);
         em.clear();
         assertThat(parent).usingRecursiveComparison()
                 .isEqualTo(expected(em.find(Comment.class, parentId)).withReplyCount(1));

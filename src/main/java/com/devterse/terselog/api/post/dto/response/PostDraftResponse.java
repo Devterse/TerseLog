@@ -1,6 +1,7 @@
 package com.devterse.terselog.api.post.dto.response;
 
 import com.devterse.terselog.api.common.time.UtcTime;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.post.entity.PostDraft;
 import lombok.Getter;
 
@@ -14,6 +15,7 @@ public class PostDraftResponse {
     private final String title;
     private final String content;
     private final Long boardId;
+    private final PostVisibility visibility;
     private final Instant updateAt;
 
     public PostDraftResponse(PostDraft draft) {
@@ -21,6 +23,7 @@ public class PostDraftResponse {
         this.title = draft.getTitle();
         this.content = draft.getContent();
         this.boardId = draft.getBoard() == null ? null : draft.getBoard().getId();
+        this.visibility = draft.getVisibility();
         this.updateAt = UtcTime.toInstant(draft.getUpdateAt());
     }
 }

@@ -3,6 +3,7 @@ package com.devterse.terselog.api.post.dto.response;
 import com.devterse.terselog.api.board.constants.BoardWritePermission;
 import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.board.dto.response.BoardResponse;
+import com.devterse.terselog.api.post.constants.PostVisibility;
 import com.devterse.terselog.api.user.dto.response.AuthorResponse;
 import com.querydsl.core.annotations.QueryProjection;
 import lombok.Getter;
@@ -16,6 +17,7 @@ public class PostResponse {
     private final Long id;
     private final String title;
     private final String content;
+    private final PostVisibility visibility;
     private final int viewCnt;
     private final int commentCnt;
     private final BoardResponse board;
@@ -28,21 +30,22 @@ public class PostResponse {
      * (작성자 비밀번호 해시·email·roles를 읽지 않게)
      */
     @QueryProjection
-    public PostResponse(Long id, String title, String content, int viewCnt, int commentCnt,
+    public PostResponse(Long id, String title, String content, PostVisibility visibility, int viewCnt, int commentCnt,
                         Long boardId, String boardName, String boardDescription, BoardWritePermission boardWritePermission,
                         Long userId, String userNickname, boolean userDeleted,
                         LocalDateTime createAt, LocalDateTime updateAt) {
-        this(id, title, content, viewCnt, commentCnt,
+        this(id, title, content, visibility, viewCnt, commentCnt,
                 BoardResponse.of(boardId, boardName, boardDescription, boardWritePermission),
                 AuthorResponse.of(userId, userNickname, userDeleted),
                 UtcTime.toInstant(createAt), UtcTime.toInstant(updateAt));
     }
 
-    private PostResponse(Long id, String title, String content, int viewCnt, int commentCnt,
+    private PostResponse(Long id, String title, String content, PostVisibility visibility, int viewCnt, int commentCnt,
                          BoardResponse board, AuthorResponse user, Instant createAt, Instant updateAt) {
         this.id = id;
         this.title = title;
         this.content = content;
+        this.visibility = visibility;
         this.viewCnt = viewCnt;
         this.commentCnt = commentCnt;
         this.board = board;
@@ -53,6 +56,6 @@ public class PostResponse {
 
     /** viewCnt만 바꾼 사본(DB에서 읽은 뒤 이번 조회를 더할 때) */
     public PostResponse withViewCnt(int viewCnt) {
-        return new PostResponse(id, title, content, viewCnt, commentCnt, board, user, createAt, updateAt);
+        return new PostResponse(id, title, content, visibility, viewCnt, commentCnt, board, user, createAt, updateAt);
     }
 }

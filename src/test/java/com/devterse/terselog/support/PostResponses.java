@@ -15,7 +15,7 @@ public final class PostResponses {
     public static PostResponse detail(Post post) {
         Board board = post.getBoard();
         User user = post.getUser();
-        return new PostResponse(post.getId(), post.getTitle(), post.getContent(), post.getViewCnt(), post.getCommentCnt(),
+        return new PostResponse(post.getId(), post.getTitle(), post.getContent(), post.getVisibility(), post.getViewCnt(), post.getCommentCnt(),
                 board.getId(), board.getName(), board.getDescription(), board.getWritePermission(),
                 user.getId(), user.getNickname(), user.isDeleted(), post.getCreateAt(), post.getUpdateAt());
     }
@@ -23,7 +23,7 @@ public final class PostResponses {
     public static PostSummaryResponse summary(Post post) {
         Board board = post.getBoard();
         User user = post.getUser();
-        return new PostSummaryResponse(post.getId(), post.getTitle(), post.getPreview(), post.getViewCnt(), post.getCommentCnt(),
+        return new PostSummaryResponse(post.getId(), post.getTitle(), post.getPreview(), post.getVisibility(), post.getViewCnt(), post.getCommentCnt(),
                 board.getId(), board.getName(), board.getDescription(), board.getWritePermission(),
                 user.getId(), user.getNickname(), user.isDeleted(), post.getCreateAt(), post.getUpdateAt());
     }

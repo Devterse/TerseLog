@@ -20,7 +20,7 @@ class PostListOneQueryDbTest extends PostListPagingDbTest {
         em.clear();
         stats.clear();
 
-        postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 3));
+        postRepository.getList(board.getId(), PostSearch.builder().build(), PageRequest.of(0, 3), null);
 
         assertThat(stats.getPrepareStatementCount()).isEqualTo(2);
     }
