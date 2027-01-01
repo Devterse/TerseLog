@@ -138,13 +138,32 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await p.locator('h1').waitFor();
       must(await p.getByRole('link', { name: '수정', exact: true }).count() === 0, '남의 글에 수정 버튼');
     }, p);
-    await step('쓰던 글: 나가기 전에 묻고, 취소하면 내용 유지', async () => {
-      await p.goto(`${BLOG}/boards/${board}/write`);
-      await p.fill('#post-title', '쓰던 글');
+    await step('고치던 글: 나가기 전에 묻고, 취소하면 내용 유지', async () => {
+      await p.goto(`${BLOG}/posts/${await post(a, '고칠 글')}/edit`);
+      await p.fill('#post-title', '고치던 글');
       p.accept = false; p.asked = [];
       await p.getByRole('link', { name: 'TerseLog' }).first().click();
       await wait(400);
-      must(p.asked.length === 1 && await p.inputValue('#post-title') === '쓰던 글', `물음 ${p.asked.length}번`);
+      must(p.asked.length === 1 && await p.inputValue('#post-title') === '고치던 글', `물음 ${p.asked.length}번`);
+      p.accept = true;
+    }, p);
+    await step('쓰던 새 글: 묻지 않고 저장한 뒤 나가고, 서버가 막히면 묻고 내용 유지', async () => {
+      const name = '나가며저장' + RUN;
+      const saved = async () => (await ok('GET', '/drafts', a.token)).filter((d) => d.title === name);
+      await p.goto(`${BLOG}/boards/${board}/write`);
+      await p.fill('#post-title', name);
+      p.accept = false; p.asked = [];
+      await p.route('**/api/v1/drafts', (r) => r.abort());
+      await p.getByRole('link', { name: 'TerseLog' }).first().click();
+      await wait(400);
+      must(p.asked.length === 1 && await p.inputValue('#post-title') === name, `물음 ${p.asked.length}번`);
+      await p.unroute('**/api/v1/drafts');
+      p.asked = [];
+      await p.getByRole('link', { name: 'TerseLog' }).first().click();
+      await p.waitForURL(BLOG + '/');
+      const drafts = await saved();
+      must(!p.asked.length && drafts.length === 1, `물음 ${p.asked.length}번, 임시저장 ${drafts.length}개`);
+      await ok('DELETE', '/drafts/' + drafts[0].id, a.token);
       p.accept = true;
     }, p);
     p.accept = true;
@@ -484,8 +503,9 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await m.locator('main').getByRole('link', { name: '글쓰기' }).click();
       await m.fill('#post-title', '메인글' + RUN);
       await m.locator('textarea').fill('메인에서 씀');
-      const tops = await Promise.all([m.locator('#post-board'), btn(m, '미리보기'), btn(m, '임시저장'), btn(m, '게시하기')].map(async (x) => (await x.boundingBox()).y));
+      const tops = await Promise.all([m.locator('#post-board'), btn(m, '미리보기'), btn(m, '게시하기')].map(async (x) => (await x.boundingBox()).y));
       must(Math.max(...tops) - Math.min(...tops) < 10 && await width(m) <= 0, '위쪽이 한 줄이 아님 ' + tops);
+      must((await m.locator('#post-board').boundingBox()).width > 90, '게시판 칸이 좁아 이름을 읽을 수 없음');
       await btn(m, '게시하기').click();
       await m.locator('p[aria-hidden]', { hasText: '게시판을 선택해주세요.' }).waitFor();
       await m.selectOption('#post-board', String(board));
