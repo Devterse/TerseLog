@@ -47,6 +47,7 @@
 | 가입·탈퇴·역할·회원 목록·관리자의 동작 | `docs/user.md` |
 | 게시판·게시글·댓글·조회수·본문 형식의 동작 | `docs/post.md` |
 | 이미지 업로드·삭제·정리의 동작 | `docs/image.md` |
+| 일정·반복·알림(사이트, 이메일)의 동작 | `docs/schedule.md` |
 | `.env`, 프로필, DB·Redis 접속 옵션, 프록시·CORS, Actuator, 컨테이너, 운영 compose, 백업, 이미지 배포·롤백 | `docs/environment.md` |
 | 처음 배포하는 사람용 안내(쉬운 말, 순서대로) | `docs/deploy.md` |
 | 원인 분석, "문제인가" 판단, 리뷰, 구조 판단 | `.claude/analysis-procedure.md` |
@@ -73,7 +74,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 이미지 빌드와 운영 compose 로컬 검증 명령은 `docs/environment.md` "컨테이너 이미지"·"운영 compose"·"이미지 배포(CD)"에 있다.
 
 ## 패키지 구조
-`com.devterse.terselog.api` 아래에 도메인별 패키지(`auth`, `user`, `board`, `post`, `comment`, `image`)와 `common`, `config`가 있다.
+`com.devterse.terselog.api` 아래에 도메인별 패키지(`auth`, `user`, `board`, `post`, `comment`, `image`, `schedule`)와 `common`, `config`가 있다.
 도메인 안은 `controller / service / repository / entity / dto/request / dto/response / constants / exception`이고, 필요하면 역할 이름의 하위 패키지(`event`, `redis`, `storage` 등)를 둔다. common만 `constant`(단수)다.
 
 ### 이름 규칙
@@ -87,6 +88,7 @@ docker compose down        # 중지(데이터 유지). down -v는 DB·Redis 데�
 | 상위 도메인 | `comment` | post, board, user, common | 댓글은 글·작성자에 속한다 |
 | | `post` | board, user, common | 글은 게시판·작성자에 속한다 |
 | | `image` | common | 업로드한 사람은 인증 정보로만 안다 |
+| | `schedule` | user, common | 일정은 회원에 속한다. 알림 메일을 보낼 주소를 회원에서 읽는다 |
 | 중간 도메인 | `board` | common | 게시판은 글을 모른다 |
 | 인증 | `auth` | user, common | 로그인·토큰은 회원을 알아야 한다 |
 | 기반 도메인 | `user` | common | 거의 모든 도메인이 기대므로 가장 안정적이어야 한다 |

@@ -429,7 +429,65 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
     });
   };
 
-  await Promise.all([account(), posts(), comments(), adminUi()]);
+  const schedules = async () => {
+    const p = await br.page();
+    const u = await makeUser('fs');
+    const title = '일정' + RUN;
+    await step('일정: 추가하면 시간에 맞춰 사이트와 메일로 알림, 알림을 누르면 그날 일정이 열림', async () => {
+      await uiLogin(p, u.email);
+      await p.locator('aside').getByRole('link', { name: '일정', exact: true }).click();
+      await btn(p, '새 일정').click();
+      const at = new Date(Date.now() + 9 * 3600e3 + 11 * 60e3).toISOString();   // 한국 시간으로 11분 뒤 → 2분 안에 '10분 전 알림'
+      await p.fill('#schedule-title', title);
+      await p.fill('#schedule-date', at.slice(0, 10));
+      await p.fill('#schedule-time', at.slice(11, 16));
+      await p.selectOption('#schedule-repeat', 'WEEKLY');
+      await btn(p, '1시간 전').click();
+      await btn(p, '10분 전').click();
+      await btn(p, '추가').click();
+      await p.locator('main').getByRole('button', { name: title }).first().waitFor();
+      await p.locator('aside').getByRole('button', { name: '알림, 읽지 않은 알림 1개' }).waitFor({ timeout: 200000 });
+      await p.locator('aside').getByRole('button', { name: /^알림/ }).click();
+      await p.locator('#notification-panel').getByRole('button', { name: title }).click();
+      await p.waitForURL(/schedule\?date=/);
+      await p.locator('aside').getByRole('button', { name: '알림', exact: true }).waitFor();
+      const box = await (await fetch('http://127.0.0.1:18025/api/v1/search?query=' + encodeURIComponent('to:' + u.email))).json();
+      must(box.messages.filter((m) => /10분 뒤에 시작하는 일정/.test(m.Subject) && m.Snippet.includes(title)).length === 1, '알림 메일이 한 통이 아님: ' + box.messages.map((m) => m.Subject));
+    }, p);
+    await step('휴대폰: 왼쪽 위 사용자를 누르면 내 메뉴가 나오고 알림과 일정으로 감', async () => {
+      const m = await br.page();
+      await uiLogin(m, u.email);   // 사이드바의 로그아웃 버튼을 기다리므로 로그인한 뒤에 좁힌다
+      await m.setViewportSize({ width: 390, height: 844 });
+      await btn(m, '내 메뉴').click();
+      await m.getByRole('dialog').getByRole('button', { name: '알림' }).click();
+      await m.getByRole('dialog').getByRole('button', { name: title }).waitFor();
+      await m.keyboard.press('Escape');
+      await btn(m, '내 메뉴').click();
+      await m.getByRole('dialog').getByRole('link', { name: '일정 관리' }).click();
+      await m.locator('main').getByRole('button', { name: title }).first().waitFor();
+      must(await width(m) <= 0, '일정 화면이 옆으로 밀림');
+    }, p);
+    await step('일정: 남이 보거나 고치거나 지울 수 없고, 삭제하면 달력에서 사라짐', async () => {
+      const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      const end = new Date(Date.now() + 9 * 3600e3 + 864e5).toISOString().slice(0, 10);
+      const list = (who) => ok('GET', `/schedules?from=${day}&to=${end}`, who.token);
+      const mine = (await list(u))[0];
+      must((await list(b)).length === 0, '남의 일정이 보임');
+      const body = { title: '바꿈', memo: '', date: day, time: null, repeat: 'NONE', reminders: [] };
+      for (const token of [b.token, admin]) {
+        must((await call('PUT', '/schedules/' + mine.id, token, body)).s === 404, '남의 일정을 고침');
+        must((await call('DELETE', '/schedules/' + mine.id, token)).s === 404, '남의 일정을 지움');
+      }
+      await p.locator('main').getByRole('button', { name: title }).first().click();
+      await btn(p, '삭제').click();
+      await btn(p, '삭제하기').click();
+      await p.getByRole('dialog').waitFor({ state: 'detached' });
+      must((await list(u)).length === 0, '삭제한 일정이 남음');
+      await p.locator('main').getByRole('button', { name: title }).first().waitFor({ state: 'detached' });
+    }, p);
+  };
+
+  await Promise.all([account(), posts(), comments(), adminUi(), schedules()]);
   await step('화면 스크립트 오류와 서버 오류(5xx)가 없음', async () => must(!problems.js.length && !problems.http5xx.length, [...problems.js, ...problems.http5xx].join(', ')));
   await br.close();
   finish('features.json');
