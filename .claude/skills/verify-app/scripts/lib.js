@@ -154,7 +154,12 @@ async function uiLogin(p, email, password = PW) {
   await p.fill('#login-email', email);
   await p.fill('#login-password', password);
   await p.locator('form button[type=submit]').click();
-  await btn(p, '내 메뉴').waitFor();   // 로그인해야 보인다
+  await p.getByRole('button', { name: /^알림/ }).waitFor();   // 로그인해야 보인다
+}
+// 휴대폰: 메뉴 맨 아래의 사용자
+async function phoneAccount(p) {
+  await btn(p, '메뉴').click();
+  await p.getByRole('dialog').getByRole('button', { name: '내 메뉴' }).click();
 }
 
-module.exports = { WORK, SHOTS, BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, upload, cookieOf, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin, cpus: os.cpus().length };
+module.exports = { WORK, SHOTS, BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, upload, cookieOf, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin, phoneAccount, cpus: os.cpus().length };
