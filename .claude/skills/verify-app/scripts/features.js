@@ -22,7 +22,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       const types = await f.evaluateAll((e) => e.map((x) => x.id + ':' + x.type));
       must(types.length === 4, '가입 칸이 이메일·닉네임·비밀번호·비밀번호 확인이 아님: ' + types);
       for (const [i, t] of types.entries()) await f.nth(i).fill(/password$/.test(t) ? PW : /email/.test(t) ? mail : '새회원' + RUN);
-      for (const box of await p.locator('form input[type=checkbox]').all()) await box.check();   // 약관 동의·나이 확인
+      for (const box of await p.locator('form input[type=checkbox]').all()) await box.check();   // 나이 확인
       await p.locator('form button[type=submit]').click();
       const link = await mailLink(mail);
       must((await login(mail)).code === 'a022', '인증 전인데 로그인됨');

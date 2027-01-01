@@ -50,7 +50,7 @@
 **가입할 때 주의**: 홈 리전(Home Region)은 나중에 바꿀 수 없고, 무료 서버는 홈 리전에만 만들 수 있습니다. **Japan Central (Osaka)** 를 고르세요.
 
 - **왜 오사카인가**: 2026년 12월에 새로 가입할 때 고를 수 있는 목록에 한국(서울·춘천)이 없었습니다. 오사카는 한국에서 가깝고, [Oracle 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)에서 무료 Ampere 서버를 못 만든다고 적힌 곳은 춘천뿐입니다.
-- **회원 정보가 일본에 저장됩니다.** 그래서 프론트 저장소의 개인정보 처리방침(`src/legal/privacy.md` 5·6절)에 Oracle과 일본 오사카를 적어 두었습니다. 다른 나라나 업체로 옮기면 그 문서도 같이 고치세요.
+- **회원 정보가 일본에 저장됩니다.**
 
 1. 로그인한 화면 오른쪽 위의 지역이 **Japan Central (Osaka)** 인지 보고, 메뉴 → **Compute** → **Instances** → **Create instance**
 2. 아래처럼 고릅니다.
@@ -233,7 +233,6 @@ dc up -d --wait
 
 `https://terselog.com`에서 순서대로 해 봅니다.
 
-- [ ] 프론트 저장소의 `src/legal/operator.ts`를 채웠다(`/privacy`와 `/terms`에 "초안" 안내가 없다)
 - [ ] 관리자 이메일로 로그인하고 게시판을 하나 만든다
 - [ ] 다른 이메일로 가입하고, 온 메일의 링크를 눌러 인증한다(스팸함도 확인)
 - [ ] 새 계정으로 로그인하고 새로고침해도 로그인이 유지된다
@@ -269,7 +268,7 @@ rsync -av -e "ssh -i ~/.ssh/terselog.key" ubuntu@<서버IP>:terselog-backups/ ~/
   && find ~/terselog-backups -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +22 -exec rm -rf {} +
 ```
 
-둘째 줄은 받기에 성공했을 때만 23일이 지난 백업을 지웁니다. 개인정보 처리방침에 "백업은 최대 30일 보관"이라고 적었기 때문에, 탈퇴한 회원의 이메일이 옛 백업에 계속 남지 않게 매주 실행해야 합니다. 지우기 전에 방금 받은 최근 날짜의 폴더가 있는지 `ls ~/terselog-backups`로 확인하세요.
+둘째 줄은 받기에 성공했을 때만 23일이 지난 백업을 지웁니다. 탈퇴한 회원의 이메일이 옛 백업에 계속 남지 않게 매주 실행하세요. 지우기 전에 방금 받은 최근 날짜의 폴더가 있는지 `ls ~/terselog-backups`로 확인하세요.
 
 백업에는 회원 이메일이 들어 있으니 공유 폴더에 두지 마세요. `.env.prod`는 백업에 들어가지 않습니다.
 
@@ -397,9 +396,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now tersewatch
    - Contact information: 내 이메일
 3. 왼쪽 **Branding**에서 채웁니다. 로고는 올리지 마세요(올리면 구글 심사를 받아야 합니다).
    - Application home page: `https://terselog.com`
-   - Privacy policy: `https://terselog.com/privacy`, Terms of service: `https://terselog.com/terms`
+   - Privacy policy와 Terms of service는 비워 둡니다(사이트에 그 페이지가 없습니다).
    - Authorized domains: `terselog.com`
-4. 왼쪽 **Audience**에서 **Publish app**을 눌러 상태를 **In production**으로 바꿉니다.
+4. 왼쪽 **Audience**에서 상태를 **Testing** 그대로 두고, **Test users**에 내 구글 이메일을 넣습니다. 여기 넣은 사람만 구글로 로그인할 수 있습니다. 누구나 쓰게 하려면 **In production**으로 바꿔야 하고, 그때는 개인정보 처리방침과 이용약관 주소가 [필수](https://support.google.com/cloud/answer/15549049)입니다.
 5. 왼쪽 **Clients** → **Create client** → 종류는 **Web application**. **Authorized redirect URIs**에 아래 주소를 그대로 넣고 만듭니다.
    ```
    https://terselog.com/oauth/callback/google
