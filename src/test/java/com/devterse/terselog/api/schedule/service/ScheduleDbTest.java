@@ -1,23 +1,18 @@
 package com.devterse.terselog.api.schedule.service;
 
+import com.devterse.terselog.api.alert.constants.AlertType;
+import com.devterse.terselog.api.alert.service.AlertSender;
+import com.devterse.terselog.api.alert.service.NewAlert;
 import com.devterse.terselog.api.config.JpaAuditingConfig;
 import com.devterse.terselog.api.config.QueryDslConfig;
-import com.devterse.terselog.api.common.mail.TextMailer;
-import com.devterse.terselog.api.common.time.UtcTime;
 import com.devterse.terselog.api.schedule.constants.ReminderLead;
 import com.devterse.terselog.api.schedule.constants.ScheduleCode;
 import com.devterse.terselog.api.schedule.constants.ScheduleRepeat;
-import com.devterse.terselog.api.schedule.dto.request.NotificationSettingEdit;
 import com.devterse.terselog.api.schedule.dto.request.ScheduleSave;
-import com.devterse.terselog.api.schedule.dto.response.NotificationResponse;
 import com.devterse.terselog.api.schedule.dto.response.ScheduleResponse;
-import com.devterse.terselog.api.schedule.entity.Notification;
 import com.devterse.terselog.api.schedule.entity.Schedule;
 import com.devterse.terselog.api.schedule.exception.ScheduleException;
-import com.devterse.terselog.api.schedule.recurrence.KoreaTime;
 import com.devterse.terselog.api.schedule.recurrence.Recurrence;
-import com.devterse.terselog.api.schedule.repository.NotificationRepository;
-import com.devterse.terselog.api.schedule.repository.NotificationSettingRepository;
 import com.devterse.terselog.api.schedule.repository.ScheduleRepository;
 import com.devterse.terselog.api.user.constants.Role;
 import com.devterse.terselog.api.user.entity.User;
@@ -40,7 +35,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -53,17 +47,14 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-/** 일정 저장과 알림 보내기를 실제 JPA·MariaDB로 확인한다. 테스트 후 롤백된다. */
-@DataJpaTest(properties = {"app.schedule.mail-daily-limit=3", "app.schedule.mail-user-daily-limit=2"})
+/** 일정 저장과 알릴 차례를 실제 JPA·MariaDB로 확인한다. 알림을 어디로 보내는지는 AlertDbTest가 본다. 테스트 후 롤백된다. */
+@DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfig.class, JpaAuditingConfig.class, ScheduleService.class, NotificationService.class,
-        ReminderSender.class, ReminderMailLimit.class, NotificationCleaner.class})
+@Import({QueryDslConfig.class, JpaAuditingConfig.class, ScheduleService.class, ReminderSender.class})
 class ScheduleDbTest {
 
     // 충분히 먼 미래의 날짜라 등록할 때의 실제 시각과 관계없이 알림이 잡힌다
@@ -76,25 +67,19 @@ class ScheduleDbTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ApplicationEventPublisher events;
     @Autowired ScheduleService scheduleService;
-    @Autowired NotificationService notificationService;
     @Autowired ReminderSender sender;
-    @Autowired NotificationCleaner cleaner;
     @Autowired ScheduleRepository scheduleRepository;
-    @Autowired NotificationRepository notificationRepository;
-    @Autowired NotificationSettingRepository settingRepository;
-    @Autowired TransactionOperations transaction;
-    @MockitoBean ReminderMailer mailer;
+    @MockitoBean AlertSender alertSender;
 
     User me;
     User other;
 
     @BeforeEach
     void setUp() {
-        me = newUser(true);
-        other = newUser(true);
+        me = newUser();
+        other = newUser();
         em.flush();
         TestAuth.login(me.getId(), Role.USER);
-        given(mailer.isAvailable()).willReturn(true);
     }
 
     @AfterEach
@@ -102,10 +87,10 @@ class ScheduleDbTest {
         SecurityContextHolder.clearContext();
     }
 
-    private User newUser(boolean verified) {
+    private User newUser() {
         String u = UUID.randomUUID().toString().substring(0, 8);
         return em.merge(User.builder().email(u + "@t.com").nickname("n" + u).password("pw")
-                .roles(Set.of(Role.USER)).emailVerified(verified).build());
+                .roles(Set.of(Role.USER)).build());
     }
 
     private static ScheduleSave request(String title, LocalDate date, LocalTime time, ScheduleRepeat repeat, ReminderLead... leads) {
@@ -120,12 +105,6 @@ class ScheduleDbTest {
 
     private Long saveWithReminder(String title) {
         return save(request(title, DAY, TEN, ScheduleRepeat.NONE, ReminderLead.ONE_HOUR));
-    }
-
-    // 메일 한도는 알림 기록의 실제 시각(create_at)으로 세므로 지금 기준으로 만든다
-    private void saveStartingInTwoHours(String title) {
-        LocalDateTime startsAt = KoreaTime.fromUtc(UtcTime.now()).plusHours(2);
-        save(request(title, startsAt.toLocalDate(), startsAt.toLocalTime(), ScheduleRepeat.NONE, ReminderLead.ONE_HOUR));
     }
 
     private void persist(User owner, int count, ScheduleRepeat repeat) {
@@ -246,28 +225,33 @@ class ScheduleDbTest {
     }
 
     @Test
-    @DisplayName("알림 시각이 되면 사이트 알림과 메일을 한 번만 보낸다")
+    @DisplayName("알림 시각이 되면 한 번만, 보낼 문구와 누르면 열 주소를 담아 부탁한다")
     void send_once() {
         saveWithReminder("치과");
 
         send(ONE_HOUR_BEFORE.minusSeconds(1));
-        assertThat(notificationService.countUnread()).isZero();
+        verify(alertSender, never()).send(any());
         send(ONE_HOUR_BEFORE);
         send(ONE_HOUR_BEFORE);
         send(ONE_HOUR_BEFORE.plusMinutes(1));
 
-        assertThat(notificationService.getRecent()).singleElement().satisfies(n -> {
-            assertThat(n.getTitle()).isEqualTo("치과");
-            assertThat(n.getDate()).isEqualTo(DAY);
-            assertThat(n.getTime()).isEqualTo(TEN);
-            assertThat(n.getLead()).isEqualTo(ReminderLead.ONE_HOUR);
-            assertThat(n.isRead()).isFalse();
+        assertThat(sentAlerts(1)).singleElement().satisfies(alert -> {
+            assertThat(alert.user().getId()).isEqualTo(me.getId());
+            assertThat(alert.type()).isEqualTo(AlertType.SCHEDULE);
+            assertThat(alert.title()).isEqualTo("치과");
+            assertThat(alert.content()).isEqualTo("1시간 뒤에 시작해요");
+            assertThat(alert.link()).isEqualTo("/schedule?date=2090-03-10");
+            assertThat(alert.eventDate()).isEqualTo(DAY);
+            assertThat(alert.eventTime()).isEqualTo(TEN);
+            assertThat(alert.mailSubject()).isEqualTo("[TerseLog] 1시간 뒤에 시작하는 일정이 있어요");
+            assertThat(alert.mailText()).contains("치과\n3월 10일 금요일 10:00\n메모: 메모");
         });
-        ArgumentCaptor<ReminderMail> mail = ArgumentCaptor.forClass(ReminderMail.class);
-        verify(mailer).send(mail.capture());
-        assertThat(mail.getValue().to()).isEqualTo(me.getEmail());
-        assertThat(mail.getValue().subject()).isEqualTo("[TerseLog] 1시간 뒤에 시작하는 일정이 있어요");
-        assertThat(mail.getValue().text()).contains("치과\n3월 10일 금요일 10:00\n메모: 메모");
+    }
+
+    private List<NewAlert> sentAlerts(int count) {
+        ArgumentCaptor<NewAlert> alerts = ArgumentCaptor.forClass(NewAlert.class);
+        verify(alertSender, times(count)).send(alerts.capture());
+        return alerts.getAllValues();
     }
 
     @Test
@@ -279,7 +263,7 @@ class ScheduleDbTest {
         send(ONE_HOUR_BEFORE.plusDays(1));
         send(ONE_HOUR_BEFORE.plusDays(7));
 
-        assertThat(notificationService.getRecent()).extracting(NotificationResponse::getDate).containsExactly(DAY.plusDays(7), DAY);
+        assertThat(sentAlerts(2)).extracting(NewAlert::eventDate).containsExactly(DAY, DAY.plusDays(7));
     }
 
     @Test
@@ -290,9 +274,9 @@ class ScheduleDbTest {
         flushAndClear();
 
         send(ONE_HOUR_BEFORE);
-        assertThat(notificationService.countUnread()).isZero();
+        verify(alertSender, never()).send(any());
         send(ONE_HOUR_BEFORE.plusDays(1));
-        assertThat(notificationService.countUnread()).isEqualTo(1);
+        assertThat(sentAlerts(1)).extracting(NewAlert::eventDate).containsExactly(DAY.plusDays(1));
     }
 
     @Test
@@ -304,153 +288,20 @@ class ScheduleDbTest {
     }
 
     @Test
-    @DisplayName("알림 설정은 처음에 둘 다 켜져 있고, 끈 쪽으로는 보내지 않는다")
-    void settings() {
-        assertThat(notificationService.getSetting().site()).isTrue();
-        assertThat(notificationService.getSetting().email()).isTrue();
-
-        editSetting(true, false);
-        saveWithReminder("사이트만");
-        send(ONE_HOUR_BEFORE);
-        verify(mailer, never()).send(any());
-        assertThat(notificationService.countUnread()).isEqualTo(1);
-
-        editSetting(false, true);
-        saveWithReminder("메일만");
-        send(ONE_HOUR_BEFORE);
-        verify(mailer).send(any());
-        assertThat(notificationService.getRecent()).extracting(NotificationResponse::getTitle).containsExactly("사이트만");
-
-        editSetting(false, false);
-        saveWithReminder("둘 다 끔");
-        send(ONE_HOUR_BEFORE);
-        assertThat(notificationRepository.count()).isEqualTo(2);
-    }
-
-    private void editSetting(boolean site, boolean email) {
-        notificationService.editSetting(NotificationSettingEdit.builder().site(site).email(email).build());
-        flushAndClear();
-    }
-
-    @Test
-    @DisplayName("회원 한 명의 하루 메일 한도를 넘으면 메일 대신 사이트에만 알린다(사이트를 꺼 두었어도)")
-    void mailLimit_user() {
-        editSetting(false, true);
-        for (int i = 0; i < 3; i++) {
-            saveStartingInTwoHours("일정" + i);
-        }
-
-        send(UtcTime.now().plusHours(1));
-
-        verify(mailer, times(2)).send(any());
-        assertThat(notificationService.getRecent()).extracting(NotificationResponse::getTitle).containsExactly("일정2");
-    }
-
-    @Test
-    @DisplayName("모든 회원의 하루 메일 한도를 함께 센다")
-    void mailLimit_total() {
-        for (User user : List.of(me, other)) {
-            TestAuth.login(user.getId(), Role.USER);
-            saveStartingInTwoHours("a");
-            saveStartingInTwoHours("b");
-        }
-
-        send(UtcTime.now().plusHours(1));
-
-        verify(mailer, times(3)).send(any());
-        assertThat(notificationRepository.count()).isEqualTo(4);
-    }
-
-    @Test
-    @DisplayName("인증하지 않은 이메일로는 보내지 않는다")
-    void unverifiedEmail_noMail() {
-        User unverified = newUser(false);
-        em.flush();
-        TestAuth.login(unverified.getId(), Role.USER);
-        saveWithReminder("치과");
-
-        send(ONE_HOUR_BEFORE);
-
-        verify(mailer, never()).send(any());
-        assertThat(notificationService.countUnread()).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("사이트 알림을 꺼 둔 회원에게 보낸 메일이 실패하면 사이트에 남긴다")
-    void mailFailure_showsOnSite() {
-        editSetting(false, true);
-        saveStartingInTwoHours("메일 고장");
-        send(UtcTime.now().plusHours(1).plusMinutes(1));
-        ArgumentCaptor<ReminderMail> mail = ArgumentCaptor.forClass(ReminderMail.class);
-        verify(mailer).send(mail.capture());
-        assertThat(notificationService.getRecent()).isEmpty();
-
-        TextMailer broken = mock(TextMailer.class);   // send가 false를 돌려준다
-        new ReminderMailer(broken, notificationRepository, transaction).send(mail.getValue());
-        flushAndClear();
-
-        assertThat(notificationService.getRecent()).extracting(NotificationResponse::getTitle).containsExactly("메일 고장");
-    }
-
-    @Test
-    @DisplayName("읽음은 내 알림에만 적용된다")
-    void read_onlyMine() {
-        saveWithReminder("a");
-        saveWithReminder("b");
-        send(ONE_HOUR_BEFORE);
-        Long id = notificationService.getRecent().getFirst().getId();
-
-        TestAuth.login(other.getId(), Role.ADMIN);
-        notificationService.read(id);
-        notificationService.readAll();
-        assertThat(notificationService.getRecent()).isEmpty();
-
-        TestAuth.login(me.getId(), Role.USER);
-        assertThat(notificationService.countUnread()).isEqualTo(2);
-        notificationService.read(id);
-        assertThat(notificationService.countUnread()).isEqualTo(1);
-        notificationService.readAll();
-        assertThat(notificationService.countUnread()).isZero();
-    }
-
-    @Test
-    @DisplayName("보관 기간이 지난 알림만 지운다")
-    void cleanUp() {
-        saveWithReminder("오래된 것");
-        saveWithReminder("새것");
-        send(ONE_HOUR_BEFORE);
-        jdbc.update("UPDATE tb_notification SET create_at = create_at - INTERVAL 91 DAY WHERE title = '오래된 것'");
-
-        cleaner.cleanUp();
-
-        assertThat(notificationRepository.findAll()).extracting(Notification::getTitle).containsExactly("새것");
-    }
-
-    @Test
-    @DisplayName("탈퇴하면 그 회원의 일정·알림·설정만 지워진다")
+    @DisplayName("탈퇴하면 그 회원의 일정만 지워진다")
     void withdraw() {
         saveWithReminder("치과");
-        editSetting(true, false);
-        send(ONE_HOUR_BEFORE);
         persist(other, 1, ScheduleRepeat.NONE);
 
         events.publishEvent(new UserWithdrawnEvent(me.getId()));
         flushAndClear();
 
         assertThat(scheduleRepository.countByUserId(me.getId())).isZero();
-        assertThat(notificationRepository.count()).isZero();
-        assertThat(settingRepository.existsById(me.getId())).isFalse();
         assertThat(scheduleRepository.countByUserId(other.getId())).isEqualTo(1);
     }
 
     @Test
-    @DisplayName("설정을 바꾼 적이 없는 회원도 탈퇴할 수 있다")
-    void withdraw_withoutSetting() {
-        events.publishEvent(new UserWithdrawnEvent(me.getId()));
-    }
-
-    @Test
-    @DisplayName("달력·알림 작업·알림 목록 쿼리는 각자의 인덱스를 쓴다")
+    @DisplayName("달력·알림 작업 쿼리는 각자의 인덱스를 쓴다")
     void indexes() {
         persist(me, 50, ScheduleRepeat.NONE);
         persist(other, 200, ScheduleRepeat.NONE);
@@ -459,9 +310,6 @@ class ScheduleDbTest {
                 .containsEntry("key", "idx_schedule_user_date");
         assertThat(explain("SELECT id FROM tb_schedule WHERE next_remind_at <= ? AND id > 0 ORDER BY id LIMIT 100", ONE_HOUR_BEFORE))
                 .containsEntry("key", "idx_schedule_next_remind");
-        assertThat(explain("SELECT * FROM tb_notification WHERE user_id = ? AND on_site = 1 ORDER BY id DESC LIMIT 30", me.getId()))
-                .containsEntry("key", "idx_notification_user_site")
-                .extractingByKey("Extra").asString().doesNotContain("filesort");
     }
 
     private Map<String, Object> explain(String sql, Object arg) {

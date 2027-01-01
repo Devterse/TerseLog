@@ -1,4 +1,4 @@
-package com.devterse.terselog.api.schedule.entity;
+package com.devterse.terselog.api.alert.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,12 +8,12 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 일정 알림을 어디로 받을지. 바꾼 적이 없으면 행이 없고 {@link #defaults}(둘 다 켬)를 쓴다 */
+/** 알림을 어디로 받을지. 바꾼 적이 없으면 행이 없고 {@link #defaults}(둘 다 켬)를 쓴다 */
 @Getter
 @Entity
-@Table(name = "tb_notification_setting")
+@Table(name = "tb_alert_setting")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationSetting {
+public class AlertSetting {
 
     @Id
     private Long userId;
@@ -22,13 +22,13 @@ public class NotificationSetting {
     @Column(nullable = false)
     private boolean email;
 
-    public NotificationSetting(Long userId, boolean site, boolean email) {
+    public AlertSetting(Long userId, boolean site, boolean email) {
         this.userId = userId;
         this.site = site;
         this.email = email;
     }
 
-    public static NotificationSetting defaults(Long userId) {
-        return new NotificationSetting(userId, true, true);
+    public static AlertSetting defaults(Long userId) {
+        return new AlertSetting(userId, true, true);
     }
 }

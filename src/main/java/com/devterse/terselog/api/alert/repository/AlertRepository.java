@@ -1,15 +1,15 @@
-package com.devterse.terselog.api.schedule.repository;
+package com.devterse.terselog.api.alert.repository;
 
-import com.devterse.terselog.api.schedule.entity.Notification;
+import com.devterse.terselog.api.alert.entity.Alert;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
-public interface NotificationRepository extends JpaRepository<Notification, Long>, NotificationRepositoryCustom {
+public interface AlertRepository extends JpaRepository<Alert, Long>, AlertRepositoryCustom {
 
-    List<Notification> findByUserIdAndOnSiteTrueOrderByIdDesc(Long userId, Limit limit);
+    List<Alert> findByUserIdAndOnSiteTrueOrderByIdDesc(Long userId, Limit limit);
 
     long countByUserIdAndOnSiteTrueAndReadFalse(Long userId);
 

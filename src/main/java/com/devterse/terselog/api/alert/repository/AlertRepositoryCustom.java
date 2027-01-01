@@ -1,8 +1,8 @@
-package com.devterse.terselog.api.schedule.repository;
+package com.devterse.terselog.api.alert.repository;
 
 import java.time.LocalDateTime;
 
-public interface NotificationRepositoryCustom {
+public interface AlertRepositoryCustom {
 
     // 남의 알림이거나 이미 읽었으면 아무것도 바뀌지 않는다
     void markRead(Long id, Long userId);
