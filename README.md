@@ -127,12 +127,12 @@
 | PUT | `/{scheduleId}` | 일정 수정 (반복 일정은 모든 날이 함께 바뀜) | 본인 |
 | DELETE | `/{scheduleId}` | 일정 삭제 | 본인 |
 
-### 알림 `/api/v1/notifications`
+### 알림 `/api/v1/alerts`
 | Method | Path | 설명 | 권한 |
 |---|---|---|---|
 | GET | `/` | 최근 알림 30개 | 로그인 |
 | GET | `/unread-count` | 읽지 않은 알림 수 | 로그인 |
-| PATCH | `/{notificationId}/read` | 알림 읽음 | 본인 |
+| PATCH | `/{alertId}/read` | 알림 읽음 | 본인 |
 | PATCH | `/read` | 모두 읽음 | 로그인 |
 | GET | `/settings` | 알림 설정 조회 (`site` 사이트, `email` 이메일) | 로그인 |
 | PUT | `/settings` | 알림 설정 변경 | 로그인 |
@@ -256,7 +256,8 @@ com.devterse.terselog
     ├── board/    게시판
     ├── post/     게시글 (QueryDSL 검색·정렬·페이징), 임시저장
     ├── comment/  댓글·대댓글
-    ├── schedule/ 일정, 일정 알림(사이트·이메일)
+    ├── schedule/ 일정, 반복, 알릴 시각
+    ├── alert/    알림 (목록·읽음·설정, 메일 발송. 다른 도메인이 보내 달라고 부른다)
     ├── image/    이미지 업로드·삭제, 글에 쓰이지 않는 이미지 정리 (저장소 인터페이스 + 로컬 디스크 구현)
     ├── common/   공통 응답(ResponseDto), 예외 처리, BaseEntity, 보안 도구(SecurityUtil)
     └── config/   Security, QueryDSL, JPA Auditing, 비동기·예약 작업, OpenAPI, 정적 파일(이미지) 설정, 운영 환경변수 검사

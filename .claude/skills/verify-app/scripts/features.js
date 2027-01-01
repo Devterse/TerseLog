@@ -470,7 +470,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await p.locator('main').getByRole('button', { name: title }).first().waitFor();
       await p.getByRole('button', { name: '알림, 읽지 않은 알림 1개' }).waitFor({ timeout: 200000 });
       await p.getByRole('button', { name: /^알림/ }).click();
-      await p.locator('#notification-panel').getByRole('button', { name: title }).click();
+      await p.locator('#alert-panel').getByRole('button', { name: title }).click();
       await p.waitForURL(/schedule\?date=/);
       await btn(p, '알림').waitFor();
       const box = await (await fetch('http://127.0.0.1:18025/api/v1/search?query=' + encodeURIComponent('to:' + u.email))).json();

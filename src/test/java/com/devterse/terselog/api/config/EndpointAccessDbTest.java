@@ -97,12 +97,12 @@ class EndpointAccessDbTest {
             entry("POST /api/v1/schedules", Access.LOGIN),
             entry("PUT /api/v1/schedules/{scheduleId}", Access.LOGIN),
             entry("DELETE /api/v1/schedules/{scheduleId}", Access.LOGIN),
-            entry("GET /api/v1/notifications", Access.LOGIN),
-            entry("GET /api/v1/notifications/unread-count", Access.LOGIN),
-            entry("PATCH /api/v1/notifications/{notificationId}/read", Access.LOGIN),
-            entry("PATCH /api/v1/notifications/read", Access.LOGIN),
-            entry("GET /api/v1/notifications/settings", Access.LOGIN),
-            entry("PUT /api/v1/notifications/settings", Access.LOGIN),
+            entry("GET /api/v1/alerts", Access.LOGIN),
+            entry("GET /api/v1/alerts/unread-count", Access.LOGIN),
+            entry("PATCH /api/v1/alerts/{alertId}/read", Access.LOGIN),
+            entry("PATCH /api/v1/alerts/read", Access.LOGIN),
+            entry("GET /api/v1/alerts/settings", Access.LOGIN),
+            entry("PUT /api/v1/alerts/settings", Access.LOGIN),
             entry("POST /api/v1/images", Access.LOGIN),
             entry("DELETE /api/v1/images/{filename}", Access.LOGIN));
 
