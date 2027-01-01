@@ -154,7 +154,7 @@ async function uiLogin(p, email, password = PW) {
   await p.fill('#login-email', email);
   await p.fill('#login-password', password);
   await p.locator('form button[type=submit]').click();
-  await btn(p, '로그아웃').waitFor();
+  await btn(p, '내 메뉴').waitFor();   // 로그인해야 보인다
 }
 
 module.exports = { WORK, SHOTS, BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, upload, cookieOf, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin, cpus: os.cpus().length };

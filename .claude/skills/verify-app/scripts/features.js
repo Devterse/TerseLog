@@ -33,7 +33,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await see(p, /완료/);
       await uiLogin(p, mail);
       await p.reload();
-      await btn(p, '로그아웃').waitFor();
+      await btn(p, '내 메뉴').waitFor();
     }, p);
     await step('비밀번호 재설정 메일 → 새 비밀번호로만 로그인', async () => {
       const q = await br.page();
@@ -87,7 +87,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
         await q.fill('#login-email', a.email);
         await q.fill('#login-password', PW);
         await q.locator('form button[type=submit]').click();
-        await btn(q, '로그아웃').waitFor();
+        await btn(q, '내 메뉴').waitFor();
         await wait(500);
         must(q.url().startsWith(BLOG) && (!want || q.url() === BLOG + want), `${to} → ${q.url()}`);
         await q.context().close();
@@ -98,7 +98,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await uiLogin(q, a.email);
       const tabs = await Promise.all([1, 2].map(() => q.context().newPage()));
       await Promise.all([q, ...tabs].map((t) => t.goto(BLOG + '/')));
-      for (const t of [q, ...tabs]) await btn(t, '로그아웃').waitFor();
+      for (const t of [q, ...tabs]) await btn(t, '내 메뉴').waitFor();
     });
   };
 
@@ -289,7 +289,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       const x = await post(a, 'W'.repeat(100), 'x'.repeat(300) + '\n\n`com.devterse.terselog.api.common.exception.GlobalExceptionHandler`\n\n|항목|설명|기본값|필수|비고|예시|\n|-|-|-|-|-|-|\n|spring.data.redis.timeout|연결 대기 시간|2000ms|아니오|운영에서 조정|500ms|\n\n```\n' + 'c'.repeat(300) + '\n```');
       for (const w of [320, 375]) {
         await p.setViewportSize({ width: w, height: 800 });
-        for (const u of [`/posts/${x}`, `/boards/${board}`, '/settings', '/']) {
+        for (const u of [`/posts/${x}`, `/boards/${board}`, '/']) {
           await p.goto(BLOG + u);
           await p.locator('main h1, main h2').first().waitFor();
           await wait(200);
@@ -412,6 +412,8 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
     await step('회원 화면: 관리자 메뉴 없음, 주소로 들어가도 막힘', async () => {
       const q = await br.page();
       await uiLogin(q, a.email);
+      await btn(q, '내 메뉴').click();
+      await q.locator('#account-menu').getByText('로그아웃').waitFor();
       must(await q.getByRole('link', { name: '관리자' }).count() === 0, '관리자 메뉴가 보임');
       await q.goto(BLOG + '/admin');
       await wait(600);
@@ -435,7 +437,8 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
     const title = '일정' + RUN;
     await step('일정: 추가하면 시간에 맞춰 사이트와 메일로 알림, 알림을 누르면 그날 일정이 열림', async () => {
       await uiLogin(p, u.email);
-      await p.locator('aside').getByRole('link', { name: '일정', exact: true }).click();
+      await btn(p, '내 메뉴').click();
+      await p.locator('#account-menu').getByRole('link', { name: '일정 관리' }).click();
       await btn(p, '새 일정').click();
       const at = new Date(Date.now() + 9 * 3600e3 + 11 * 60e3).toISOString();   // 한국 시간으로 11분 뒤 → 2분 안에 '10분 전 알림'
       await p.fill('#schedule-title', title);
@@ -446,26 +449,49 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await btn(p, '10분 전').click();
       await btn(p, '추가').click();
       await p.locator('main').getByRole('button', { name: title }).first().waitFor();
-      await p.locator('aside').getByRole('button', { name: '알림, 읽지 않은 알림 1개' }).waitFor({ timeout: 200000 });
-      await p.locator('aside').getByRole('button', { name: /^알림/ }).click();
+      await p.getByRole('button', { name: '알림, 읽지 않은 알림 1개' }).waitFor({ timeout: 200000 });
+      await p.getByRole('button', { name: /^알림/ }).click();
       await p.locator('#notification-panel').getByRole('button', { name: title }).click();
       await p.waitForURL(/schedule\?date=/);
-      await p.locator('aside').getByRole('button', { name: '알림', exact: true }).waitFor();
+      await btn(p, '알림').waitFor();
       const box = await (await fetch('http://127.0.0.1:18025/api/v1/search?query=' + encodeURIComponent('to:' + u.email))).json();
       must(box.messages.filter((m) => /10분 뒤에 시작하는 일정/.test(m.Subject) && m.Snippet.includes(title)).length === 1, '알림 메일이 한 통이 아님: ' + box.messages.map((m) => m.Subject));
     }, p);
-    await step('휴대폰: 왼쪽 위 사용자를 누르면 내 메뉴가 나오고 알림과 일정으로 감', async () => {
-      const m = await br.page();
-      await uiLogin(m, u.email);   // 사이드바의 로그아웃 버튼을 기다리므로 로그인한 뒤에 좁힌다
-      await m.setViewportSize({ width: 390, height: 844 });
-      await btn(m, '내 메뉴').click();
-      await m.getByRole('dialog').getByRole('button', { name: '알림' }).click();
+    await step('휴대폰: 오른쪽 위 종으로 알림을, 왼쪽 위 사용자로 설정과 일정을 엶', async () => {
+      const m = await br.page({ viewport: { width: 320, height: 700 } });
+      await uiLogin(m, u.email);
+      await btn(m, '알림').click();
       await m.getByRole('dialog').getByRole('button', { name: title }).waitFor();
       await m.keyboard.press('Escape');
+      await btn(m, '내 메뉴').click();
+      await m.getByRole('dialog').getByRole('button', { name: '설정', exact: true }).click();
+      for (const name of ['계정', '비밀번호', '알림', '로그아웃·탈퇴']) {
+        await m.getByRole('dialog', { name: '설정' }).getByRole('button', { name, exact: true }).click();
+        must(await m.locator('#set-nickname').isVisible() === (name === '계정'), name + '에서 다른 항목이 보임');
+        must(await width(m) <= 0, `설정 ${name}이 옆으로 밀림`);
+        await btn(m, '설정 목록').click();
+      }
+      await m.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
       await btn(m, '내 메뉴').click();
       await m.getByRole('dialog').getByRole('link', { name: '일정 관리' }).click();
       await m.locator('main').getByRole('button', { name: title }).first().waitFor();
       must(await width(m) <= 0, '일정 화면이 옆으로 밀림');
+    }, p);
+    await step('컴퓨터: 설정은 보던 화면 위에 뜨고, 줄인 사이드바는 새로고침해도 그대로, 로그아웃됨', async () => {
+      const q = await br.page({ viewport: { width: 1280, height: 800 } });
+      await uiLogin(q, u.email);
+      await q.goto(`${BLOG}/boards/${board}`);
+      await btn(q, '내 메뉴').click();
+      await q.locator('#account-menu').getByRole('button', { name: '알림 설정' }).click();
+      await q.getByRole('dialog', { name: '설정' }).getByRole('switch').first().waitFor();
+      must(q.url() === `${BLOG}/boards/${board}`, '보던 화면을 떠남 ' + q.url());
+      await q.keyboard.press('Escape');
+      await btn(q, '사이드바 줄이기').click();
+      await q.reload();
+      await btn(q, '사이드바 펼치기').waitFor();
+      await btn(q, '내 메뉴').click();
+      await q.locator('#account-menu').getByRole('button', { name: '로그아웃' }).click();
+      await q.waitForURL(/\/login/);
     }, p);
     await step('일정: 남이 보거나 고치거나 지울 수 없고, 삭제하면 달력에서 사라짐', async () => {
       const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
