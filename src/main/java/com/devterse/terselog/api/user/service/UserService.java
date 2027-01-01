@@ -109,7 +109,7 @@ public class UserService {
     //(CredentialService.withdraw는 현재 비밀번호, OAuthService.withdraw는 연결된 소셜 계정으로 확인한다)
     //(이 메서드가 READ_COMMITTED 트랜잭션을 직접 시작해야 하므로, 다른 트랜잭션 안에서 부르지 않는다)
     //공개한 글과 댓글은 남기고 회원은 익명화한다(작성자는 "탈퇴한 회원"으로 보인다). Access Token은 토큰 버전 증가로 무효화한다.
-    //Refresh Token·소셜 계정 연결(auth), 임시저장·나만 보기 글(post)의 정리는 탈퇴 이벤트를 받은 도메인이 한다(UserWithdrawnEvent).
+    //Refresh Token·소셜 계정 연결(auth), 임시저장·나만 보기 글(post), 일정·알림(schedule)의 정리는 탈퇴 이벤트를 받은 도메인이 한다(UserWithdrawnEvent).
     //관리자를 탈퇴시키면 활성 관리자 수가 줄 수 있으므로 lockAdminsAnd로 관리자 행을 잠근 뒤 마지막 관리자인지 확인한다(READ_COMMITTED 이유는 lockAdminsAnd).
     //관리자의 타인 탈퇴는 필터가 읽은 권한이 락을 기다리는 동안 회수됐을 수 있으므로, 잠근 행 기준으로 호출자가 지금도 활성 관리자인지 다시 확인한다
     @Transactional(isolation = Isolation.READ_COMMITTED)

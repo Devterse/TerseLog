@@ -73,9 +73,10 @@ class ArchitectureTest {
      * 바이트코드에 남지 않는 의존(상수)은 {@link SourceConventionTest}가 같은 표로 검사한다.
      */
     static final Map<String, Set<String>> ALLOWED_DEPENDENCIES = Map.of(
-            "config", Set.of("comment", "post", "image", "board", "auth", "user", "common"),
+            "config", Set.of("comment", "post", "schedule", "image", "board", "auth", "user", "common"),
             "comment", Set.of("post", "board", "user", "common"),
             "post", Set.of("board", "user", "common"),
+            "schedule", Set.of("user", "common"),
             "image", Set.of("common"),
             "board", Set.of("common"),
             "auth", Set.of("user", "common"),

@@ -1,5 +1,6 @@
 package com.devterse.terselog.api.auth.service;
 
+import com.devterse.terselog.api.common.mail.TextMailer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,7 +38,7 @@ class AuthMailerTest {
     private AuthMailer mailer(JavaMailSender available, PasswordResetProperties reset, EmailVerificationProperties verify, String from) {
         ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
         given(provider.getIfAvailable()).willReturn(available);
-        return new AuthMailer(provider, reset, verify, from);
+        return new AuthMailer(new TextMailer(provider, from), reset, verify);
     }
 
     private SimpleMailMessage sent() {
