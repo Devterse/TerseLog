@@ -66,7 +66,7 @@
 ## 프록시와 실제 IP
 - prod는 `server.request.header.forwarded.strategy=web-server`로 프록시(Caddy)의 X-Forwarded-For에서 실제 IP를 읽는다(Tomcat 기본 신뢰 대역은 사설망 CIDR — 앱 포트를 외부에 직접 노출하지 않는다).
   - Spring Boot 4.2에서 deprecated된 `server.forward-headers-strategy=native`의 새 이름이다. 옛 속성을 함께 설정하면 기동에 실패하므로 환경변수(`SERVER_FORWARD_HEADERS_STRATEGY`)로도 넣지 않는다.
-- Caddy 설정은 `deploy/Caddyfile`이다("운영 compose"). `reverse_proxy` 기본 동작대로 클라이언트가 보낸 X-Forwarded-For·Proto를 버리고 새로 붙인다(로컬 확인: `X-Forwarded-For: 6.6.6.6`, `X-Forwarded-Proto: http`를 보내도 앱의 원격 주소는 Docker 호스트 주소, proto는 https).
+- Caddy 설정은 `deploy/Caddyfile`이다("운영 compose"). `reverse_proxy` 기본 동작대로 클라이언트가 보낸 X-Forwarded-For·Proto를 버리고 새로 붙인다(로컬 확인: `X-Forwarded-For: 6.6.6.6`, `X-Forwarded-Proto: http`를 보내도 앱의 원격 주소는 Docker 호스트 주소, proto는 https). 모든 응답에 `X-Robots-Tag: noindex`를 붙여 글·이미지 주소를 검색에서 뺀다(되돌리는 방법은 프론트 `docs/deploy.md` "공유 미리보기와 검색").
 - 한계(IPv6): 서버에서 IPv6로 들어온 요청은 Docker가 docker-proxy로 받으면 출발지가 게이트웨이 IP로 바뀔 수 있다(Docker 문서 기준, 미확인). IPv4는 iptables DNAT라 출발지가 유지된다. 배포 때 아래 방법으로 실제 IP를 확인하고, 안 맞으면 AAAA 레코드를 두지 않거나 Docker daemon의 `ip6tables`를 켜거나 Caddy만 `network_mode: host`로 둔다. 로컬 Docker Desktop은 IPv4도 출발지가 VM 주소(`192.168.65.1`)로 바뀌어 재현할 수 없다.
 - 실제 IP 확인(배포 직후 한 번, 끝나면 되돌린다): 앱이 RemoteIpValve 처리 뒤 본 주소를 Tomcat 접근 로그 `%a`로 찍는다. Caddy(접속 출발지)와 앱(X-Forwarded-For 해석)을 한 번에 확인할 수 있어, Caddy 쪽만 보는 Caddy 접근 로그보다 이 방법을 쓴다.
   1. 서버의 `deploy/`에 임시 override 파일 `compose.ip-check.yml`을 만든다(저장소에 올리지 않는다):
