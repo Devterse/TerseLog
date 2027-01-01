@@ -1,5 +1,5 @@
 // 기능이 잘 되는지 화면에서 확인한다(횟수 제한을 푼 상태). 먼저: stack.sh build && stack.sh up
-const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin } = require('./lib');
+const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUser, png, stack, step, finish, hasFront, browser, problems, btn, see, uiLogin, phoneAccount } = require('./lib');
 
 (async () => {
   must(hasFront(), '프론트 빌드가 없음. FRONT_DIR을 지정해 stack.sh build부터 다시 한다');
@@ -440,7 +440,7 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       await btn(p, '내 메뉴').click();
       await p.locator('#account-menu').getByRole('link', { name: '일정 관리' }).click();
       await btn(p, '새 일정').click();
-      const at = new Date(Date.now() + 9 * 3600e3 + 11 * 60e3).toISOString();   // 한국 시간으로 11분 뒤 → 2분 안에 '10분 전 알림'
+      const at = new Date(Date.now() + 9 * 3600e3 + 12 * 60e3).toISOString();   // 한국 시간으로 12분 뒤 → 1~2분 뒤 '10분 전 알림'(11분이면 입력하는 사이 분이 넘어가 다음 주로 밀린다)
       await p.fill('#schedule-title', title);
       await p.fill('#schedule-date', at.slice(0, 10));
       await p.fill('#schedule-time', at.slice(11, 16));
@@ -457,13 +457,13 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
       const box = await (await fetch('http://127.0.0.1:18025/api/v1/search?query=' + encodeURIComponent('to:' + u.email))).json();
       must(box.messages.filter((m) => /10분 뒤에 시작하는 일정/.test(m.Subject) && m.Snippet.includes(title)).length === 1, '알림 메일이 한 통이 아님: ' + box.messages.map((m) => m.Subject));
     }, p);
-    await step('휴대폰: 오른쪽 위 종으로 알림을, 왼쪽 위 사용자로 설정과 일정을 엶', async () => {
+    await step('휴대폰: 오른쪽 위 종으로 알림을, 메뉴 맨 아래 사용자로 설정과 일정을 엶', async () => {
       const m = await br.page({ viewport: { width: 320, height: 700 } });
       await uiLogin(m, u.email);
       await btn(m, '알림').click();
       await m.getByRole('dialog').getByRole('button', { name: title }).waitFor();
       await m.keyboard.press('Escape');
-      await btn(m, '내 메뉴').click();
+      await phoneAccount(m);
       await m.getByRole('dialog').getByRole('button', { name: '설정', exact: true }).click();
       for (const name of ['계정', '비밀번호', '알림', '로그아웃·탈퇴']) {
         await m.getByRole('dialog', { name: '설정' }).getByRole('button', { name, exact: true }).click();
@@ -472,17 +472,34 @@ const { BLOG, ADMIN, PW, RUN, wait, must, raw, call, ok, mailLink, login, makeUs
         await btn(m, '설정 목록').click();
       }
       await m.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
-      await btn(m, '내 메뉴').click();
+      await phoneAccount(m);
       await m.getByRole('dialog').getByRole('link', { name: '일정 관리' }).click();
       await m.locator('main').getByRole('button', { name: title }).first().waitFor();
       must(await width(m) <= 0, '일정 화면이 옆으로 밀림');
+    }, p);
+    await step('휴대폰: 메인에서 글쓰기를 눌러 게시판을 골라야 올라감, 위쪽은 한 줄', async () => {
+      const other = await ok('POST', '/boards', admin, { name: '둘째' + RUN, description: '확인용', writePermission: 'USER' });   // 하나뿐이면 저절로 골라진다
+      const m = await br.page({ viewport: { width: 360, height: 740 } });
+      await uiLogin(m, u.email);
+      await m.locator('main').getByRole('link', { name: '글쓰기' }).click();
+      await m.fill('#post-title', '메인글' + RUN);
+      await m.locator('textarea').fill('메인에서 씀');
+      const tops = await Promise.all([m.locator('#post-board'), btn(m, '미리보기'), btn(m, '임시저장'), btn(m, '게시하기')].map(async (x) => (await x.boundingBox()).y));
+      must(Math.max(...tops) - Math.min(...tops) < 10 && await width(m) <= 0, '위쪽이 한 줄이 아님 ' + tops);
+      await btn(m, '게시하기').click();
+      await m.locator('p[aria-hidden]', { hasText: '게시판을 선택해주세요.' }).waitFor();
+      await m.selectOption('#post-board', String(board));
+      await btn(m, '게시하기').click();
+      await m.waitForURL(/\/posts\/\d+$/);
+      await ok('DELETE', '/boards/' + other, admin);
     }, p);
     await step('컴퓨터: 설정은 보던 화면 위에 뜨고, 줄인 사이드바는 새로고침해도 그대로, 로그아웃됨', async () => {
       const q = await br.page({ viewport: { width: 1280, height: 800 } });
       await uiLogin(q, u.email);
       await q.goto(`${BLOG}/boards/${board}`);
       await btn(q, '내 메뉴').click();
-      await q.locator('#account-menu').getByRole('button', { name: '알림 설정' }).click();
+      await q.locator('#account-menu').getByRole('button', { name: '설정' }).click();
+      await q.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '알림', exact: true }).click();
       await q.getByRole('dialog', { name: '설정' }).getByRole('switch').first().waitFor();
       must(q.url() === `${BLOG}/boards/${board}`, '보던 화면을 떠남 ' + q.url());
       await q.keyboard.press('Escape');
